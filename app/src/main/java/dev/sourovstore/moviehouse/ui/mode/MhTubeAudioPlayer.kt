@@ -2,10 +2,12 @@ package dev.sourovstore.moviehouse.ui.mode
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import android.view.SurfaceView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +68,7 @@ import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeLyricLine
 import dev.sourovstore.moviehouse.data.TubeLyrics
 import dev.sourovstore.moviehouse.data.TubeMusicQueue
+import dev.sourovstore.moviehouse.data.TubeMusicVideoLookup
 import dev.sourovstore.moviehouse.data.TubeMusicRadio
 import dev.sourovstore.moviehouse.data.TubeMusicSaveStore
 import dev.sourovstore.moviehouse.data.TubePlayback
@@ -180,6 +184,22 @@ private class TubeCrossfadeRun {
  * it is fetched at the queue's end as before, though the radio
  * prefetch in the last three songs usually has it standing in time.
  *
+ * Song/Video switch (Music re-audit): the full player's Song | Video
+ * row. Video looks up the song's official music video
+ * ([TubeClient.musicVideoFor] — itself when the row already is a
+ * video, otherwise the strict match out of one Music search) and
+ * swaps this same player to its picture at the same place, keeping
+ * the play/pause choice; Song swaps back to the audio stream at the
+ * same place. The queue, history, lyrics, Like/Save and the
+ * background session keep naming the song, never its video. A song
+ * with no official video says so and keeps playing as a song; only
+ * the flip the viewer just made falls back to Song — later songs
+ * without a video keep the mode on and show the poster. Crossfade
+ * stands down while Video is on (its prepared next song is an audio
+ * stream; the plain change stands, then the next song's video is
+ * looked up). Closing the full player leaves the video's sound
+ * playing in the bar; the picture returns with the player.
+ *
  * Like + Save (Music save): the full player's Like keeps the song in
  * the local liked songs ([TubeMusicSaveStore] — the Music and Library
  * tabs list them); Save opens the watch page's own local-playlist
@@ -218,6 +238,14 @@ fun TubeAudioMiniPlayer(
     var radioContinuation by remember { mutableStateOf<String?>(null) }
     var radioLoading by remember { mutableStateOf(false) }
     var radioFailed by remember { mutableStateOf(false) }
+    // Song/Video switch state: the mode the viewer picked, whether a
+    // lookup is running, the video actually in the player for the
+    // current song (null = the song form is what plays), and the
+    // plain line saying why no picture stands, when there is one.
+    var videoMode by remember { mutableStateOf(false) }
+    var videoLoading by remember { mutableStateOf(false) }
+    var videoSongId by remember { mutableStateOf<String?>(null) }
+    var videoNote by remember { mutableStateOf<String?>(null) }
     // Crossfade's working state, in a plain holder rather than Compose
     // state: the monitor loop, both players' listeners and the controls
     // all read and write it between compositions, and none of them may
@@ -307,6 +335,7 @@ fun TubeAudioMiniPlayer(
     val playerRef = rememberUpdatedState(player)
     val standbyRef = rememberUpdatedState(standbyPlayer)
     val loadedSongRef = rememberUpdatedState(loadedSong)
+    val videoModeRef = rememberUpdatedState(videoMode)
 
     // Drop a prepared or fading next song: the standby stops, both
     // volumes come back to full, and the ending song carries on alone
@@ -493,6 +522,98 @@ fun TubeAudioMiniPlayer(
         }
     }
 
+    // The Song/Video switch's video half: look up [s]'s official
+    // video and swap this player to its picture at the same place,
+    // keeping the play/pause choice. The song form keeps playing
+    // while the look runs, so a miss never interrupts the music.
+    // [userAsked] is the flip the viewer just made: only that one
+    // falls back to Song on a miss or a failure — a later song
+    // without a video keeps the mode on under its poster. A song
+    // change or a flip back during the look discards the answer.
+    suspend fun loadVideoForm(s: TubeSong, userAsked: Boolean) {
+        videoLoading = true
+        try {
+            when (val lookup = TubeClient.musicVideoFor(s)) {
+                is TubeMusicVideoLookup.Found -> {
+                    if (songRef.value?.videoId != s.videoId || !videoModeRef.value) return
+                    val pb = TubeClient.player(lookup.video.videoId)
+                    if (songRef.value?.videoId != s.videoId || !videoModeRef.value) return
+                    val source = pb?.let {
+                        tubeMediaSource(it, it.bestVideoOnly ?: it.bestMuxed)
+                    }
+                    if (pb == null || source == null) {
+                        videoSongId = null
+                        videoNote = "The video could not play \u2014 tap Video to try again"
+                        if (userAsked) videoMode = false
+                        return
+                    }
+                    val active = playerRef.value
+                    val atMs = active.currentPosition.coerceAtLeast(0)
+                    val playWhenReady = active.playWhenReady
+                    active.volume = 1f
+                    active.setMediaSource(source)
+                    active.prepare()
+                    if (atMs > 0) active.seekTo(atMs)
+                    active.playWhenReady = playWhenReady
+                    videoSongId = lookup.video.videoId
+                    videoNote = null
+                    songError = false
+                }
+                TubeMusicVideoLookup.None -> {
+                    if (songRef.value?.videoId != s.videoId) return
+                    videoSongId = null
+                    videoNote = "No official video for this song"
+                    if (userAsked) videoMode = false
+                }
+                TubeMusicVideoLookup.Failed -> {
+                    if (songRef.value?.videoId != s.videoId) return
+                    videoSongId = null
+                    videoNote = "Could not look for the video \u2014 tap Video to try again"
+                    if (userAsked) videoMode = false
+                }
+            }
+        } finally {
+            videoLoading = false
+        }
+    }
+
+    // Flip the Song/Video switch. Video looks the picture up behind
+    // the playing song; Song swaps straight back to the audio stream
+    // at the same place. Either way the queue and the song the host
+    // shows do not move.
+    fun selectVideoMode(wantVideo: Boolean) {
+        val s = songRef.value ?: return
+        if (wantVideo == videoMode) return
+        discardCrossfade()
+        if (wantVideo) {
+            videoMode = true
+            videoNote = null
+            scope.launch { loadVideoForm(s, userAsked = true) }
+        } else {
+            videoMode = false
+            videoSongId = null
+            videoNote = null
+            videoLoading = false
+            scope.launch {
+                val pb = TubeClient.player(s.videoId)
+                if (songRef.value?.videoId != s.videoId || videoModeRef.value) return@launch
+                val audioUrl = pb?.let { TubeSettingsStore.preferredAudio(it) }?.url
+                    ?: return@launch
+                val active = playerRef.value
+                val atMs = active.currentPosition.coerceAtLeast(0)
+                val playWhenReady = active.playWhenReady
+                active.volume = 1f
+                active.setMediaSource(
+                    ProgressiveMediaSource.Factory(DefaultHttpDataSource.Factory())
+                        .createMediaSource(MediaItem.fromUri(audioUrl)),
+                )
+                active.prepare()
+                if (atMs > 0) active.seekTo(atMs)
+                active.playWhenReady = playWhenReady
+            }
+        }
+    }
+
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(v: Boolean) {
@@ -622,6 +743,8 @@ fun TubeAudioMiniPlayer(
         discardCrossfade()
         songLoading = true
         songError = false
+        videoSongId = null
+        if (videoModeRef.value) videoNote = null
         lyricLines = emptyList()
         lyricsLoading = true
         val pb = TubeClient.player(s.videoId)
@@ -642,6 +765,13 @@ fun TubeAudioMiniPlayer(
             songError = true
         }
         songLoading = false
+        // Video mode rides across the queue: the new song's official
+        // video is looked up and swapped in at the place the song
+        // form reached. No video (or a failed look) leaves the song
+        // playing under its poster, the mode still on.
+        if (videoModeRef.value && pb != null && audioUrl != null) {
+            loadVideoForm(s, userAsked = false)
+        }
         // Lyrics ride the same player answer's caption track; fetched
         // after playback starts so they never delay the song. A song
         // change cancels this effect, so a slow answer for the old song
@@ -661,6 +791,14 @@ fun TubeAudioMiniPlayer(
     LaunchedEffect(song?.videoId) {
         val from = song ?: return@LaunchedEffect
         while (true) {
+            // Video mode: no fade — the prepared next song is an audio
+            // stream, and the plain change plus the next lookup is the
+            // honest move between videos.
+            if (videoModeRef.value) {
+                if (fadeRun.target != null) discardCrossfade()
+                delay(500)
+                continue
+            }
             val fadePickMs = TubeSettingsStore.crossfadeMs()
             if (fadePickMs <= 0) {
                 if (fadeRun.target != null) discardCrossfade()
@@ -928,6 +1066,10 @@ fun TubeAudioMiniPlayer(
                         TubeBackgroundPlay.unregister(context, player)
                         TubeBackgroundPlay.unregister(context, standbyPlayer)
                         fullOpen = false
+                        videoMode = false
+                        videoSongId = null
+                        videoNote = null
+                        videoLoading = false
                         stopRadio()
                         onClose()
                     }) {
@@ -959,6 +1101,12 @@ fun TubeAudioMiniPlayer(
             radioFailed = radioFailed,
             radioCount = radioSongs.size,
             radioHasMore = radioHasMore,
+            player = player,
+            videoMode = videoMode,
+            videoLoading = videoLoading,
+            videoNote = videoNote,
+            showVideo = videoMode && videoSongId != null,
+            onSelectVideoMode = { selectVideoMode(it) },
             onToggleRadio = { toggleRadio(s) },
             onSaveSong = { saveOpen = true },
             onDismiss = { fullOpen = false },
@@ -1042,6 +1190,12 @@ private fun TubeFullPlayerDialog(
     radioFailed: Boolean,
     radioCount: Int,
     radioHasMore: Boolean,
+    player: ExoPlayer,
+    videoMode: Boolean,
+    videoLoading: Boolean,
+    videoNote: String?,
+    showVideo: Boolean,
+    onSelectVideoMode: (Boolean) -> Unit,
     onToggleRadio: () -> Unit,
     onSaveSong: () -> Unit,
     onDismiss: () -> Unit,
@@ -1095,24 +1249,47 @@ private fun TubeFullPlayerDialog(
                         )
                     }
                 }
-                Box(
-                    Modifier
-                        .size(180.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MhCard),
-                ) {
-                    if (!song.thumbnailUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = song.thumbnailUrl,
-                            contentDescription = song.title,
-                            contentScale = ContentScale.Crop,
+                if (showVideo) {
+                    // The official video's picture, 16:9 over where
+                    // the poster stands. The surface is this player's
+                    // own; closing the dialog releases it and the
+                    // sound carries on in the bar.
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MhCard),
+                    ) {
+                        AndroidView(
+                            factory = { ctx ->
+                                SurfaceView(ctx).also { player.setVideoSurfaceView(it) }
+                            },
+                            update = { player.setVideoSurfaceView(it) },
+                            onRelease = { player.clearVideoSurfaceView(it) },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    // Motion artwork over the poster, while the
-                    // settings switch is on; the poster stays under
-                    // it and stands alone whenever there is no loop.
-                    TubeAnimatedArtwork(song, Modifier.fillMaxSize())
+                } else {
+                    Box(
+                        Modifier
+                            .size(180.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MhCard),
+                    ) {
+                        if (!song.thumbnailUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = song.thumbnailUrl,
+                                contentDescription = song.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        // Motion artwork over the poster, while the
+                        // settings switch is on; the poster stays under
+                        // it and stands alone whenever there is no loop.
+                        TubeAnimatedArtwork(song, Modifier.fillMaxSize())
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(
@@ -1134,6 +1311,40 @@ private fun TubeFullPlayerDialog(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
+                // Song | Video: the switch. Video looks up the
+                // song's official music video and swaps the picture
+                // in at the same place; Song swaps back. The line
+                // under it says plainly when no picture stands.
+                Row(Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Song",
+                        color = if (videoMode) MhTextSecondary else MhTubeAccent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onSelectVideoMode(false) }
+                            .padding(vertical = 8.dp),
+                    )
+                    Text(
+                        text = if (videoLoading) "Video\u2026" else "Video",
+                        color = if (videoMode) MhTubeAccent else MhTextSecondary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onSelectVideoMode(true) }
+                            .padding(vertical = 8.dp),
+                    )
+                }
+                if (videoNote != null) {
+                    Text(
+                        text = videoNote,
+                        color = MhTextSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 Slider(
                     value = shownMs.toFloat(),
                     onValueChange = { seekDrag = it },

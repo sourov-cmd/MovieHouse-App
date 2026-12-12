@@ -454,6 +454,7 @@ object TubeClient {
 
     /** The seedless reel chain's first page: YouTube's own token for it. */
     private const val SHORTS_FIRST_PAGE = "CA8%3D"
+    private const val MUSIC_VIDEO_KNOWN_CAP = 300
 
     /**
      * One page of a video's comments: the token the watch-next answer
@@ -782,6 +783,46 @@ object TubeClient {
         }
         return post("next", TubeIdentity.WEB_REMIX, extra, base = MUSIC_BASE)
             ?.let { parseMusicRadio(it) }
+    }
+
+    // Song-to-video answers kept for the session, found or none: the
+    // switch asks once per song, however often it flips. A failure is
+    // never kept — the next flip asks again.
+    private val musicVideoKnown = LinkedHashMap<String, TubeSong?>()
+
+    /**
+     * The official video of [song], for the full player's Song/Video
+     * switch: itself when the row already is a video, otherwise the
+     * match [TubeMusicVideoMatch] picks out of one Music search for
+     * the artist and title. [TubeMusicVideoLookup.None] when the
+     * search answered with no official video of this song,
+     * [TubeMusicVideoLookup.Failed] when the search itself did not
+     * come back — the switch says which, and only a failure retries.
+     */
+    suspend fun musicVideoFor(song: TubeSong): TubeMusicVideoLookup {
+        if (song.isVideo) return TubeMusicVideoLookup.Found(song)
+        synchronized(musicVideoKnown) {
+            if (song.videoId in musicVideoKnown) {
+                return musicVideoKnown[song.videoId]
+                    ?.let { TubeMusicVideoLookup.Found(it) }
+                    ?: TubeMusicVideoLookup.None
+            }
+        }
+        val query = listOf(
+            TubeArtworkMatch.firstArtist(song.artist),
+            TubeArtworkMatch.baseTitle(song.title),
+        ).filter { it.isNotBlank() }.joinToString(" ")
+        if (query.isBlank()) return TubeMusicVideoLookup.None
+        val result = musicSearch(query) ?: return TubeMusicVideoLookup.Failed
+        val video = TubeMusicVideoMatch.pick(song, result.songs)
+        synchronized(musicVideoKnown) {
+            musicVideoKnown[song.videoId] = video
+            if (musicVideoKnown.size > MUSIC_VIDEO_KNOWN_CAP) {
+                musicVideoKnown.remove(musicVideoKnown.keys.first())
+            }
+        }
+        return video?.let { TubeMusicVideoLookup.Found(it) }
+            ?: TubeMusicVideoLookup.None
     }
 
     // ------------------------------------------------------- parsing (pure)
@@ -1821,11 +1862,11 @@ object TubeClient {
             )
             val secondLine = secondRuns.mapNotNull { it.str("text") }
                 .filterNot { it.trim() == "•" }
-            val videoId = listRow.obj("overlay")?.obj("musicItemThumbnailOverlayRenderer")
+            val watch = listRow.obj("overlay")?.obj("musicItemThumbnailOverlayRenderer")
                 ?.obj("content")?.obj("musicPlayButtonRenderer")
-                ?.obj("playNavigationEndpoint")?.obj("watchEndpoint")?.str("videoId")
-                ?: listRow.obj("navigationEndpoint")?.obj("watchEndpoint")?.str("videoId")
-                ?: return null
+                ?.obj("playNavigationEndpoint")?.obj("watchEndpoint")
+                ?: listRow.obj("navigationEndpoint")?.obj("watchEndpoint")
+            val videoId = watch?.str("videoId") ?: return null
             val (artist, album, duration) = splitMusicSecondLine(secondLine)
             val (artistBrowseId, albumBrowseId) = musicSecondLineIds(secondRuns)
             return TubeSong(
@@ -1838,6 +1879,7 @@ object TubeClient {
                 durationText = duration,
                 artistBrowseId = artistBrowseId,
                 albumBrowseId = albumBrowseId,
+                isVideo = watch.isMusicVideo(),
             )
         }
         if (card != null) {
@@ -1847,8 +1889,8 @@ object TubeClient {
             )
             val subtitle = subtitleRuns.mapNotNull { it.str("text") }
                 .filterNot { it.trim() == "•" }
-            val videoId = card.obj("navigationEndpoint")?.obj("watchEndpoint")?.str("videoId")
-                ?: return null
+            val watch = card.obj("navigationEndpoint")?.obj("watchEndpoint")
+            val videoId = watch?.str("videoId") ?: return null
             val (artist, album, duration) = splitMusicSecondLine(subtitle)
             val (artistBrowseId, albumBrowseId) = musicSecondLineIds(subtitleRuns)
             return TubeSong(
@@ -1861,10 +1903,23 @@ object TubeClient {
                 durationText = duration,
                 artistBrowseId = artistBrowseId,
                 albumBrowseId = albumBrowseId,
+                isVideo = watch.isMusicVideo(),
             )
         }
         return null
     }
+
+    /**
+     * Whether a watch endpoint is a video rather than a song: its music
+     * config's own type — an official music video or an uploaded video
+     * has a picture, an album track is the song alone. No config (or an
+     * unknown type) reads as a song, so nothing is ever shown as a video
+     * on a guess.
+     */
+    private fun JsonObject?.isMusicVideo(): Boolean =
+        this?.obj("watchEndpointMusicSupportedConfigs")
+            ?.obj("watchEndpointMusicConfig")?.str("musicVideoType") in
+            setOf("MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_UGC")
 
     /** The second line's runs → (artist, album, length), per [parseMusicSong]. */
     private fun splitMusicSecondLine(runs: List<String>): Triple<String, String?, String?> {
@@ -2456,6 +2511,7 @@ object TubeClient {
             durationText = r.obj("lengthText")?.text(),
             artistBrowseId = artistBrowseId,
             albumBrowseId = albumBrowseId,
+            isVideo = r.obj("navigationEndpoint")?.obj("watchEndpoint").isMusicVideo(),
         )
     }
 

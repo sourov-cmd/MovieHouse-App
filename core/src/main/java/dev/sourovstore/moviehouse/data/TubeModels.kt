@@ -262,6 +262,12 @@ data class TubePlaylistPage(
  * and album names (a UC… channel id, an MPREb_… album id) when the row
  * carries them — null when the row's runs have no navigation, so the names
  * are just text and open nothing.
+ *
+ * [isVideo] is the row's own word on what it is: the watch endpoint's
+ * music config calls an official music video (or an uploaded video) a
+ * video and an album track a song. The full player's Song/Video switch
+ * reads it — a video row is its own video, a song row is matched to its
+ * official video. Rows that carry no config read as songs, the safe way.
  */
 data class TubeSong(
     val videoId: String,
@@ -272,6 +278,7 @@ data class TubeSong(
     val durationText: String?,
     val artistBrowseId: String? = null,
     val albumBrowseId: String? = null,
+    val isVideo: Boolean = false,
 )
 
 /** One shelf of the Music home: a title ("Quick picks", "New releases"…) and its songs. */

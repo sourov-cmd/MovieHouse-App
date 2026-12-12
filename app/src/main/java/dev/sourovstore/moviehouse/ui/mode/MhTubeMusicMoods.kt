@@ -68,12 +68,11 @@ import kotlinx.coroutines.launch
  * the playlist screen.
  *
  * Deliberately NOT here: the rest of the re-audit's missing list —
- * the music-video switch and cast. Those are their own pieces;
- * nothing here pretends at them. (Radio, similar-to sections,
- * save/liked songs, artist see-all, crossfade and animated artwork
- * landed in the shared player and on the album/playlist/artist
- * pages, so a mood page's songs and collections get them there like
- * everywhere else.)
+ * cast. That is its own piece; nothing here pretends at it. (Radio,
+ * similar-to sections, save/liked songs, artist see-all, crossfade,
+ * animated artwork and the Song/Video switch landed in the shared
+ * player and on the album/playlist/artist pages, so a mood page's
+ * songs and collections get them there like everywhere else.)
  */
 
 // ------------------------------------------------------------------ moods

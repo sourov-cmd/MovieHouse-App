@@ -539,6 +539,8 @@ class TubeClientParseTest {
         assertEquals("Album X", first?.album)
         assertEquals("3:45", first?.durationText)
         // The browse ids behind the names: the artist's channel, the album.
+        // The watch endpoint's music config: an album track is a song.
+        assertEquals(false, first?.isVideo)
         assertEquals("UCartistA", first?.artistBrowseId)
         assertEquals("MPREb_albumX", first?.albumBrowseId)
         // Thumbnails arrive smallest-first; the largest URL wins.
@@ -558,6 +560,8 @@ class TubeClientParseTest {
         assertEquals("Artist C", card?.artist)
         assertNull(card?.album)
         assertEquals("2:30", card?.durationText)
+        // An official music video row says so in its music config.
+        assertEquals(true, card?.isVideo)
         val releases = home?.shelves?.get(1)
         assertEquals("New releases", releases?.title)
         assertEquals(1, releases?.songs?.size)
@@ -1204,7 +1208,7 @@ class TubeClientParseTest {
                     {"url":"https://i.ytimg.com/vi/song1/default.jpg","width":60,"height":60},
                     {"url":"https://i.ytimg.com/vi/song1/hqdefault.jpg","width":120,"height":120}]}}},
                   "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
-                    "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"song1"}}}}}},
+                    "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"song1","watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_ATV"}}}}}}}},
                   "flexColumns":[
                     {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Song One"}]}}},
                     {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
@@ -1227,7 +1231,7 @@ class TubeClientParseTest {
                     {"url":"https://i.ytimg.com/vi/song3/hqdefault.jpg","width":120,"height":120}]}}},
                   "title":{"runs":[{"text":"Card Song"}]},
                   "subtitle":{"runs":[{"text":"Artist C"},{"text":" • "},{"text":"2:30"}]},
-                  "navigationEndpoint":{"watchEndpoint":{"videoId":"song3"}}
+                  "navigationEndpoint":{"watchEndpoint":{"videoId":"song3","watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_OMV"}}}}
                 }}
               ]
             }},
