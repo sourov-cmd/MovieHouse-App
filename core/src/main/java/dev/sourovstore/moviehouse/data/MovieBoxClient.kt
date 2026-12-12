@@ -2309,7 +2309,14 @@ object MovieBoxClient {
          * wrong-sized row, and no number in this app comes from it. Their APP door is the one
          * source: same signature key, same client-info, same User-Agent their APK sends.
          */
-        val web = runCatching { webDownloadRungs(r, subjectId, se, ep) }.getOrElse { emptyList() }
+        val webRaw = runCatching { webDownloadRungs(r, subjectId, se, ep) }.getOrElse { emptyList() }
+        // Wrong-file guard (owner, 2026-12-12): a web rung whose stated length
+        // grossly disagrees with the length the app doors state for this same
+        // episode is not this episode's file and is dropped, never offered.
+        val knownDur = app.firstOrNull { it.durationSec > 0 }?.durationSec ?: 0
+        val web = if (knownDur > 0) webRaw.filter { f ->
+            f.durationSec <= 0 || kotlin.math.abs(f.durationSec - knownDur) <= knownDur / 10 + 60
+        } else webRaw
         val all = MovieBoxMobile.mergeDoors(app, web)
         diag(
             if (all.isEmpty()) "dl-none" else "dl", "app", subjectId, "", se, ep, all.size, started,
