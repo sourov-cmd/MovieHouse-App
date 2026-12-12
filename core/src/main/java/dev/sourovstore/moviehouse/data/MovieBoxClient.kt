@@ -2247,6 +2247,48 @@ object MovieBoxClient {
                     kind = "mp4",
                 ))
             }
+            // The download list sometimes stops at 720 while the play list
+            // carries 1080/2160 of the same episode (measured GOT S1E1,
+            // owner 2026-12-12): what plays must be downloadable, same files.
+            val playData = client.newCall(
+                Request.Builder().url(r.base + r.playPath + "?" + qs)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 13)")
+                    .header("Accept", "application/json")
+                    .header("Referer", "https://videodownloader.site/")
+                    .header("x-client-token", tok)
+                    .header("x-client-status", "0").build()
+            ).execute().use { res ->
+                JSONObject(res.body?.string().orEmpty()).optJSONObject("data")
+            }
+            val streams = playData?.optJSONArray("streams")
+            if (streams != null) {
+                val have = out.mapNotNull { it.height }.toSet()
+                val srows = mutableListOf<JSONObject>()
+                for (i in 0 until streams.length()) {
+                    val st = streams.getJSONObject(i)
+                    if (st.optString("url").isNotBlank()) srows.add(st)
+                }
+                val bySize = srows.groupBy { it.optString("size") }
+                    .values.map { g -> g.maxByOrNull { it.optString("resolutions").toIntOrNull() ?: 0 }!! }
+                for (st in bySize) {
+                    val h = st.optString("resolutions").toIntOrNull() ?: continue
+                    if (h in have) continue
+                    out.add(MovieBoxMobile.DownloadFile(
+                        se = se, ep = ep, height = h,
+                        bytes = st.optString("size").toLongOrNull() ?: 0L,
+                        url = st.optString("url"),
+                        codec = st.optString("codecName").ifBlank { "h264" },
+                        vip = st.optBoolean("vipLocked"),
+                        resourceId = st.optString("id"),
+                        durationSec = st.optInt("duration"),
+                        headers = mapOf(
+                            "Referer" to "https://movieboxonline.net/",
+                            "User-Agent" to "Mozilla/5.0 (Linux; Android 13)",
+                        ),
+                        kind = "mp4",
+                    ))
+                }
+            }
         }
         out
     }

@@ -2550,6 +2550,8 @@ fun PlayerScreen(
                             Modifier.clickable { handOver(); onEpisode(seasonNow ?: 1, episodeList[episodeIndex - 1].number) }
                                 .padding(8.dp)
                         ) { Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(30.dp)) }
+                    } else if (!panelOpen) {
+                        Spacer(Modifier.size(46.dp))
                     }
                     Box(
                         Modifier.size(64.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f))
@@ -2565,6 +2567,8 @@ fun PlayerScreen(
                         Box(
                             Modifier.clickable { nextUp?.let { onOpenTitle(it) } }.padding(8.dp)
                         ) { Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(30.dp)) }
+                    } else if (!panelOpen) {
+                        Spacer(Modifier.size(46.dp))
                     }
                 }
 
