@@ -2406,7 +2406,7 @@ fun PlayerScreen(
                 // is a wait too (owner, fix round 4): while a server is being
                 // found nothing has loaded yet, so the buffer rule alone left
                 // the words sitting there with nothing turning beside them.
-                if (!failed && !controls && ((buffering && player.bufferedPosition - player.currentPosition < 2_000L) || (status.isNotEmpty() && chosen == null))) CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+                if (!failed && !controls && ((buffering && player.bufferedPosition - player.currentPosition < 2_000L) || (status.isNotEmpty() && chosen == null))) Box(Modifier.size(64.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White, modifier = Modifier.size(30.dp), strokeWidth = 3.dp) }
                 if (status.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Text(status, color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center, lineHeight = 19.sp)
