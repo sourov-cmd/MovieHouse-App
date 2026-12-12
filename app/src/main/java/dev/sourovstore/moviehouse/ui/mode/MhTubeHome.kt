@@ -3,6 +3,7 @@ package dev.sourovstore.moviehouse.ui.mode
 import android.content.Intent
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -410,7 +411,7 @@ fun TubeHomeFeed(
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp),
+                .padding(start = 4.dp, top = 4.dp, bottom = 10.dp),
         ) {
             items(TubeHomeChip.entries, key = { it.name }) { entry ->
                 TubeHomeChipPill(
@@ -558,18 +559,23 @@ fun TubeHomeFeed(
 private fun TubeHomeChipPill(label: String, picked: Boolean, onPick: () -> Unit) {
     Box(
         Modifier
-            .padding(start = 12.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (picked) Color.White else MhCard)
+            .padding(start = 8.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (picked) Color(0xFF3D3D3D) else Color.Transparent)
+            .border(
+                width = 1.dp,
+                color = if (picked) Color(0xFF3D3D3D) else Color(0xFF3A3A3A),
+                shape = RoundedCornerShape(8.dp),
+            )
             .clickable { onPick() }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            color = if (picked) MhBg else MhTextPrimary,
-            fontSize = 14.sp,
-            fontWeight = if (picked) FontWeight.Bold else FontWeight.Normal,
+            color = MhTextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
         )
     }
 }
@@ -661,7 +667,7 @@ internal fun TubeVideoRow(
         Modifier
             .fillMaxWidth()
             .clickable { onOpen() }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(vertical = 6.dp),
     ) {
         Box(
             Modifier
@@ -695,8 +701,11 @@ internal fun TubeVideoRow(
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.Top) {
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
             // The channel avatar; a tap opens the channel where the host
             // can, and never opens the video underneath it.
             Box(
@@ -744,7 +753,7 @@ internal fun TubeVideoRow(
                 Text(
                     text = video.title,
                     color = MhTextPrimary,
-                    fontSize = 14.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,

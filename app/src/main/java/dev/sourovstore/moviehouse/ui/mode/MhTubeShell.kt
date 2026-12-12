@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -41,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -252,6 +256,7 @@ fun MhTubeShellScreen(
     // This activity is the floating window (a Short floated on Home):
     // no bars in there, the picture is the whole window.
     val inPip = Pip.activeFor(LocalContext.current as? Activity)
+    var profileMenuOpen by remember { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -270,23 +275,15 @@ fun MhTubeShellScreen(
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(28.dp)) { MhTubeLogoMark() }
+                Box(Modifier.size(30.dp)) { MhTubeLogoMark(modifier = Modifier.fillMaxSize()) }
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = "MH Tube",
                     color = MhTextPrimary,
-                    fontSize = 20.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.weight(1f))
-                // The grid opens the Categories screen (queue step 5, thirteenth
-                // screen): YouTube's Explore destinations, in Flow's arrangement.
-                IconButton(
-                    onClick = onOpenCategories,
-                    modifier = Modifier.semantics { contentDescription = "Categories" },
-                ) {
-                    TubeIconCategories(22.dp, MhTextPrimary)
-                }
                 IconButton(onClick = { searchOpen = true }) {
                     Icon(Icons.Filled.Search, contentDescription = "Search", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
                 }
@@ -325,11 +322,46 @@ fun MhTubeShellScreen(
                 IconButton(onClick = onOpenSettings) {
                     Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
                 }
-                IconButton(
-                    onClick = onSwitchMode,
-                    modifier = Modifier.semantics { contentDescription = "Switch mode" },
-                ) {
-                    TubeIconSwitch(22.dp, MhTextPrimary)
+                // Flow's arrangement ends the bar with the viewer's avatar;
+                // ours carries the two doors Flow does not need here —
+                // Categories and the way back to MovieHouse.
+                Box {
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF7A1620))
+                            .clickable { profileMenuOpen = true }
+                            .semantics { contentDescription = "Profile menu" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "M",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = profileMenuOpen,
+                        onDismissRequest = { profileMenuOpen = false },
+                        modifier = Modifier.background(MhSurface),
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Categories", color = MhTextPrimary, fontSize = 14.sp) },
+                            onClick = {
+                                profileMenuOpen = false
+                                onOpenCategories()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Switch to MovieHouse", color = MhTextPrimary, fontSize = 14.sp) },
+                            onClick = {
+                                profileMenuOpen = false
+                                onSwitchMode()
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -421,7 +453,7 @@ fun MhTubeShellScreen(
         // pads itself above the system navigation bar (NavigationBar's own
         // window insets), so no manual bottom inset is added here.
         if (!inPip) {
-            NavigationBar(containerColor = MhSurface) {
+            NavigationBar(containerColor = MhBg) {
                 visibleTabs.forEach { entry ->
                     val selected = !searchOpen && tab == entry
                     NavigationBarItem(
@@ -453,7 +485,7 @@ fun MhTubeShellScreen(
                             selectedTextColor = Color.White,
                             unselectedIconColor = MhTextSecondary,
                             unselectedTextColor = MhTextSecondary,
-                            indicatorColor = MhTubeAccent.copy(alpha = 0.25f),
+                            indicatorColor = Color(0xFF3A3A3A),
                         ),
                     )
                 }
