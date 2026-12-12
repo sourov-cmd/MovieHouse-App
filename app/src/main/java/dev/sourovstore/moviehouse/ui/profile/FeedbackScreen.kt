@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,6 +19,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -242,6 +246,30 @@ fun FeedbackScreen(
                     color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f),
                 )
                 if (imageB64 != null) {
+                    val bmp = remember(imageB64) {
+                        runCatching {
+                            val bytes = Base64.decode(imageB64, Base64.DEFAULT)
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }.getOrNull()
+                    }
+                    var big by remember { mutableStateOf(false) }
+                    if (bmp != null) {
+                        Image(
+                            bmp.asImageBitmap(), null,
+                            Modifier.size(44.dp).clip(RoundedCornerShape(6.dp))
+                                .clickable { big = true },
+                            contentScale = ContentScale.Crop,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        if (big) Dialog(onDismissRequest = { big = false }) {
+                            Image(
+                                bmp.asImageBitmap(), null,
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                    .clickable { big = false },
+                                contentScale = ContentScale.Fit,
+                            )
+                        }
+                    }
                     Text(
                         "Remove",
                         color = MhRed, fontSize = 13.sp, fontWeight = FontWeight.Bold,
