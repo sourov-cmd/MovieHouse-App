@@ -83,6 +83,22 @@ object TubeRecognitionStore {
         persist()
     }
 
+    /**
+     * Merges another device's recognition history in (the Sync copy,
+     * version 3): a song recognised there joins the history here, the
+     * newer recognition of the same song standing with its blanks
+     * filled from the older row. Returns how many changed this device.
+     */
+    fun merge(incoming: List<TubeRecognizedSong>): Int {
+        val before = history.associateBy { it.key }
+        val merged = mergeRecognitionHistory(history, incoming)
+        val changed = merged.count { before[it.key] != it }
+        if (merged == history) return changed
+        history = merged
+        persist()
+        return changed
+    }
+
     /** Removes one song from the history, by its [TubeRecognizedSong.key]. */
     fun remove(key: String) {
         if (history.none { it.key == key }) return
@@ -143,6 +159,50 @@ object TubeRecognitionCodec {
             recognizedAt = at,
         )
     }
+}
+
+
+/**
+ * The recognition-history merge itself, pure so the Sync codec's plan
+ * counts exactly what [TubeRecognitionStore.merge] would change: a
+ * union by [TubeRecognizedSong.key], the newer recognition standing
+ * with its blank fields filled from the older row (an equal-time row
+ * this device holds stands the same way), a blank title arriving
+ * never, newest first, capped like the store itself.
+ */
+fun mergeRecognitionHistory(
+    current: List<TubeRecognizedSong>,
+    incoming: List<TubeRecognizedSong>,
+    cap: Int = TubeRecognitionStore.MAX,
+): List<TubeRecognizedSong> {
+    val merged = LinkedHashMap<String, TubeRecognizedSong>()
+    current.forEach { song ->
+        if (song.title.isNotBlank()) merged.putIfAbsent(song.key, song)
+    }
+    incoming.forEach { song ->
+        if (song.title.isBlank()) return@forEach
+        val ours = merged[song.key]
+        merged[song.key] = when {
+            ours == null -> song
+            song.recognizedAt > ours.recognizedAt -> song.copy(
+                artist = song.artist.ifBlank { ours.artist },
+                album = song.album?.takeIf { it.isNotBlank() } ?: ours.album,
+                coverArtUrl = song.coverArtUrl?.takeIf { it.isNotBlank() }
+                    ?: ours.coverArtUrl,
+                youtubeVideoId = song.youtubeVideoId?.takeIf { it.isNotBlank() }
+                    ?: ours.youtubeVideoId,
+            )
+            else -> ours.copy(
+                artist = ours.artist.ifBlank { song.artist },
+                album = ours.album?.takeIf { it.isNotBlank() } ?: song.album,
+                coverArtUrl = ours.coverArtUrl?.takeIf { it.isNotBlank() }
+                    ?: song.coverArtUrl,
+                youtubeVideoId = ours.youtubeVideoId?.takeIf { it.isNotBlank() }
+                    ?: song.youtubeVideoId,
+            )
+        }
+    }
+    return merged.values.sortedByDescending { it.recognizedAt }.take(cap)
 }
 
 /**

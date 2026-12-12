@@ -302,6 +302,25 @@ object TubeRecentSearches {
         return (listOf(q) + list.filterNot { it.equals(q, ignoreCase = true) }).take(cap)
     }
 
+    /**
+     * The sync merge, pure so the Sync codec's plan counts exactly what
+     * the store would change: this device's searches and order stand,
+     * the other device's new ones join after them in its order (no
+     * searched-at time exists to interleave by), repeats judged
+     * case-insensitively, a query too short to have been recorded
+     * never arriving, capped like the store itself.
+     */
+    fun merge(current: List<String>, incoming: List<String>, cap: Int = CAP): List<String> {
+        val merged = mutableListOf<String>()
+        (current + incoming).forEach { raw ->
+            val q = raw.trim()
+            if (q.length >= 2 && merged.none { it.equals(q, ignoreCase = true) }) {
+                merged += q
+            }
+        }
+        return merged.take(cap)
+    }
+
     fun remove(list: List<String>, query: String): List<String> =
         list.filterNot { it.equals(query, ignoreCase = true) }
 

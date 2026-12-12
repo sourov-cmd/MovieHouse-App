@@ -192,6 +192,10 @@ fun TubeSyncScreen(onBack: () -> Unit) {
         TubeSyncCountRow("Liked and disliked videos", onDevice.reactions.size)
         TubeSyncCountRow("Liked songs", onDevice.likedSongs.size)
         TubeSyncCountRow("Saved albums and playlists", onDevice.savedCollections.size)
+        TubeSyncCountRow("Hidden videos", onDevice.hiddenVideos.size)
+        TubeSyncCountRow("Hidden channels", onDevice.hiddenChannels.size)
+        TubeSyncCountRow("Recent searches", onDevice.recentSearches.size)
+        TubeSyncCountRow("Recognized songs", onDevice.recognitionHistory.size)
         Text(
             text = "Settings, the equalizer pick and notifications stay on " +
                 "this device — they are not part of a sync copy.",
@@ -340,6 +344,12 @@ internal fun TubeSyncPlanRows(plan: TubeSyncPlan) {
     if (plan.likedSongs > 0) TubeSyncCountRow("Liked songs", plan.likedSongs)
     if (plan.savedCollections > 0) {
         TubeSyncCountRow("Saved albums and playlists", plan.savedCollections)
+    }
+    if (plan.hiddenVideos > 0) TubeSyncCountRow("Hidden videos", plan.hiddenVideos)
+    if (plan.hiddenChannels > 0) TubeSyncCountRow("Hidden channels", plan.hiddenChannels)
+    if (plan.recentSearches > 0) TubeSyncCountRow("Recent searches", plan.recentSearches)
+    if (plan.recognitionHistory > 0) {
+        TubeSyncCountRow("Recognized songs", plan.recognitionHistory)
     }
 }
 

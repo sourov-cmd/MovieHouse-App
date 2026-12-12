@@ -54,6 +54,10 @@ class TubeSyncCodecTest {
         reactions: List<TubeReactionEntry> = emptyList(),
         likedSongs: List<TubeLikedSong> = emptyList(),
         savedCollections: List<TubeSavedCollection> = emptyList(),
+        hiddenVideos: List<String> = emptyList(),
+        hiddenChannels: List<TubeChannel> = emptyList(),
+        recentSearches: List<String> = emptyList(),
+        recognitionHistory: List<TubeRecognizedSong> = emptyList(),
     ) = TubeSyncBackup(
         exportedAt = 1_700_000_000_000L,
         follows = follows,
@@ -66,6 +70,10 @@ class TubeSyncCodecTest {
         reactions = reactions,
         likedSongs = likedSongs,
         savedCollections = savedCollections,
+        hiddenVideos = hiddenVideos,
+        hiddenChannels = hiddenChannels,
+        recentSearches = recentSearches,
+        recognitionHistory = recognitionHistory,
     )
 
     private fun song(id: String, title: String = "Song $id", artist: String = "Artist") =
@@ -127,6 +135,16 @@ class TubeSyncCodecTest {
                     "Owner", null, 9_000L,
                 ),
             ),
+            hiddenVideos = listOf("hv1", "hv2"),
+            hiddenChannels = listOf(channel("UC9", "Hidden One"), channel("UC10", "")),
+            recentSearches = listOf("lofi beats", "jazz piano"),
+            recognitionHistory = listOf(
+                TubeRecognizedSong(
+                    "t1", "Recognized One", "Artist", "Album",
+                    "https://thumb/t1", "v9", 10_000L,
+                ),
+                TubeRecognizedSong("", "Recognized Two", "Singer", null, null, null, 9_000L),
+            ),
         )
         val decoded = TubeSyncCodec.decode(TubeSyncCodec.encode(original))
         assertEquals(original, decoded)
@@ -136,7 +154,7 @@ class TubeSyncCodecTest {
     fun `text that is not a Tube sync copy decodes to null`() {
         assertNull(TubeSyncCodec.decode("not json at all"))
         assertNull(TubeSyncCodec.decode("{\"app\":\"something-else\",\"version\":2}"))
-        assertNull(TubeSyncCodec.decode("{\"app\":\"mh-tube-sync\",\"version\":3}"))
+        assertNull(TubeSyncCodec.decode("{\"app\":\"mh-tube-sync\",\"version\":4}"))
         assertNull(TubeSyncCodec.decode("{\"app\":\"mh-tube-sync\",\"version\":0}"))
         assertNull(TubeSyncCodec.decode("{\"app\":\"mh-tube-sync\"}"))
         assertNull(TubeSyncCodec.decode(""))
@@ -172,6 +190,39 @@ class TubeSyncCodecTest {
         assertTrue(decoded.reactions.isEmpty())
         assertTrue(decoded.likedSongs.isEmpty())
         assertTrue(decoded.savedCollections.isEmpty())
+        assertTrue(decoded.hiddenVideos.isEmpty())
+        assertTrue(decoded.hiddenChannels.isEmpty())
+        assertTrue(decoded.recentSearches.isEmpty())
+        assertTrue(decoded.recognitionHistory.isEmpty())
+    }
+
+    @Test
+    fun `a version 2 copy still reads, with the version 3 lists empty`() {
+        val text = "{\"app\":\"mh-tube-sync\",\"version\":2,\"exportedAt\":0," +
+            "\"reactions\":[{\"id\":\"v1\",\"mark\":\"LIKE\"}]}"
+        val decoded = TubeSyncCodec.decode(text)
+        assertNotNull(decoded)
+        assertEquals(listOf("v1"), decoded!!.reactions.map { it.videoId })
+        assertTrue(decoded.hiddenVideos.isEmpty())
+        assertTrue(decoded.hiddenChannels.isEmpty())
+        assertTrue(decoded.recentSearches.isEmpty())
+        assertTrue(decoded.recognitionHistory.isEmpty())
+    }
+
+    @Test
+    fun `broken version 3 rows are dropped and the rest still reads`() {
+        val text = "{\"app\":\"mh-tube-sync\",\"version\":3,\"exportedAt\":0," +
+            "\"hiddenVideos\":[\"hv1\",\"\",7], " +
+            "\"hiddenChannels\":[{\"id\":\"UC9\",\"name\":\"Hidden\"},{\"name\":\"No id\"}], " +
+            "\"recentSearches\":[\"lofi beats\",\"\"], " +
+            "\"recognitionHistory\":[{\"track\":\"t1\",\"title\":\"One\",\"at\":100}," +
+            "{\"track\":\"t2\",\"title\":\"Two\"}]}"
+        val decoded = TubeSyncCodec.decode(text)
+        assertNotNull(decoded)
+        assertEquals(listOf("hv1"), decoded!!.hiddenVideos)
+        assertEquals(listOf("UC9"), decoded.hiddenChannels.map { it.channelId })
+        assertEquals(listOf("lofi beats"), decoded.recentSearches)
+        assertEquals(listOf("t1"), decoded.recognitionHistory.map { it.trackId })
     }
 
     @Test
@@ -217,6 +268,12 @@ class TubeSyncCodecTest {
                     TubeSavedCollectionKind.ALBUM, "MPREb_1", "Album One",
                     "Artist", null, 1_000L,
                 ),
+            ),
+            hiddenVideos = listOf("hv1"),
+            hiddenChannels = listOf(channel("UC9", "")),
+            recentSearches = listOf("lofi beats"),
+            recognitionHistory = listOf(
+                TubeRecognizedSong("t1", "Recognized One", "", null, null, null, 1_000L),
             ),
         )
         val incoming = backup(
@@ -275,6 +332,26 @@ class TubeSyncCodecTest {
                     "Owner", null, 1_100L,
                 ), // same id, other kind — new, one
             ),
+            hiddenVideos = listOf(
+                "hv1", // already hidden — nothing
+                "hv2", // new — one
+                "hv2", // duplicate — still one
+            ),
+            hiddenChannels = listOf(
+                channel("UC9", "Named"), // fills the blank name — one
+                channel("UC10", "Ten"), // new — one
+            ),
+            recentSearches = listOf(
+                "Lofi Beats", // already here, other case — nothing
+                "jazz piano", // new — one
+                "x", // too short to have been recorded — nothing
+            ),
+            recognitionHistory = listOf(
+                // Older row of a song already here, fills the blank artist — one.
+                TubeRecognizedSong("t1", "Recognized One", "Artist", null, null, null, 900L),
+                // New song — one.
+                TubeRecognizedSong("t2", "Recognized Two", "Singer", null, null, null, 1_100L),
+            ),
         )
         val plan = TubeSyncCodec.plan(incoming, current)
         assertEquals(2, plan.follows)
@@ -287,7 +364,11 @@ class TubeSyncCodecTest {
         assertEquals(1, plan.reactions)
         assertEquals(2, plan.likedSongs)
         assertEquals(2, plan.savedCollections)
-        assertEquals(18, plan.total)
+        assertEquals(1, plan.hiddenVideos)
+        assertEquals(2, plan.hiddenChannels)
+        assertEquals(1, plan.recentSearches)
+        assertEquals(2, plan.recognitionHistory)
+        assertEquals(24, plan.total)
         assertTrue(!plan.isEmpty)
     }
 

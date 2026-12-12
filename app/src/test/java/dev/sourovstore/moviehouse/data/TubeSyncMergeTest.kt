@@ -30,6 +30,9 @@ class TubeSyncMergeTest {
         TubeWatchStatsStore.init(ctx)
         TubeReactionStore.init(ctx)
         TubeMusicSaveStore.init(ctx)
+        TubeHiddenStore.init(ctx)
+        TubeRecentSearchStore.init(ctx)
+        TubeRecognitionStore.init(ctx)
         TubeFollowStore.clear()
         TubeLikeStore.clear()
         TubeHistoryStore.clear()
@@ -38,6 +41,9 @@ class TubeSyncMergeTest {
         TubeReactionStore.clear()
         TubeMusicSaveStore.clearLiked()
         TubeMusicSaveStore.clearCollections()
+        TubeHiddenStore.clear()
+        TubeRecentSearchStore.clear()
+        TubeRecognitionStore.clear()
     }
 
     private fun channel(id: String, name: String = "Channel $id") = TubeChannel(
@@ -288,6 +294,72 @@ class TubeSyncMergeTest {
         assertEquals(ours.savedAt, album.savedAt)
         assertTrue(
             TubeMusicSaveStore.isSaved(TubeSavedCollectionKind.PLAYLIST, "MPREb_m1"),
+        )
+    }
+
+    @Test
+    fun `hides merge adds new ones and fills a blank channel name`() {
+        TubeHiddenStore.hideVideo("hv_m1")
+        TubeHiddenStore.hideChannel("UC_m9", "")
+        val videos = TubeHiddenStore.mergeVideos(listOf("hv_m1", "hv_m2", "hv_m2", ""))
+        assertEquals(1, videos)
+        assertEquals(listOf("hv_m1", "hv_m2"), TubeHiddenStore.hiddenVideoIds)
+        val channels = TubeHiddenStore.mergeChannels(
+            listOf(channel("UC_m9", "Named"), channel("UC_m10", "Ten")),
+        )
+        assertEquals(2, channels)
+        assertEquals("Named", TubeHiddenStore.hiddenChannels["UC_m9"])
+        assertEquals("Ten", TubeHiddenStore.hiddenChannels["UC_m10"])
+        // A second merge of the same copy changes nothing.
+        assertEquals(0, TubeHiddenStore.mergeVideos(listOf("hv_m2")))
+        assertEquals(0, TubeHiddenStore.mergeChannels(listOf(channel("UC_m9", "Other"))))
+        assertEquals("Named", TubeHiddenStore.hiddenChannels["UC_m9"])
+    }
+
+    @Test
+    fun `recent searches merge keeps this device first and appends new ones`() {
+        TubeRecentSearchStore.record("lofi beats")
+        val changed = TubeRecentSearchStore.merge(
+            listOf("Lofi Beats", "jazz piano", "jazz piano", "x"),
+        )
+        assertEquals(1, changed)
+        assertEquals(listOf("lofi beats", "jazz piano"), TubeRecentSearchStore.recent)
+        assertEquals(0, TubeRecentSearchStore.merge(listOf("jazz piano")))
+    }
+
+    @Test
+    fun `recognition history merge keeps the newer row and fills blanks`() {
+        TubeRecognitionStore.record(
+            TubeRecognizedSong("t_m1", "Recognized One", "", null, null, null, 1_000L),
+        )
+        val changed = TubeRecognitionStore.merge(
+            listOf(
+                // Older row of the same song, fills the blank artist — one.
+                TubeRecognizedSong("t_m1", "Recognized One", "Artist", null, null, null, 900L),
+                // New song, newest of all — one.
+                TubeRecognizedSong("t_m2", "Recognized Two", "Singer", null, null, null, 2_000L),
+                // A blank title never arrives.
+                TubeRecognizedSong("t_m3", "", "Nobody", null, null, null, 3_000L),
+            ),
+        )
+        assertEquals(2, changed)
+        assertEquals(
+            listOf("t_m2", "t_m1"),
+            TubeRecognitionStore.history.map { it.trackId },
+        )
+        val one = TubeRecognitionStore.history.first { it.trackId == "t_m1" }
+        assertEquals("Artist", one.artist)
+        assertEquals(1_000L, one.recognizedAt)
+        // A second merge of the same copy changes nothing.
+        assertEquals(
+            0,
+            TubeRecognitionStore.merge(
+                listOf(
+                    TubeRecognizedSong(
+                        "t_m2", "Recognized Two", "Singer", null, null, null, 2_000L,
+                    ),
+                ),
+            ),
         )
     }
 

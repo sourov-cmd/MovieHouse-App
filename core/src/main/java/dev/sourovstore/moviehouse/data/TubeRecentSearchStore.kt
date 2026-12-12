@@ -48,6 +48,22 @@ object TubeRecentSearchStore {
         persist()
     }
 
+    /**
+     * Merges another device's recent searches in (the Sync copy,
+     * version 3): this device's list and order stand first — no
+     * searched-at time is kept to interleave the two lists by — and
+     * searches only the other device made join after it in its own
+     * order. Returns how many changed this device.
+     */
+    fun merge(incoming: List<String>): Int {
+        val merged = TubeRecentSearches.merge(recent, incoming)
+        val changed = merged.count { q -> recent.none { it.equals(q, ignoreCase = true) } }
+        if (merged == recent) return changed
+        recent = merged
+        persist()
+        return changed
+    }
+
     fun clear() {
         if (recent.isEmpty()) return
         recent = emptyList()

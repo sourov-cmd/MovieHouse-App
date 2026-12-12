@@ -21,9 +21,11 @@ import kotlinx.serialization.json.put
  *
  * What this piece IS, in our own code: a versioned copy of everything MH
  * Tube keeps on this device — follows, liked Shorts, history, local
- * playlists, notes, watch-time sessions, and since version 2 (2026-12-12)
- * liked/disliked videos, liked songs and saved albums/playlists — as
- * one JSON file ("MH-TUBE-SYNC/2"), sent to another device through the
+ * playlists, notes, watch-time sessions, since version 2 (2026-12-12)
+ * liked/disliked videos, liked songs and saved albums/playlists, and
+ * since version 3 (2026-12-12) hidden videos and channels, recent
+ * searches and the recognition history — as
+ * one JSON file ("MH-TUBE-SYNC/3"), sent to another device through the
  * system share
  * sheet and merged in there from the file picker. No account, no server,
  * no password ever leaves the phone: the file holds only the viewer's own
@@ -47,6 +49,15 @@ import kotlinx.serialization.json.put
  *   overwritten, and the newer liked-at / saved-at time is kept, so
  *   the newest-first order survives the move. Both lists keep their
  *   store caps, oldest falling off.
+ * - Hidden videos / channels: a union by id, this device's order and
+ *   channel names standing, a blank name filled from the copy; both
+ *   lists keep their store caps, oldest falling off.
+ * - Recent searches: this device's list and order stand first — no
+ *   searched-at time is kept to interleave the two lists by — and
+ *   searches only the other device made join after it, capped.
+ * - Recognition history: a union by song, the newer recognition
+ *   standing with its blanks filled from the older row, newest
+ *   first, capped.
  * - Settings, the equalizer pick and notifications are NOT in the file:
  *   settings and the equalizer belong to this phone, notifications are
  *   rebuilt by checking the followed channels. The receiving screen says
@@ -70,6 +81,11 @@ data class TubeSyncBackup(
     val reactions: List<TubeReactionEntry> = emptyList(),
     val likedSongs: List<TubeLikedSong> = emptyList(),
     val savedCollections: List<TubeSavedCollection> = emptyList(),
+    // Version 3 additions; a version 1 or 2 copy simply lacks them.
+    val hiddenVideos: List<String> = emptyList(),
+    val hiddenChannels: List<TubeChannel> = emptyList(),
+    val recentSearches: List<String> = emptyList(),
+    val recognitionHistory: List<TubeRecognizedSong> = emptyList(),
 )
 
 /** What one backup would change on this device — the consent summary. */
@@ -84,19 +100,25 @@ data class TubeSyncPlan(
     val reactions: Int = 0,
     val likedSongs: Int = 0,
     val savedCollections: Int = 0,
+    val hiddenVideos: Int = 0,
+    val hiddenChannels: Int = 0,
+    val recentSearches: Int = 0,
+    val recognitionHistory: Int = 0,
 ) {
     val total: Int
         get() = follows + likes + history + playlists + playlistItems + notes + sessions +
-            reactions + likedSongs + savedCollections
+            reactions + likedSongs + savedCollections + hiddenVideos + hiddenChannels +
+            recentSearches + recognitionHistory
     val isEmpty: Boolean get() = total == 0
 }
 
 object TubeSyncCodec {
     const val APP = "mh-tube-sync"
-    const val VERSION = 2
+    const val VERSION = 3
 
     /** The oldest copy this build still reads — version 1 has no
-     *  reactions, liked songs or saved collections in it. */
+     *  reactions, liked songs or saved collections in it, and version
+     *  2 has no hides, recent searches or recognition history. */
     const val OLDEST_VERSION = 1
 
     /** This device's Tube data, as a backup — what the Send action shares. */
@@ -112,6 +134,18 @@ object TubeSyncCodec {
         reactions = TubeReactionStore.reactionEntries(),
         likedSongs = TubeMusicSaveStore.likedSongsWithTime(),
         savedCollections = TubeMusicSaveStore.collections,
+        hiddenVideos = TubeHiddenStore.hiddenVideoIds,
+        hiddenChannels = TubeHiddenStore.hiddenChannels.map { (id, name) ->
+            TubeChannel(
+                channelId = id,
+                name = name,
+                thumbnailUrl = null,
+                subscriberText = null,
+                videoCountText = null,
+            )
+        },
+        recentSearches = TubeRecentSearchStore.recent,
+        recognitionHistory = TubeRecognitionStore.history,
     )
 
     /** A backup as one JSON string — the file the share sheet sends. */
@@ -233,14 +267,41 @@ object TubeSyncCodec {
                 })
             }
         })
+        put("hiddenVideos", buildJsonArray {
+            backup.hiddenVideos.forEach { add(JsonPrimitive(it)) }
+        })
+        put("hiddenChannels", buildJsonArray {
+            backup.hiddenChannels.forEach { ch ->
+                add(buildJsonObject {
+                    put("id", ch.channelId)
+                    put("name", ch.name)
+                })
+            }
+        })
+        put("recentSearches", buildJsonArray {
+            backup.recentSearches.forEach { add(JsonPrimitive(it)) }
+        })
+        put("recognitionHistory", buildJsonArray {
+            backup.recognitionHistory.forEach { song ->
+                add(buildJsonObject {
+                    put("track", song.trackId)
+                    put("title", song.title)
+                    put("artist", song.artist)
+                    put("album", song.album ?: "")
+                    put("cover", song.coverArtUrl ?: "")
+                    put("youtube", song.youtubeVideoId ?: "")
+                    put("at", song.recognizedAt)
+                })
+            }
+        })
     }.toString()
 
     /**
      * Reads a backup back. Null when the text is not JSON, not a Tube
      * backup, or a version this build does not know — a broken row inside
      * a good file is dropped, never fatal to the rest of it. A version 1
-     * copy still reads: it simply carries no reactions, liked songs or
-     * saved collections.
+     * or 2 copy still reads: it simply carries none of the lists its
+     * version did not have yet.
      */
     fun decode(text: String): TubeSyncBackup? {
         val root = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
@@ -398,6 +459,40 @@ object TubeSyncCodec {
                     savedAt = at,
                 )
             },
+            hiddenVideos = root.arr("hiddenVideos").orEmpty().mapNotNull { el ->
+                (el as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    ?.takeIf { it.isNotBlank() }
+            },
+            hiddenChannels = root.arr("hiddenChannels").orEmpty().mapNotNull { el ->
+                val o = el.jsonObject
+                val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                TubeChannel(
+                    channelId = id,
+                    name = o.str("name") ?: "",
+                    thumbnailUrl = null,
+                    subscriberText = null,
+                    videoCountText = null,
+                )
+            },
+            recentSearches = root.arr("recentSearches").orEmpty().mapNotNull { el ->
+                (el as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    ?.takeIf { it.isNotBlank() }
+            },
+            recognitionHistory = root.arr("recognitionHistory").orEmpty().mapNotNull { el ->
+                val o = el.jsonObject
+                val title = o.str("title")?.takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                val at = o.long("at") ?: return@mapNotNull null
+                TubeRecognizedSong(
+                    trackId = o.str("track") ?: "",
+                    title = title,
+                    artist = o.str("artist") ?: "",
+                    album = o.str("album")?.takeIf { it.isNotBlank() },
+                    coverArtUrl = o.str("cover")?.takeIf { it.isNotBlank() },
+                    youtubeVideoId = o.str("youtube")?.takeIf { it.isNotBlank() },
+                    recognizedAt = at,
+                )
+            },
         )
     }
 
@@ -414,7 +509,10 @@ object TubeSyncCodec {
      * cannot drift apart: a reaction counts when this device holds no
      * mark for that video; a liked song or saved collection when the
      * merge would add it, fill a blank field, or move its stamp — and
-     * only while it stands inside the store's cap.
+     * only while it stands inside the store's cap. The version 3 lists
+     * count the same way through their pure merges: a hide, a recent
+     * search or a recognised song counts when the merge would add it
+     * or fill a blank it holds, inside its cap.
      */
     fun plan(incoming: TubeSyncBackup, current: TubeSyncBackup): TubeSyncPlan {
         val curFollows = current.follows.associateBy { it.channelId }
@@ -477,6 +575,28 @@ object TubeSyncCodec {
                     it.kind == merged.kind && it.id == merged.id
                 } != merged
             },
+            hiddenVideos = mergeHiddenVideos(
+                current.hiddenVideos,
+                incoming.hiddenVideos,
+            ).count { it !in current.hiddenVideos },
+            hiddenChannels = mergeHiddenChannels(
+                current.hiddenChannels.associate { it.channelId to it.name },
+                incoming.hiddenChannels,
+            ).count { (id, name) ->
+                current.hiddenChannels.none { it.channelId == id && it.name == name }
+            },
+            recentSearches = TubeRecentSearches.merge(
+                current.recentSearches,
+                incoming.recentSearches,
+            ).count { q ->
+                current.recentSearches.none { it.equals(q, ignoreCase = true) }
+            },
+            recognitionHistory = mergeRecognitionHistory(
+                current.recognitionHistory,
+                incoming.recognitionHistory,
+            ).count { merged ->
+                current.recognitionHistory.firstOrNull { it.key == merged.key } != merged
+            },
         )
     }
 
@@ -496,6 +616,10 @@ object TubeSyncCodec {
         reactions = TubeReactionStore.merge(incoming.reactions),
         likedSongs = TubeMusicSaveStore.mergeLiked(incoming.likedSongs),
         savedCollections = TubeMusicSaveStore.mergeCollections(incoming.savedCollections),
+        hiddenVideos = TubeHiddenStore.mergeVideos(incoming.hiddenVideos),
+        hiddenChannels = TubeHiddenStore.mergeChannels(incoming.hiddenChannels),
+        recentSearches = TubeRecentSearchStore.merge(incoming.recentSearches),
+        recognitionHistory = TubeRecognitionStore.merge(incoming.recognitionHistory),
     )
 
     private fun JsonObject.str(key: String): String? =

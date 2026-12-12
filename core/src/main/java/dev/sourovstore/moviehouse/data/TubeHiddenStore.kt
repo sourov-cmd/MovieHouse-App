@@ -95,6 +95,36 @@ object TubeHiddenStore {
         persist()
     }
 
+    /**
+     * Merges another device's hidden videos in (the Sync copy, version
+     * 3): a video hidden there is hidden here too, this device's order
+     * standing and the newcomers joining after it. Returns how many
+     * hides changed this device — the Sync screen's Done summary.
+     */
+    fun mergeVideos(incoming: List<String>): Int {
+        val merged = mergeHiddenVideos(hiddenVideoIds, incoming)
+        val changed = merged.count { it !in hiddenVideoIds }
+        if (merged == hiddenVideoIds) return changed
+        hiddenVideoIds = merged
+        persist()
+        return changed
+    }
+
+    /**
+     * Merges another device's hidden channels in (the Sync copy,
+     * version 3): a channel hidden there is hidden here too; a name
+     * this device lacks is filled from the copy, a name it holds
+     * stands. Returns how many changed this device.
+     */
+    fun mergeChannels(incoming: List<TubeChannel>): Int {
+        val merged = mergeHiddenChannels(hiddenChannels, incoming)
+        val changed = merged.count { (id, name) -> hiddenChannels[id] != name }
+        if (merged == hiddenChannels) return changed
+        hiddenChannels = merged
+        persist()
+        return changed
+    }
+
     /** Forgets every hide (the settings screen's clear action). */
     fun clear() {
         if (hiddenVideoIds.isEmpty() && hiddenChannels.isEmpty()) return
@@ -127,7 +157,7 @@ object TubeHiddenStore {
     private const val SEP = "\u0001"
     /** Between a hidden channel's id and its kept name. */
     private const val FIELD = "\u0002"
-    private const val MAX = 500
+    const val MAX = 500
 }
 
 /**
@@ -160,4 +190,50 @@ object TubeHiddenRows {
             }
         }
     }
+}
+
+/**
+ * The hidden-videos merge itself, pure so the Sync codec's plan counts
+ * exactly what [TubeHiddenStore.mergeVideos] would change: a union by
+ * video id, this device's oldest-first order standing with the other
+ * device's newcomers after it, a blank id hiding nothing, capped like
+ * the store itself (the oldest hide falls off).
+ */
+fun mergeHiddenVideos(
+    current: List<String>,
+    incoming: List<String>,
+    cap: Int = TubeHiddenStore.MAX,
+): List<String> {
+    val merged = current.filter { it.isNotBlank() }.distinct().toMutableList()
+    incoming.forEach { id ->
+        if (id.isNotBlank() && id !in merged) merged += id
+    }
+    return merged.takeLast(cap)
+}
+
+/**
+ * The hidden-channels merge itself, pure for the same reason as
+ * [mergeHiddenVideos]: a union by channel id, this device's order and
+ * names standing with a blank name filled from the copy, a blank id
+ * hiding nothing, capped like the store itself.
+ */
+fun mergeHiddenChannels(
+    current: Map<String, String>,
+    incoming: List<TubeChannel>,
+    cap: Int = TubeHiddenStore.MAX,
+): Map<String, String> {
+    val merged = LinkedHashMap<String, String>()
+    current.forEach { (id, name) -> if (id.isNotBlank()) merged.putIfAbsent(id, name) }
+    incoming.forEach { ch ->
+        if (ch.channelId.isBlank()) return@forEach
+        val ours = merged[ch.channelId]
+        merged[ch.channelId] = when {
+            ours == null -> ch.name
+            ours.isBlank() -> ch.name
+            else -> ours
+        }
+    }
+    return if (merged.size <= cap) merged else merged.entries
+        .drop(merged.size - cap)
+        .associate { it.key to it.value }
 }
