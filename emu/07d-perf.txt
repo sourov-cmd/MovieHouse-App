@@ -1,0 +1,5 @@
+--------- beginning of main
+12-12 12:52:40.268  2356  2442 I MHPERF  : -1 newep.skip on=true signedIn=false permitted=false
+12-12 12:52:40.269  2356  2442 I MHPERF  : -1 req.skip on=true permitted=false
+12-12 12:52:40.316  2356  2452 I MHPERF  : -1 newep.skip on=true signedIn=false permitted=false
+12-12 12:52:40.317  2356  2452 I MHPERF  : -1 req.skip on=true permitted=false
