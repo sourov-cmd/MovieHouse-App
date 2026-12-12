@@ -11,6 +11,39 @@
  },
  "releases": [
   {
+   "versionCode": 94,
+   "versionName": "1.2.72",
+   "date": "2026-12-12",
+   "highlights": [
+    {
+     "title": "Films and series play again",
+     "body": "Playback is restored across films and series, with quality up to 1080p and beyond where the title carries it."
+    },
+    {
+     "title": "Faster starts",
+     "body": "Videos begin sooner, and episodes keep the All button in place while you swipe through the strip."
+    },
+    {
+     "title": "Downloads, tidier",
+     "body": "The download sheet shows the full size line, and quality choices are clearer."
+    }
+   ],
+   "highlightsBn": [
+    {
+     "title": "Film আর series আবার চলছে",
+     "body": "সব film আর series-এ playback ফিরে এসেছে, title অনুযায়ী 1080p পর্যন্ত আর তার বেশিও quality।"
+    },
+    {
+     "title": "দ্রুত শুরু",
+     "body": "Video তাড়াতাড়ি শুরু হয়, আর episode swipe করার সময় All বোতাম জায়গাতেই থাকে।"
+    },
+    {
+     "title": "Download পরিষ্কার",
+     "body": "Download-এর পর্দায় পুরো size-এর লেখা দেখা যায়, quality বাছাইও পরিষ্কার।"
+    }
+   ]
+  },
+  {
    "versionCode": 93,
    "versionName": "1.2.71",
    "date": "2026-12-04",
