@@ -122,7 +122,7 @@ class Round6Test {
         val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
         val doc = json.decodeFromString<WhatsNewDoc>(repoFile("release/whatsnew.json").readText())
         val v = repoFile("version.properties").readText()
-        assertTrue(v.contains("versionCode=93")); assertTrue(v.contains("versionName=1.2.71"))
+        assertTrue(v.contains("versionCode=94")); assertTrue(v.contains("versionName=1.2.72"))
         // The update page of a 1.2.4 (26) or 1.2.43 (65) phone asks for the latest (92, 2026-11-25).
         val r = pickRelease(doc, 92)
         assertEquals(92, r?.versionCode)
