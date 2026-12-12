@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeMusicBrowseDoor
 import dev.sourovstore.moviehouse.data.TubeMusicHome
 import dev.sourovstore.moviehouse.data.TubeMusicSaveStore
 import dev.sourovstore.moviehouse.data.TubeMusicSearchResult
@@ -106,6 +107,11 @@ import kotlinx.coroutines.launch
  * liked list as the queue) and Saved albums/playlists (saved from
  * their own pages, a tap reopening them) — each section only while it
  * holds something, so a fresh phone's tab is shelves alone.
+ *
+ * A shelf whose answer published a see-all door stands "See all" beside
+ * its heading, opening the generic Music browse page under the shelf's
+ * own title — the artist page's doors, on the home shelves too. A shelf
+ * with no published door shows no See all; none is invented.
  */
 internal object TubeMusicMemory {
     var home: TubeMusicHome? = null
@@ -125,6 +131,8 @@ fun TubeMusicScreen(
     onOpenRecognition: () -> Unit = {},
     onOpenMoods: () -> Unit = {},
     onOpenPlaylist: (playlistId: String, title: String) -> Unit = { _, _ -> },
+    onOpenSeeAll: (browseId: String, params: String?, title: String) -> Unit =
+        { _, _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
 
@@ -510,14 +518,10 @@ fun TubeMusicScreen(
                         }
                         shelves.forEach { shelf ->
                             item {
-                                Text(
-                                    text = shelf.title,
-                                    color = MhTextPrimary,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                TubeMusicSectionHeaderWithSeeAll(
+                                    title = shelf.title,
+                                    door = shelf.seeAll,
+                                    onOpenSeeAll = onOpenSeeAll,
                                 )
                             }
                             items(shelf.songs, key = { it.videoId }) { song ->
@@ -834,6 +838,48 @@ internal fun TubeMusicSectionTitle(title: String) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )
+}
+
+/**
+ * A section heading with its shelf's See all door beside it, when the
+ * answer published one — the door opens the generic Music browse page
+ * under the shelf's own title. No door, just the heading. Shared by
+ * every Music shelf: home, browse, artist, album and charts alike.
+ */
+@Composable
+internal fun TubeMusicSectionHeaderWithSeeAll(
+    title: String,
+    door: TubeMusicBrowseDoor?,
+    onOpenSeeAll: (browseId: String, params: String?, title: String) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            color = MhTextPrimary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (door != null) {
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = "See all",
+                color = MhTubeAccent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable {
+                    onOpenSeeAll(door.browseId, door.params, door.title)
+                },
+            )
+        }
+    }
 }
 
 /** One album or artist from Music search: poster (round for an artist), name, subtitle. */

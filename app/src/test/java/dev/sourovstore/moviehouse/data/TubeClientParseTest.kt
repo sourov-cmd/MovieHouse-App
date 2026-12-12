@@ -527,9 +527,14 @@ class TubeClientParseTest {
 
     @Test
     fun `music home parses carousel and list shelves with songs`() {
-        val home = TubeClient.parseMusicHome(obj(MUSIC_HOME_JSON))
+        val home = TubeClient.parseMusicHome(obj(MUSIC_HOME_JSON), selfBrowseId = "FEmusic_home")
         assertEquals(2, home?.shelves?.size)
         val quick = home?.shelves?.get(0)
+        // The shelf's see-all door rides on the shelf: the header More
+        // button's endpoint, labelled with the shelf's own title.
+        assertEquals("Quick picks", quick?.seeAll?.title)
+        assertEquals("FEmusic_home", quick?.seeAll?.browseId)
+        assertEquals("QUICK_PARAMS", quick?.seeAll?.params)
         assertEquals("Quick picks", quick?.title)
         assertEquals(3, quick?.songs?.size)
         val first = quick?.songs?.get(0)
@@ -564,6 +569,9 @@ class TubeClientParseTest {
         assertEquals(true, card?.isVideo)
         val releases = home?.shelves?.get(1)
         assertEquals("New releases", releases?.title)
+        // Its only door points back at this same page with no params:
+        // no door stands, rather than one reopening the home.
+        assertNull(releases?.seeAll)
         assertEquals(1, releases?.songs?.size)
         assertEquals("song4", releases?.songs?.get(0)?.videoId)
         assertEquals("MUSIC_TOKEN", home?.continuation)
@@ -654,6 +662,12 @@ class TubeClientParseTest {
         assertEquals(1, also?.artists?.size)
         assertEquals("UCartistB", also?.artists?.get(0)?.channelId)
         assertEquals(0, also?.songs?.size)
+        // The similar shelf's see-all door stands on the section; the
+        // same browse id as this album with its own params is a real
+        // door, not a door back to this page.
+        assertEquals("You might also like", also?.seeAll?.title)
+        assertEquals("MPREb_albumX", also?.seeAll?.browseId)
+        assertEquals("ALSO_PARAMS", also?.seeAll?.params)
     }
 
     @Test
@@ -736,7 +750,11 @@ class TubeClientParseTest {
 
     @Test
     fun `music browse parses a mood page grouped by kind`() {
-        val page = TubeClient.parseMusicBrowse(obj(MUSIC_BROWSE_JSON))
+        val page = TubeClient.parseMusicBrowse(
+            obj(MUSIC_BROWSE_JSON),
+            selfBrowseId = "FEmusic_moods_and_genres_category",
+            selfParams = "CHILL_PARAMS",
+        )
         assertEquals("Chill", page?.title)
         assertEquals(2, page?.shelves?.size)
         val playlists = page?.shelves?.get(0)
@@ -750,8 +768,13 @@ class TubeClientParseTest {
         // The album card in the same grid is an album, not a playlist.
         assertEquals(1, playlists?.albums?.size)
         assertEquals("MPREb_albumX", playlists?.albums?.get(0)?.browseId)
+        // The grid shelf's see-all door stands on the shelf.
+        assertEquals("Playlists", playlists?.seeAll?.title)
+        assertEquals("PLAYLISTS_PARAMS", playlists?.seeAll?.params)
         val songs = page?.shelves?.get(1)
         assertEquals("Songs", songs?.title)
+        // Its door is this very page (same id, same params): dropped.
+        assertNull(songs?.seeAll)
         assertEquals(1, songs?.songs?.size)
         assertEquals("bsong1", songs?.songs?.get(0)?.videoId)
         assertEquals(1, songs?.artists?.size)
@@ -1201,7 +1224,10 @@ class TubeClientParseTest {
         {"contents":{"singleColumnBrowseResultsRenderer":{"tabs":[
           {"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
             {"musicCarouselShelfRenderer":{
-              "header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Quick picks"}]}}},
+              "header":{"musicCarouselShelfBasicHeaderRenderer":{
+                "title":{"runs":[{"text":"Quick picks"}]},
+                "moreContentButton":{"buttonRenderer":{"text":{"runs":[{"text":"More"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"FEmusic_home","params":"QUICK_PARAMS"}}}}}},
               "contents":[
                 {"musicResponsiveListItemRenderer":{
                   "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
@@ -1237,6 +1263,7 @@ class TubeClientParseTest {
             }},
             {"musicShelfRenderer":{
               "title":{"runs":[{"text":"New releases"}]},
+              "bottomEndpoint":{"browseEndpoint":{"browseId":"FEmusic_home"}},
               "contents":[
                 {"musicResponsiveListItemRenderer":{
                   "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
@@ -1406,6 +1433,7 @@ class TubeClientParseTest {
           {"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
             {"musicShelfRenderer":{
               "title":{"runs":[{"text":"Songs"}]},
+              "bottomEndpoint":{"browseEndpoint":{"browseId":"FEmusic_moods_and_genres_category","params":"CHILL_PARAMS"}},
               "contents":[
                 {"musicResponsiveListItemRenderer":{
                   "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
@@ -1433,7 +1461,10 @@ class TubeClientParseTest {
               "continuations":[{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"ALBUM_TOKEN"}}}}]
             }},
             {"musicCarouselShelfRenderer":{
-              "header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"You might also like"}]}}},
+              "header":{"musicCarouselShelfBasicHeaderRenderer":{
+                "title":{"runs":[{"text":"You might also like"}]},
+                "moreContentButton":{"buttonRenderer":{"text":{"runs":[{"text":"More"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_albumX","params":"ALSO_PARAMS"}}}}}},
               "contents":[
                 {"musicTwoRowItemRenderer":{
                   "thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
@@ -1634,7 +1665,10 @@ const val MUSIC_MOODS_JSON = """
          "contents":{"singleColumnBrowseResultsRenderer":{"tabs":[
           {"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
             {"gridRenderer":{
-              "header":{"gridHeaderRenderer":{"title":{"runs":[{"text":"Playlists"}]}}},
+              "header":{"gridHeaderRenderer":{
+                "title":{"runs":[{"text":"Playlists"}]},
+                "moreContentButton":{"buttonRenderer":{"text":{"runs":[{"text":"More"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"FEmusic_moods_and_genres_category","params":"PLAYLISTS_PARAMS"}}}}}},
               "items":[
                 {"musicTwoRowItemRenderer":{
                   "thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[

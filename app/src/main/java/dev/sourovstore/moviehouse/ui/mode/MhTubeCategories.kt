@@ -186,6 +186,8 @@ fun TubeCategoriesScreen(
     onOpenMusicArtist: (browseId: String, name: String) -> Unit = { _, _ -> },
     onOpenMusicAlbum: (browseId: String, title: String) -> Unit = { _, _ -> },
     onOpenPost: (postId: String) -> Unit = {},
+    onOpenMusicSeeAll: (browseId: String, params: String?, title: String) -> Unit =
+        { _, _, _ -> },
 ) {
     var selected by remember { mutableStateOf(TubeCategoriesMemory.selected) }
     val scope = rememberCoroutineScope()
@@ -467,12 +469,10 @@ fun TubeCategoriesScreen(
                 ) {
                     musicShelves.forEach { shelf ->
                         item(key = "shelf:${shelf.title}:${shelf.songs.firstOrNull()?.videoId}") {
-                            Text(
-                                text = shelf.title,
-                                color = MhTextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            TubeMusicSectionHeaderWithSeeAll(
+                                title = shelf.title,
+                                door = shelf.seeAll,
+                                onOpenSeeAll = onOpenMusicSeeAll,
                             )
                         }
                         items(shelf.songs, key = { it.videoId }) { song ->

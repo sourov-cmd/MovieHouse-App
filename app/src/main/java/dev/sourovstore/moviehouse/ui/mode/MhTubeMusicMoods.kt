@@ -68,11 +68,14 @@ import kotlinx.coroutines.launch
  * the playlist screen.
  *
  * Deliberately NOT here: the rest of the re-audit's missing list —
- * cast. That is its own piece; nothing here pretends at it. (Radio,
- * similar-to sections, save/liked songs, artist see-all, crossfade,
- * animated artwork and the Song/Video switch landed in the shared
- * player and on the album/playlist/artist pages, so a mood page's
- * songs and collections get them there like everywhere else.)
+ * cast — removed on the owner's 2026-12-03 order, so it is not built
+ * here or anywhere; nothing pretends at it. (Radio, similar-to
+ * sections, save/liked songs, artist see-all, crossfade, animated
+ * artwork and the Song/Video switch landed in the shared player and
+ * on the album/playlist/artist pages, so a mood page's songs and
+ * collections get them there like everywhere else. A browse shelf's
+ * own see-all door stands beside its heading here, opening the next
+ * browse page the same way.)
  */
 
 // ------------------------------------------------------------------ moods
@@ -263,6 +266,8 @@ fun TubeMusicBrowseScreen(
     onOpenArtist: (browseId: String, name: String) -> Unit,
     onOpenAlbum: (browseId: String, title: String) -> Unit,
     onOpenPlaylist: (playlistId: String, title: String) -> Unit,
+    onOpenSeeAll: (browseId: String, params: String?, title: String) -> Unit =
+        { _, _, _ -> },
 ) {
     val key = browseId + "|" + params
     val restored = TubeMusicBrowseMemory.key == key
@@ -377,7 +382,18 @@ fun TubeMusicBrowseScreen(
                     shelves.forEachIndexed { shelfIndex, shelf ->
                         if (shelf.title.isNotBlank()) {
                             item(key = "shelf:$shelfIndex:" + shelf.title) {
-                                TubeMusicSectionTitle(shelf.title)
+                                // A door back to this very page (a
+                                // continuation shelf can carry one) is
+                                // no door: it would reopen this page.
+                                val door = shelf.seeAll?.takeUnless {
+                                    it.browseId == browseId &&
+                                        (it.params ?: "") == params
+                                }
+                                TubeMusicSectionHeaderWithSeeAll(
+                                    title = shelf.title,
+                                    door = door,
+                                    onOpenSeeAll = onOpenSeeAll,
+                                )
                             }
                         }
                         items(shelf.songs, key = { "song:" + it.videoId }) { song ->

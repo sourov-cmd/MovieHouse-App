@@ -597,7 +597,7 @@ object TubeClient {
      */
     suspend fun musicCharts(): TubeMusicHome? {
         return post("browse", TubeIdentity.WEB_REMIX, "\"browseId\":\"FEmusic_charts\"", base = MUSIC_BASE)
-            ?.let { parseMusicHome(it) }
+            ?.let { parseMusicHome(it, selfBrowseId = "FEmusic_charts") }
     }
 
     /**
@@ -665,13 +665,13 @@ object TubeClient {
         val extra = if (continuation == null) "\"browseId\":\"FEmusic_home\""
         else "\"continuation\":${q(continuation)}"
         return post("browse", TubeIdentity.WEB_REMIX, extra, base = MUSIC_BASE)
-            ?.let { parseMusicHome(it) }
+            ?.let { parseMusicHome(it, selfBrowseId = "FEmusic_home") }
     }
 
     /** The next page of the Music home's shelves: the browse continuation answer. */
     suspend fun musicHomeMore(continuation: String): TubeMusicHome? {
         return post("browse", TubeIdentity.WEB_REMIX, "\"continuation\":${q(continuation)}", base = MUSIC_BASE)
-            ?.let { parseMusicHome(it) }
+            ?.let { parseMusicHome(it, selfBrowseId = "FEmusic_home") }
     }
 
     /**
@@ -753,7 +753,13 @@ object TubeClient {
         val extra = if (params.isNullOrBlank()) "\"browseId\":${q(browseId)}"
         else "\"browseId\":${q(browseId)},\"params\":${q(params)}"
         return post("browse", TubeIdentity.WEB_REMIX, extra, base = MUSIC_BASE)
-            ?.let { parseMusicBrowse(it) }
+            ?.let {
+                parseMusicBrowse(
+                    it,
+                    selfBrowseId = browseId,
+                    selfParams = params?.takeIf { p -> p.isNotBlank() },
+                )
+            }
     }
 
     /** The next page of a Music browse page: the browse continuation answer. */
@@ -1792,7 +1798,10 @@ object TubeClient {
      * continuation holds the next shelves. Null when the answer carries no
      * section list at all — the caller then just shows the empty state.
      */
-    fun parseMusicHome(root: JsonObject): TubeMusicHome? {
+    fun parseMusicHome(
+        root: JsonObject,
+        selfBrowseId: String? = null,
+    ): TubeMusicHome? {
         val sections = musicSections(root) ?: return null
         val shelves = mutableListOf<TubeMusicShelf>()
         var token: String? = null
@@ -1801,7 +1810,7 @@ object TubeClient {
             when {
                 o.containsKey("musicCarouselShelfRenderer") ||
                     o.containsKey("musicShelfRenderer") -> {
-                    parseMusicShelf(o)?.let { shelves += it }
+                    parseMusicShelf(o, selfBrowseId)?.let { shelves += it }
                 }
                 o.containsKey("continuationItemRenderer") -> {
                     if (token == null) token = o.obj("continuationItemRenderer")
@@ -1818,9 +1827,15 @@ object TubeClient {
      * One Music home shelf: a carousel shelf (two-row cards) or a plain
      * shelf (list rows). The header title sits in the carousel header for
      * one and in the shelf's own title for the other; the songs are list
-     * rows or two-row cards, both parsed by [parseMusicSong].
+     * rows or two-row cards, both parsed by [parseMusicSong]. The shelf's
+     * see-all door ([musicShelfSeeAll]) rides along when published;
+     * [selfBrowseId] is the page the shelf stands on, so a door back to
+     * that same page is dropped.
      */
-    fun parseMusicShelf(o: JsonObject): TubeMusicShelf? {
+    fun parseMusicShelf(
+        o: JsonObject,
+        selfBrowseId: String? = null,
+    ): TubeMusicShelf? {
         val carousel = o.obj("musicCarouselShelfRenderer")
         val shelf = o.obj("musicShelfRenderer")
         val r = carousel ?: shelf ?: return null
@@ -1831,7 +1846,7 @@ object TubeClient {
         val contents = r.arr("contents") ?: return null
         val songs = contents.mapNotNull { parseMusicSong(it) }
         if (songs.isEmpty()) return null
-        return TubeMusicShelf(title, songs)
+        return TubeMusicShelf(title, songs, musicShelfSeeAll(o, selfBrowseId))
     }
 
     /**
@@ -1994,7 +2009,11 @@ object TubeClient {
      * anything else is skipped, never shown as something it is not. A
      * shelf left with nothing showable is null, not a bare heading.
      */
-    private fun classifyMusicShelf(title: String, items: JsonArray?): TubeMusicBrowseShelf? {
+    private fun classifyMusicShelf(
+        title: String,
+        items: JsonArray?,
+        seeAll: TubeMusicBrowseDoor? = null,
+    ): TubeMusicBrowseShelf? {
         if (items == null) return null
         val songs = mutableListOf<TubeSong>()
         val albums = mutableListOf<TubeMusicAlbumCard>()
@@ -2022,6 +2041,7 @@ object TubeClient {
             albums = albums.distinctBy { it.browseId },
             artists = artists.distinctBy { it.channelId },
             playlists = playlists.distinctBy { it.playlistId },
+            seeAll = seeAll,
         )
     }
 
@@ -2031,12 +2051,20 @@ object TubeClient {
      * null for every ordinary shelf, so the caller keeps its own
      * handling of those (top songs, albums, an album's tracks).
      */
-    private fun musicSimilarShelf(o: JsonObject): TubeMusicBrowseShelf? {
+    private fun musicSimilarShelf(
+        o: JsonObject,
+        selfBrowseId: String? = null,
+        attachDoor: Boolean = true,
+    ): TubeMusicBrowseShelf? {
+        // The shelf's own see-all door rides on the section, unless the
+        // caller already keeps every door in a list of its own (the
+        // artist page does) — the same door never stands twice.
+        val door = if (attachDoor) musicShelfSeeAll(o, selfBrowseId) else null
         val grid = o.obj("gridRenderer")
         if (grid != null) {
             val title = musicShelfTitle(grid)
             return if (isMusicSimilarTitle(title)) {
-                classifyMusicShelf(title, grid.arr("items"))
+                classifyMusicShelf(title, grid.arr("items"), door)
             } else {
                 null
             }
@@ -2047,7 +2075,7 @@ object TubeClient {
             ?: return null
         val title = musicShelfTitle(r)
         return if (isMusicSimilarTitle(title)) {
-            classifyMusicShelf(title, r.arr("contents"))
+            classifyMusicShelf(title, r.arr("contents"), door)
         } else {
             null
         }
@@ -2082,11 +2110,16 @@ object TubeClient {
      * itself, or the shelf title's own link — in that order, first
      * browse endpoint wins. The door is labelled with the shelf's own
      * title; a shelf with no title or no endpoint has no door, and a
-     * door back to this same page with no params is no door at all
-     * (it would open the page the viewer is already on). Row endpoints
-     * are never read here, so a song or album can never pose as a door.
+     * door back to this same page ([selfBrowseId] with [selfParams]) is
+     * no door at all (it would open the page the viewer is already on).
+     * Row endpoints are never read here, so a song or album can never
+     * pose as a door.
      */
-    private fun musicShelfSeeAll(o: JsonObject, artistBrowseId: String): TubeMusicBrowseDoor? {
+    private fun musicShelfSeeAll(
+        o: JsonObject,
+        selfBrowseId: String?,
+        selfParams: String? = null,
+    ): TubeMusicBrowseDoor? {
         val r = o.obj("musicCarouselShelfRenderer")
             ?: o.obj("musicShelfRenderer")
             ?: o.obj("musicCardShelfRenderer")
@@ -2118,7 +2151,7 @@ object TubeClient {
         } ?: return null
         val browseId = endpoint.str("browseId")!!.trim()
         val params = endpoint.str("params")?.takeIf { it.isNotBlank() }
-        if (browseId == artistBrowseId && params == null) return null
+        if (browseId == selfBrowseId && params == selfParams) return null
         return TubeMusicBrowseDoor(title = title, browseId = browseId, params = params)
     }
 
@@ -2161,7 +2194,7 @@ object TubeClient {
                         o.containsKey("musicCardShelfRenderer") ||
                         o.containsKey("gridRenderer") -> {
                         musicShelfSeeAll(o, browseId)?.let { seeAll += it }
-                        val sim = musicSimilarShelf(o)
+                        val sim = musicSimilarShelf(o, browseId, attachDoor = false)
                         if (sim != null) {
                             similar += sim
                         } else {
@@ -2242,7 +2275,7 @@ object TubeClient {
                         o.containsKey("musicCarouselShelfRenderer") ||
                         o.containsKey("musicCardShelfRenderer") ||
                         o.containsKey("gridRenderer") -> {
-                        val sim = musicSimilarShelf(o)
+                        val sim = musicSimilarShelf(o, browseId)
                         if (sim != null) {
                             similar += sim
                         } else {
@@ -2375,7 +2408,11 @@ object TubeClient {
      * something it is not. A shelf left with nothing showable is dropped.
      * Null when the answer carries no section list at all.
      */
-    fun parseMusicBrowse(root: JsonObject): TubeMusicBrowsePage? {
+    fun parseMusicBrowse(
+        root: JsonObject,
+        selfBrowseId: String? = null,
+        selfParams: String? = null,
+    ): TubeMusicBrowsePage? {
         val sections = musicSections(root) ?: return null
         val header = root.obj("header")
         val title = header?.obj("musicHeaderRenderer")?.obj("title")?.text()
@@ -2384,8 +2421,12 @@ object TubeClient {
         val shelves = mutableListOf<TubeMusicBrowseShelf>()
         var token: String? = null
 
-        fun shelfOf(title: String, items: JsonArray?) {
-            classifyMusicShelf(title, items)?.let { shelves += it }
+        fun shelfOf(
+            title: String,
+            items: JsonArray?,
+            door: TubeMusicBrowseDoor? = null,
+        ) {
+            classifyMusicShelf(title, items, door)?.let { shelves += it }
         }
 
         fun tokenOf(r: JsonObject?) {
@@ -2405,6 +2446,7 @@ object TubeClient {
                         shelfOf(
                             grid?.let { musicShelfTitle(it) } ?: "",
                             grid?.arr("items"),
+                            musicShelfSeeAll(o, selfBrowseId, selfParams),
                         )
                     }
                     o.containsKey("musicCarouselShelfRenderer") ||
@@ -2414,7 +2456,11 @@ object TubeClient {
                             ?: o.obj("musicShelfRenderer")
                             ?: o.obj("musicCardShelfRenderer")
                         val shelfTitle = shelf?.let { musicShelfTitle(it) } ?: ""
-                        shelfOf(shelfTitle, shelf?.arr("contents"))
+                        shelfOf(
+                            shelfTitle,
+                            shelf?.arr("contents"),
+                            musicShelfSeeAll(o, selfBrowseId, selfParams),
+                        )
                         tokenOf(shelf)
                     }
                     o.containsKey("itemSectionRenderer") -> {

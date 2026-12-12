@@ -1213,6 +1213,9 @@ class MainActivity : FragmentActivity() {
                         onOpenRecap = { push(Screen.MhTubeRecap) },
                         onOpenRecognition = { push(Screen.MhTubeRecognition) },
                         onOpenMusicMoods = { push(Screen.MhTubeMusicMoods) },
+                        onOpenMusicSeeAll = { id, params, title ->
+                            push(Screen.MhTubeMusicBrowse(id, params ?: "", title))
+                        },
                     )
 
                     // MH TUBE WATCH (owner, 2026-12-10 — queue step 5, see ui.mode.MhTubeWatch):
@@ -1324,6 +1327,9 @@ class MainActivity : FragmentActivity() {
                         onOpenArtist = { id, name -> push(Screen.MhTubeMusicArtist(id, name)) },
                         onOpenAlbum = { id, title -> push(Screen.MhTubeMusicAlbum(id, title)) },
                         onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
+                        onOpenSeeAll = { id, params, title ->
+                            push(Screen.MhTubeMusicBrowse(id, params ?: "", title))
+                        },
                     )
 
                     // MH TUBE MOODS & GENRES (2026-12-12 — Music PART
@@ -1355,6 +1361,9 @@ class MainActivity : FragmentActivity() {
                         onOpenArtist = { id, name -> push(Screen.MhTubeMusicArtist(id, name)) },
                         onOpenAlbum = { id, title -> push(Screen.MhTubeMusicAlbum(id, title)) },
                         onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
+                        onOpenSeeAll = { id, params, title ->
+                            push(Screen.MhTubeMusicBrowse(id, params ?: "", title))
+                        },
                     )
 
                     // MH TUBE SETTINGS (owner, 2026-12-10 — queue step 5,
@@ -1387,6 +1396,9 @@ class MainActivity : FragmentActivity() {
                         onOpenMusicArtist = { id, name -> push(Screen.MhTubeMusicArtist(id, name)) },
                         onOpenMusicAlbum = { id, title -> push(Screen.MhTubeMusicAlbum(id, title)) },
                         onOpenPost = { id -> push(Screen.MhTubePost(id)) },
+                        onOpenMusicSeeAll = { id, params, title ->
+                            push(Screen.MhTubeMusicBrowse(id, params ?: "", title))
+                        },
                     )
 
                     // MH TUBE NOTIFICATIONS (owner, 2026-12-10 — queue step 5,

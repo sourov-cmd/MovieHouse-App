@@ -50,7 +50,6 @@ import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeMusicAlbumCard
 import dev.sourovstore.moviehouse.data.TubeMusicAlbumPage
 import dev.sourovstore.moviehouse.data.TubeMusicArtistPage
-import dev.sourovstore.moviehouse.data.TubeMusicBrowseDoor
 import dev.sourovstore.moviehouse.data.TubeMusicBrowseShelf
 import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
 import dev.sourovstore.moviehouse.data.TubeSong
@@ -459,44 +458,6 @@ fun TubeMusicArtistScreen(
     }
 }
 
-/**
- * A section heading with its shelf's See all door beside it, when the
- * answer published one — the door opens the generic Music browse page
- * under the shelf's own title. No door, just the heading.
- */
-@Composable
-private fun TubeMusicSectionHeaderWithSeeAll(
-    title: String,
-    door: TubeMusicBrowseDoor?,
-    onOpenSeeAll: (browseId: String, params: String?, title: String) -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title,
-            color = MhTextPrimary,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(1f),
-        )
-        if (door != null) {
-            Text(
-                text = "See all",
-                color = MhTubeAccent,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable {
-                    onOpenSeeAll(door.browseId, door.params, door.title)
-                },
-            )
-        }
-    }
-}
-
 /** One album card: square poster, title, subtitle — a tap opens the album. */
 @Composable
 private fun TubeMusicAlbumCardView(
@@ -584,6 +545,8 @@ fun TubeMusicAlbumScreen(
     onOpenArtist: (browseId: String, name: String) -> Unit,
     onOpenAlbum: (browseId: String, title: String) -> Unit,
     onOpenPlaylist: (playlistId: String, title: String) -> Unit,
+    onOpenSeeAll: (browseId: String, params: String?, title: String) -> Unit =
+        { _, _, _ -> },
 ) {
     val restored = TubeMusicAlbumMemory.browseId == browseId
     var page by remember(browseId) { mutableStateOf(if (restored) TubeMusicAlbumMemory.page else null) }
@@ -823,6 +786,7 @@ fun TubeMusicAlbumScreen(
                             onOpenArtist = onOpenArtist,
                             onOpenAlbum = onOpenAlbum,
                             onOpenPlaylist = onOpenPlaylist,
+                            onOpenSeeAll = onOpenSeeAll,
                         )
                         if (continuation != null) {
                             item {
@@ -890,11 +854,17 @@ private fun LazyListScope.tubeMusicSimilarShelves(
     onOpenArtist: (browseId: String, name: String) -> Unit,
     onOpenAlbum: (browseId: String, title: String) -> Unit,
     onOpenPlaylist: (playlistId: String, title: String) -> Unit,
+    onOpenSeeAll: (browseId: String, params: String?, title: String) -> Unit =
+        { _, _, _ -> },
 ) {
     shelves.forEachIndexed { shelfIndex, shelf ->
         if (shelf.title.isNotBlank()) {
             item(key = "similar:$shelfIndex:" + shelf.title) {
-                TubeMusicSectionTitle(shelf.title)
+                TubeMusicSectionHeaderWithSeeAll(
+                    title = shelf.title,
+                    door = shelf.seeAll,
+                    onOpenSeeAll = onOpenSeeAll,
+                )
             }
         }
         items(shelf.songs, key = { "similar:$shelfIndex:song:" + it.videoId }) { song ->

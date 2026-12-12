@@ -281,10 +281,15 @@ data class TubeSong(
     val isVideo: Boolean = false,
 )
 
-/** One shelf of the Music home: a title ("Quick picks", "New releases"…) and its songs. */
+/**
+ * One shelf of the Music home: a title ("Quick picks", "New releases"…),
+ * its songs, and the shelf's see-all door when the answer published one
+ * (null when it did not — no door is invented).
+ */
 data class TubeMusicShelf(
     val title: String,
     val songs: List<TubeSong>,
+    val seeAll: TubeMusicBrowseDoor? = null,
 )
 
 /** The Music home: its shelves, with the token for more shelves (null = no more). */
@@ -321,7 +326,7 @@ data class TubeMusicAlbumCard(
 )
 
 /**
- * One shelf's "see all" door on an artist page: the shelf's own title
+ * One shelf's "see all" door: the shelf's own title
  * ("Songs", "Albums", "Singles & EPs", "Videos"…) and the browse
  * endpoint behind its More button. Both parts come from the answer, so
  * a token rotation cannot strand a door; the generic Music browse page
@@ -393,7 +398,8 @@ data class TubeMoodCategory(
  * album's similar-to section): its title and what stands in it, grouped
  * by kind — songs play, albums and artists open their pages, playlists
  * open the playlist screen. A kind with nothing in this shelf is an
- * empty list, never a faked row.
+ * empty list, never a faked row. [seeAll] is the shelf's own see-all
+ * door when the answer published one, null when it did not.
  */
 data class TubeMusicBrowseShelf(
     val title: String,
@@ -401,6 +407,7 @@ data class TubeMusicBrowseShelf(
     val albums: List<TubeMusicAlbumCard>,
     val artists: List<TubeChannel>,
     val playlists: List<TubePlaylist>,
+    val seeAll: TubeMusicBrowseDoor? = null,
 )
 
 /** A generic Music browse page: its title, its shelves, the token for more. */
