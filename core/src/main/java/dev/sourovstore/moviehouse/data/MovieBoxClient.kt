@@ -1078,15 +1078,58 @@ object MovieBoxClient {
      * list on any failure: our own caption service stays exactly as it was underneath, so
      * a title keeps the captions it always had.
      */
+    private suspend fun webCaptions(subjectId: String, se: Int, ep: Int): List<SubtitleTrack> = withContext(Dispatchers.IO) {
+        val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
+        if (r.base.isBlank() || r.playPath.isBlank()) return@withContext emptyList()
+        val out = mutableListOf<SubtitleTrack>()
+        runCatching {
+            val ts = System.currentTimeMillis()
+            val tok = "$ts,${md5(ts.toString().reversed())}"
+            fun ask(url: String): JSONObject? = client.newCall(
+                Request.Builder().url(url)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 13)")
+                    .header("Accept", "application/json")
+                    .header("Referer", "https://videodownloader.site/")
+                    .header("x-client-token", tok)
+                    .header("x-client-status", "0").build()
+            ).execute().use { res -> JSONObject(res.body?.string().orEmpty()).optJSONObject("data") }
+            val play = ask(r.base + r.playPath + "?subjectId=$subjectId&se=$se&ep=$ep") ?: return@runCatching
+            val streams = play.optJSONArray("streams") ?: return@runCatching
+            if (streams.length() == 0) return@runCatching
+            val sid = streams.getJSONObject(0).optString("id")
+            if (sid.isBlank()) return@runCatching
+            val capPath = r.playPath.replace("/play", "/caption")
+            val cap = ask(r.base + capPath + "?format=MP4&id=$sid&subjectId=$subjectId") ?: return@runCatching
+            val caps = cap.optJSONArray("captions") ?: cap.optJSONArray("list") ?: return@runCatching
+            for (i in 0 until caps.length()) {
+                val c = caps.getJSONObject(i)
+                val url = c.optString("url")
+                if (url.isBlank()) continue
+                out.add(SubtitleTrack(
+                    language = c.optString("lan").ifBlank { c.optString("language") },
+                    label = c.optString("lanName").ifBlank { c.optString("label") },
+                    url = url,
+                ))
+            }
+        }
+        out
+    }
+
     suspend fun captionsFor(source: PlaySource): List<SubtitleTrack> = withContext(Dispatchers.IO) {
         if (!source.origin) return@withContext emptyList()
         val key = originKey(source.id) ?: return@withContext emptyList()
         val cfg = recipe()?.takeIf { it.enabled }?.mobile ?: return@withContext emptyList()
         val rid = MovieBoxMobile.resourceId(key.subjectId, key.se, key.ep)
-            ?: return@withContext emptyList()
-        val viaApp = runCatching { MovieBoxMobile.captions(cfg, key.subjectId, rid, key.se, key.ep) }
-            .getOrElse { emptyList() }
-        if (viaApp.isNotEmpty()) return@withContext viaApp
+        if (rid != null) {
+            val viaApp = runCatching { MovieBoxMobile.captions(cfg, key.subjectId, rid, key.se, key.ep) }
+                .getOrElse { emptyList() }
+            if (viaApp.isNotEmpty()) return@withContext viaApp
+        }
+        // Web-door primary (owner, 2026-12-12) resolves without noting a
+        // resource id, so captions vanished: ask the web door itself.
+        val viaWeb = runCatching { webCaptions(key.subjectId, key.se, key.ep) }.getOrElse { emptyList() }
+        if (viaWeb.isNotEmpty()) return@withContext viaWeb
+        if (rid == null) return@withContext emptyList()
         // The TV service's captions for the same resource, when the phone door's
         // call comes back empty — its resource list is the one that has been
         // refusing, and the resource id noted on the way past may well be one
