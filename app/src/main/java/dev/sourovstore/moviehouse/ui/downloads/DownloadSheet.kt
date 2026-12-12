@@ -882,6 +882,8 @@ internal fun DownloadSheetBody(
             Spacer(Modifier.weight(1f))
             DownloadCta(enabled = !started && selectedCount > 0, onClick = onDownload)
         }
+        // Owner, 2026-12-12: the size line at the foot was cut off.
+        Spacer(Modifier.height(18.dp))
     }
 }
 

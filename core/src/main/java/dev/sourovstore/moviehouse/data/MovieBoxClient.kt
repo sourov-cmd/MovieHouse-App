@@ -534,6 +534,20 @@ object MovieBoxClient {
         // API changes shape, the viewer still gets whatever the other one can find.
         val mob = r.mobile
         Perf.mark("mb.resolve.begin recipe=v${r.version} mobile=${mob != null} tv=${r.tv != null} referer=\u201c${r.refererTemplate}\u201d")
+        // TEMPORARY PRIMARY (owner, 2026-12-12): the web door, asked the way the
+        // NetMirror app asks it, measured 59/60 titles with streams the same day
+        // and proven on the owner's phone in the MB TEST build. No dependence on
+        // NetMirror's servers. When the phone door is fixed it becomes primary
+        // again and this drops back to a backup. A title this door cannot serve
+        // falls through to the doors below exactly as before.
+        val directSid = knownSubjectId?.takeIf { it.isNotBlank() } ?: MbRegistry.subjectOf(title)
+        if (!directSid.isNullOrBlank()) {
+            val viaDirect = runCatching {
+                resolveViaWebDirect(r, type, title, season, episode, startIndex, directSid)
+            }.getOrElse { emptyList() }
+            Perf.mark("mb.webdirect n=${viaDirect.size}")
+            if (viaDirect.isNotEmpty()) return@withContext viaDirect
+        }
         // The TV front door's ask, started beside the phone door's. It used to be a
         // waterfall: asked only when the phone door came back COMPLETELY empty.
         // That is the shape of the owner's missing-quality report (2026-11-06):
@@ -852,6 +866,78 @@ object MovieBoxClient {
             detail = (if (answered) "answered" else "no answer") +
                 " code=" + MovieBoxMobile.lastJsonCode,
         )
+    }
+
+    /**
+     * The web door asked directly for one known subject (owner, 2026-12-12).
+     *
+     * Measured the same day from outside the app: with this referer identity
+     * the door answers real MP4 streams (59 of 60 sampled titles, film and
+     * series, up to 2160 on some), where the plain ask answers hasResource
+     * false. No guest JWT is needed for this ask. Rows that are the same file
+     * under two quality names (measured: 480 and 720 sharing one size) are
+     * collapsed to the higher name so the quality sheet never shows one file
+     * twice. The stream pull carries the referer the CDN rules name for its
+     * host; whether the handset pull succeeds is what the MB TEST build proves.
+     */
+    private suspend fun resolveViaWebDirect(
+        r: Recipe, type: String, title: String, season: Int?, episode: Int?,
+        startIndex: Int, subjectId: String,
+    ): List<PlaySource> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<PlaySource>()
+        if (r.base.isBlank() || r.playPath.isBlank()) return@withContext out
+        runCatching {
+            val isSeries = type == "tv"
+            val se = if (isSeries) (season ?: 1) else 0
+            val ep = if (isSeries) (episode ?: 1) else 0
+            val ts = System.currentTimeMillis()
+            val tok = "$ts,${md5(ts.toString().reversed())}"
+            val qs = "subjectId=$subjectId&se=$se&ep=$ep"
+            val data = client.newCall(
+                Request.Builder().url(r.base + r.playPath + "?" + qs)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 13)")
+                    .header("Accept", "application/json")
+                    .header("Referer", "https://videodownloader.site/")
+                    .header("x-client-token", tok)
+                    .header("x-client-status", "0").build()
+            ).execute().use { res ->
+                JSONObject(res.body?.string().orEmpty()).optJSONObject("data")
+            } ?: return@runCatching
+            if (!data.optBoolean("hasResource")) return@runCatching
+            val lang = langTag(title) ?: "Original"
+            val mp4 = data.optJSONArray("streams") ?: return@runCatching
+            val rows = mutableListOf<JSONObject>()
+            for (i in 0 until mp4.length()) {
+                val st = mp4.getJSONObject(i)
+                if (st.optString("url").isNotBlank()) rows.add(st)
+            }
+            // Same file, two names: keep the highest name per size.
+            // Default opens at 1080 or below (owner, 2026-12-12): 2K/4K files
+            // stutter on ordinary phones, so they sit after the 1080-and-below
+            // rungs for the viewer to choose, never as the opening copy.
+            val bySize = rows.groupBy { it.optString("size") }
+                .values.map { group -> group.maxByOrNull { it.optString("resolutions").toIntOrNull() ?: 0 }!! }
+                .sortedWith(compareBy(
+                    { if ((it.optString("resolutions").toIntOrNull() ?: 0) > 1080) 1 else 0 },
+                    { -(it.optString("resolutions").toIntOrNull() ?: 0) },
+                ))
+            var n = startIndex
+            for (st in bySize) {
+                val h = st.optString("resolutions")
+                out.add(PlaySource(
+                    id = "moviebox:$subjectId:$se:$ep:mp4:$h",
+                    provider = "Server ${n++}", label = lang, quality = h + "p",
+                    type = "mp4", url = st.optString("url"),
+                    headers = mapOf(
+                        "Referer" to "https://movieboxonline.net/",
+                        "User-Agent" to "Mozilla/5.0 (Linux; Android 13)",
+                    ),
+                    codec = st.optString("codecName").ifBlank { "h264" },
+                    height = h.toIntOrNull(), why = lang, origin = true,
+                ))
+            }
+        }
+        out
     }
 
     private suspend fun resolveViaWeb(

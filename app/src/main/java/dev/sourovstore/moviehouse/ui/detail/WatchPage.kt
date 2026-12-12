@@ -372,15 +372,17 @@ internal fun ResourcesBlock(
                 val at = ((episode ?: 1) - 3).coerceIn(0, (episodes - 1).coerceAtLeast(0))
                 runCatching { listState.scrollToItem(at) }
             }
-            LazyRow(state = listState) {
-                // "All" leads the strip (owner, fix round 3): the strip is a
-                // swipe, the sheet is the whole list — MovieBox's own pattern,
-                // an [All] chip opening a season picker and an episode grid.
+            // "All" stays pinned (owner, 2026-12-12): episodes swipe, All does
+            // not — after swiping far the viewer should not have to swipe all
+            // the way back to reach it.
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 if (onAllEpisodes != null) {
-                    item { EpisodeChip("All", false) { onAllEpisodes() } }
+                    EpisodeChip("All", false) { onAllEpisodes() }
                 }
-                items((1..episodes).toList()) { n ->
-                    EpisodeChip(n.toString().padStart(2, '0'), episode == n) { onEpisode(n) }
+                LazyRow(state = listState, modifier = Modifier.weight(1f)) {
+                    items((1..episodes).toList()) { n ->
+                        EpisodeChip(n.toString().padStart(2, '0'), episode == n) { onEpisode(n) }
+                    }
                 }
             }
         } else if (loading) {
