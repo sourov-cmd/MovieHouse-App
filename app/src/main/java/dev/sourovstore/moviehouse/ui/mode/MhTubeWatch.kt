@@ -2005,13 +2005,26 @@ private fun TubeThinSeekSlider(
             )
         },
         track = { state ->
-            SliderDefaults.Track(
-                sliderState = state,
-                colors = colors,
-                drawStopIndicator = null,
-                thumbTrackGapSize = 0.dp,
-                trackHeight = 3.dp,
-            )
+            val span = state.valueRange.endInclusive - state.valueRange.start
+            val fraction = if (span > 0f) {
+                ((state.value - state.valueRange.start) / span).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color.White.copy(alpha = 0.35f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(fraction)
+                        .height(3.dp)
+                        .background(MhTubeAccent),
+                )
+            }
         },
         modifier = modifier,
     )
