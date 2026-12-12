@@ -30,6 +30,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +62,8 @@ import dev.sourovstore.moviehouse.data.TubeHomeChip
 import dev.sourovstore.moviehouse.data.TubeHomeChips
 import dev.sourovstore.moviehouse.data.TubeHomeMix
 import dev.sourovstore.moviehouse.data.TubeHomeMixes
+import dev.sourovstore.moviehouse.data.TubeHomeRow
+import dev.sourovstore.moviehouse.data.TubeHomeRows
 import dev.sourovstore.moviehouse.data.TubeOnboardingStore
 import dev.sourovstore.moviehouse.data.TubePlaylist
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
@@ -128,6 +131,13 @@ import kotlinx.coroutines.launch
  * paging — the honest visitor shape of personalisation, since there is no
  * YouTube-side taste profile to teach. Tapping a filter chip returns to
  * the home feed. Topic pages are kept per topic in [TubeHomeMemory].
+ *
+ * The Shorts the feed carries stand together in one horizontal shelf
+ * of portrait cards under a "Shorts" heading, as Flow's Home shows
+ * them (Home polish round 2, 2026-12-12) — a run of two or more
+ * consecutive Shorts groups into the shelf ([TubeHomeRows]); a lone
+ * Short stays an ordinary row. A card tap opens the reel at that
+ * Short, through the same door a Short row always used.
  *
  * When YouTube serves this network an empty home (a fresh visitor on some
  * networks gets zero videos — measured 2026-12-10), [TubeClient.homeFeed]
@@ -326,6 +336,10 @@ fun TubeHomeFeed(
         TubeHiddenStore.hiddenVideoIds.toSet(),
         TubeHiddenStore.hiddenChannels.keys,
     )
+    // How the shown rows stand: a run of Shorts is one shelf row, so
+    // the list (and its paging count below) counts shelf rows, not
+    // the Shorts inside them.
+    val homeRows = TubeHomeRows.group(displayed)
 
     LaunchedEffect(Unit) { loadFirst() }
     LaunchedEffect(activeTopic) {
@@ -361,12 +375,13 @@ fun TubeHomeFeed(
     }
     // One page ahead of the finger: the next page is fetched while four rows
     // are still unread rather than when the list ends. Counted on the rows
-    // the chip shows, so a filtered view pages too.
-    LaunchedEffect(listState, displayed.size, activeTopic, activeMix?.id) {
+    // as they stand (a Shorts shelf is one row), so a filtered view pages
+    // too and a shelf-heavy feed still reaches the trigger.
+    LaunchedEffect(listState, homeRows.size, activeTopic, activeMix?.id) {
         snapshotFlow {
             listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
         }.collect { last ->
-            if (displayed.isNotEmpty() && last >= displayed.size - 4) {
+            if (homeRows.isNotEmpty() && last >= homeRows.size - 4) {
                 val wantedTopic = activeTopic
                 val wantedMix = activeMix
                 when {
@@ -405,9 +420,10 @@ fun TubeHomeFeed(
             .background(MhBg),
     ) {
         // The filter chips, in Flow's arrangement and Flow's colours
-        // (paired screenshot, 2026-12-11): the picked chip is white with
-        // dark text, the rest dark grey with white text — never the red
-        // accent the first version wore.
+        // (Home polish round 1, 2026-12-12, measured from the Flow
+        // screenshot): the picked chip is grey-filled, the rest are
+        // outlined on the page colour, white text on both — never the
+        // red accent the first version wore.
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
@@ -510,18 +526,33 @@ fun TubeHomeFeed(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(displayed, key = { it.key() }) { item ->
-                        when (item) {
-                            is TubeFeedItem.Video -> TubeVideoRow(
-                                item.video,
-                                onOpenChannel = onOpenChannel,
+                    items(
+                        homeRows,
+                        key = { row ->
+                            when (row) {
+                                is TubeHomeRow.Item -> row.item.key()
+                                is TubeHomeRow.Shorts -> "shorts:" + row.videos.first().videoId
+                            }
+                        },
+                    ) { row ->
+                        when (row) {
+                            is TubeHomeRow.Shorts -> TubeShortsShelf(
+                                videos = row.videos,
                                 onHideNotice = { hiddenNotice = it },
-                            ) { onOpenVideo(item.video) }
-                            is TubeFeedItem.Channel -> TubeChannelRow(
-                                item.channel,
-                                onHideNotice = { hiddenNotice = it },
-                            ) { onOpenChannel(item.channel) }
-                            is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) { onOpenPlaylist(item.playlist) }
+                                onOpen = onOpenVideo,
+                            )
+                            is TubeHomeRow.Item -> when (val item = row.item) {
+                                is TubeFeedItem.Video -> TubeVideoRow(
+                                    item.video,
+                                    onOpenChannel = onOpenChannel,
+                                    onHideNotice = { hiddenNotice = it },
+                                ) { onOpenVideo(item.video) }
+                                is TubeFeedItem.Channel -> TubeChannelRow(
+                                    item.channel,
+                                    onHideNotice = { hiddenNotice = it },
+                                ) { onOpenChannel(item.channel) }
+                                is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) { onOpenPlaylist(item.playlist) }
+                            }
                         }
                     }
                     if (paging || topicPaging || mixPaging) {
@@ -552,8 +583,9 @@ fun TubeHomeFeed(
 
 /**
  * One Home chip — filter or topic, one shape so the two can never drift
- * apart. Picked is white with dark text, unpicked dark grey with white
- * text, as Flow's Home row shows it (paired screenshot, 2026-12-11).
+ * apart. Picked is grey-filled, unpicked outlined on the page colour,
+ * white text on both, as Flow's Home row shows it (Home polish
+ * round 1, 2026-12-12).
  */
 @Composable
 private fun TubeHomeChipPill(label: String, picked: Boolean, onPick: () -> Unit) {
@@ -636,6 +668,106 @@ internal fun TubeFeedItem.key(): String = when (this) {
     is TubeFeedItem.Video -> "v:${video.videoId}"
     is TubeFeedItem.Channel -> "c:${channel.channelId}"
     is TubeFeedItem.Playlist -> "p:${playlist.playlistId}"
+}
+
+/**
+ * The Shorts shelf: a "Shorts" heading over one horizontal row of
+ * portrait cards, as Flow's Home shows the Shorts its feed carries
+ * (Home polish round 2, 2026-12-12). A card is the Short's poster at
+ * 9:16, its title under it, and its view count when the row carries
+ * one — never invented. A tap opens the reel at that Short (the
+ * shell's door for a Short, unchanged). The card's three-dot menu is
+ * the row hide menu, so Not interested / Don't show this channel and
+ * the host's Undo bar work from the shelf exactly as from a row.
+ */
+@Composable
+private fun TubeShortsShelf(
+    videos: List<TubeVideo>,
+    onHideNotice: (TubeHiddenNotice) -> Unit,
+    onOpen: (TubeVideo) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(
+            Modifier.padding(start = 12.dp, top = 4.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Filled.SmartDisplay,
+                contentDescription = null,
+                tint = MhRed,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "Shorts",
+                color = MhTextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        LazyRow(Modifier.fillMaxWidth()) {
+            item { Spacer(Modifier.width(12.dp)) }
+            items(videos, key = { it.videoId }) { video ->
+                Column(
+                    Modifier
+                        .width(148.dp)
+                        .padding(end = 10.dp)
+                        .clickable { onOpen(video) },
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(9f / 16f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MhCard),
+                    ) {
+                        if (!video.thumbnailUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = video.thumbnailUrl,
+                                contentDescription = video.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f)),
+                        ) {
+                            TubeHideMenuButton(
+                                videoId = video.videoId,
+                                channelId = video.channelId,
+                                channelName = video.channelName,
+                                onHideNotice = onHideNotice,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = video.title,
+                        color = MhTextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!video.viewCountText.isNullOrBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = video.viewCountText,
+                            color = MhTextSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            item { Spacer(Modifier.width(2.dp)) }
+        }
+    }
 }
 
 /**
