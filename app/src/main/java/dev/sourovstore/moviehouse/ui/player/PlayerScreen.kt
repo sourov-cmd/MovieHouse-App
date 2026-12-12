@@ -741,7 +741,7 @@ fun PlayerScreen(
             controller?.show(WindowInsetsCompat.Type.systemBars())
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            window?.attributes = window?.attributes?.apply { screenBrightness = -1f }
+            PlayerBrightness.applyTo(window, context)
             Settings.saveProgress(type, id, season, episode, player.currentPosition, player.duration, mbId)
             // যা দেখা হলো তা অ্যাকাউন্টেও উঠুক — মিনিটে একবারের বেশি নয়, তাই এটা
             // দেখা বন্ধ করে না আর ডেটাও খায় না। সাইন-ইন না থাকলে কিছুই যায় না।
