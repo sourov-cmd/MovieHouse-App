@@ -43,7 +43,7 @@ object Guard {
         val repackaged: Boolean,
     ) {
         /** কঠিন লঙ্ঘন — অ্যাপ চালানো ঠিক হবে না */
-        val hostile: Boolean get() = rooted || hooked || repackaged
+        val hostile: Boolean get() = rooted || hooked || repackaged || debugged
         val reason: String
             get() = when {
                 repackaged -> "This copy of MovieHouse has been modified. Install the official app."
