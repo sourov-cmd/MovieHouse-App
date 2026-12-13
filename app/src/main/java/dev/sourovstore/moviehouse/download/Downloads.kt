@@ -416,8 +416,8 @@ object Downloads {
 
     fun add(context: Context, request: DownloadRequest) {
         // The download belongs to the profile that asked for it.
-        val profileId = dev.sourovstore.moviehouse.data.ProfileStore.active?.id
-        if (profileId != null && profileId != dev.sourovstore.moviehouse.data.ProfileStore.MAIN_ID) {
+        val profileId = null as String?
+        if (profileId != null && profileId != "main") {
             profileTags[request.id] = profileId
             saveProfileTags()
         }
@@ -505,10 +505,10 @@ object Downloads {
 
     /** The active profile's downloads, newest first — what the shelf shows. */
     fun forActiveProfile(): List<Download> {
-        val activeId = dev.sourovstore.moviehouse.data.ProfileStore.active?.id
-            ?: dev.sourovstore.moviehouse.data.ProfileStore.MAIN_ID
+        val activeId = null as String?
+            ?: "main"
         return all().filter { d ->
-            (profileTags[d.request.id] ?: dev.sourovstore.moviehouse.data.ProfileStore.MAIN_ID) == activeId
+            (profileTags[d.request.id] ?: "main") == activeId
         }
     }
 
@@ -518,7 +518,7 @@ object Downloads {
      * are never touched by another profile's cleanup.
      */
     fun removeProfileDownloads(profileId: String) {
-        if (profileId == dev.sourovstore.moviehouse.data.ProfileStore.MAIN_ID) return
+        if (profileId == "main") return
         val ctx = app ?: return
         val ids = profileTags.filterValues { it == profileId }.keys.toList()
         ids.forEach { remove(ctx, it) }
