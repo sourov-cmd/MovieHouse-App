@@ -486,7 +486,7 @@ fun DownloadSheet(
                 .clickable(enabled = false) { }
                 .padding(horizontal = 18.dp)
                 .navigationBarsPadding()
-                .padding(top = 16.dp, bottom = 20.dp)
+                .padding(top = 16.dp, bottom = 48.dp)
         ) {
                 when (picker) {
                     Picker.SUBTITLES -> SubtitlePickList(
