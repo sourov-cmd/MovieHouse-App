@@ -707,7 +707,7 @@ internal fun DownloadSheetBody(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(CardBg)
-                .padding(14.dp)
+                .padding(10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Resources", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
