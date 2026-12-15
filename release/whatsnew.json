@@ -17,13 +17,29 @@
    "highlights": [
     {
      "title": "Downloads, clear to see",
-     "body": "The download list gives episodes more room on every phone, so rows are clear to read and easy to scroll."
+     "body": "Episode rows and their size lines show in full on every phone, and scrolling is easy."
+    },
+    {
+     "title": "A smoother player",
+     "body": "The seekbar follows your finger, the lock fades away on its own, and unlocking brings the controls back."
+    },
+    {
+     "title": "All episodes, one after another",
+     "body": "Download all episodes and they come down one at a time, each starting by itself when the one before it finishes."
     }
    ],
    "highlightsBn": [
     {
      "title": "Download পরিষ্কার দেখা যাবে",
-     "body": "সব phone-এ download তালিকায় episode বেশি জায়গা পায়, তাই সারি পরিষ্কার পড়া যায় আর scroll সহজ হয়।"
+     "body": "সব phone-এ episode সারি আর size-এর লেখা পুরো দেখা যায়, scroll-ও সহজ।"
+    },
+    {
+     "title": "Player আরও smooth",
+     "body": "Seekbar আঙুলের সঙ্গেই যায়, lock চিহ্ন নিজে লুকিয়ে যায়, unlock করলেই controller ফিরে আসে।"
+    },
+    {
+     "title": "সব episode একটার পর একটা",
+     "body": "সব episode download দিলে একটা করে নামে, একটা শেষ হলেই পরেরটা নিজে শুরু হয়।"
     }
    ]
   },

@@ -118,7 +118,7 @@ fun UpdateScreen(topInset: Dp, mandatory: Boolean, onSkip: () -> Unit) {
 
         if (rel != null && rel.sizeBytes > 0) {
             Spacer(Modifier.height(12.dp))
-            Text("${"%.1f".format(rel.sizeBytes / 1048576.0)} MB", color = MhTextDim, fontSize = 11.sp)
+            Text("${"%.2f".format(rel.sizeBytes / 1000000.0)} MB", color = MhTextDim, fontSize = 11.sp)
         }
 
         // ---- ধাপ ২: ঠিক কী কী নতুন, ছবিসহ
@@ -179,7 +179,7 @@ fun UpdateDialog(mandatory: Boolean, onSkip: () -> Unit) {
         else -> notesRelease
     }
     val pageScroll = rememberScrollState()
-    val sizeMb = (rel?.sizeBytes ?: 0L) / 1048576.0
+    val sizeMb = (rel?.sizeBytes ?: 0L) / 1000000.0
 
     Dialog(
         onDismissRequest = { if (canSkip) onSkip() },
@@ -234,7 +234,8 @@ fun UpdateDialog(mandatory: Boolean, onSkip: () -> Unit) {
                         Text("Installed", color = MhTextDim, fontSize = 12.5.sp)
                         Spacer(Modifier.weight(1f))
                         Text(
-                            dev.sourovstore.moviehouse.BuildConfig.VERSION_NAME,
+                            dev.sourovstore.moviehouse.BuildConfig.VERSION_NAME +
+                                installedSizeMb(ctx).let { if (it > 0) " · ${"%.2f".format(it)} MB" else "" },
                             color = MhTextSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
                         )
                     }
@@ -246,7 +247,7 @@ fun UpdateDialog(mandatory: Boolean, onSkip: () -> Unit) {
                         Spacer(Modifier.weight(1f))
                         Text(
                             (rel?.versionName ?: "") +
-                                if (rel != null && rel.sizeBytes > 0) " · ${"%.1f".format(sizeMb)} MB" else "",
+                                if (rel != null && rel.sizeBytes > 0) " · ${"%.2f".format(sizeMb)} MB" else "",
                             color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
                         )
                     }
@@ -272,7 +273,7 @@ fun UpdateDialog(mandatory: Boolean, onSkip: () -> Unit) {
                         Spacer(Modifier.height(9.dp))
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "${"%.1f".format(sizeMb * Updater.progress)} MB of ${"%.1f".format(sizeMb)} MB",
+                                "${"%.2f".format(sizeMb * Updater.progress)} MB of ${"%.2f".format(sizeMb)} MB",
                                 color = MhTextDim, fontSize = 11.5.sp,
                             )
                             Spacer(Modifier.weight(1f))
@@ -298,7 +299,7 @@ fun UpdateDialog(mandatory: Boolean, onSkip: () -> Unit) {
                         Spacer(Modifier.height(9.dp))
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "Downloaded · ${"%.1f".format(sizeMb)} MB",
+                                "Downloaded · ${"%.2f".format(sizeMb)} MB",
                                 color = MhTextDim, fontSize = 11.5.sp,
                             )
                             Spacer(Modifier.weight(1f))
@@ -387,3 +388,11 @@ private fun UpdateFillButton(progress: Float, label: String) {
         )
     }
 }
+
+
+/** Installed APK size in decimal MB, the same measure the Available row
+ *  uses, so the two rows compare honestly. */
+private fun installedSizeMb(ctx: android.content.Context): Double = try {
+    val dir = ctx.packageManager.getApplicationInfo(ctx.packageName, 0).sourceDir
+    java.io.File(dir).length() / 1000000.0
+} catch (e: Exception) { 0.0 }
