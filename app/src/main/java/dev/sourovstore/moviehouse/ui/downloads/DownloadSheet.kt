@@ -807,20 +807,14 @@ internal fun DownloadSheetBody(
                 }
                 Spacer(Modifier.height(8.dp))
             }
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                // Snap the list to whole episode rows: a half-cut row at the
-                // foot reads as broken (owner, 2026-12-15), so the viewport
-                // ends exactly after a full row and scrolls by whole rows.
-                val headerDp = if (!isMovie && rows.isNotEmpty() && onSelectAll != null) 37f else 0f
-                val fitRows = ((maxHeight.value - headerDp) / 56f).toInt().coerceAtLeast(1)
-                val snappedDp = if (rows.size <= fitRows) maxHeight.value else headerDp + fitRows * 56f
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     loading -> LoadingBadge()
                     failure != null -> Text(
                         failure, color = MhTextSec, fontSize = 13.sp, lineHeight = 19.sp,
                         modifier = Modifier.align(Alignment.TopStart)
                     )
-                    else -> Column(Modifier.fillMaxWidth().height(snappedDp.dp).verticalScroll(rememberScrollState())) {
+                    else -> Column(Modifier.verticalScroll(rememberScrollState())) {
                         // "Download all episodes" (owner, fix round 3): one tap
                         // ticks every row of this season at the sheet's chosen
                         // quality and dub — the batch rides the same per-episode
