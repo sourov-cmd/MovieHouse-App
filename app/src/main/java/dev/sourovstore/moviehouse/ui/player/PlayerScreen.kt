@@ -2443,7 +2443,7 @@ fun PlayerScreen(
             // it never pauses, seeks or changes volume/brightness while locked.
             Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { lockShown = true })
             if (lockShown) {
-                Box(Modifier.align(Alignment.CenterStart).padding(start = 18.dp)) {
+                Box(Modifier.align(Alignment.CenterStart).offset(y = 36.dp).padding(start = 18.dp)) {
                     Box(
                         Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
                             .clickable { locked = false; lockShown = false },
