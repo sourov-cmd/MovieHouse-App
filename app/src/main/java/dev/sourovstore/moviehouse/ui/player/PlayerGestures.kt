@@ -51,6 +51,7 @@ fun Modifier.playerGestures(
     onHorizontalDrag: (totalDx: Float, widthPx: Float) -> Unit = { _, _ -> },
 ): Modifier = this.pointerInput(enabled) {
     val slop = viewConfiguration.touchSlop
+    val edgePx = 32f * density
     var lastTapAt = 0L
     var lastTapX = 0f
     awaitEachGesture {
@@ -58,6 +59,10 @@ fun Modifier.playerGestures(
         val startX = down.position.x
         val startY = down.position.y
         val side = if (startX > size.width / 2f) DragSide.RIGHT else DragSide.LEFT
+        // The outer strip belongs to Android: notification shade, navigation
+        // bar and back gesture start there. A drag beginning in that strip
+        // must never become volume, brightness or seek in the player.
+        val fromSystemEdge = startX < edgePx || startY < edgePx || startX > size.width - edgePx || startY > size.height - edgePx
         var mode = 0 // 0 undecided, 1 vertical drag, 2 hold, 3 pinch
         var holding = false
         var moved = false
@@ -73,7 +78,7 @@ fun Modifier.playerGestures(
                 // the wait itself rather than reading a wall clock, which is what makes
                 // this both correct and testable.
                 stillFor += HOLD_TICK
-                if (mode == 0 && stillFor >= HOLD_AFTER) {
+                if (!fromSystemEdge && mode == 0 && stillFor >= HOLD_AFTER) {
                     mode = 2
                     if (enabled) { holding = true; onHold(true) }
                 }
@@ -82,6 +87,7 @@ fun Modifier.playerGestures(
             val fingers = ev.changes.count { it.pressed }
             if (fingers == 0) break
 
+            if (fromSystemEdge) { continue }
             if (fingers >= 2) {
                 if (enabled) {
                     mode = 3
@@ -131,7 +137,7 @@ fun Modifier.playerGestures(
         if (holding) onHold(false)
         onGestureEnd()
 
-        if (mode == 0 && !moved) {
+        if (!fromSystemEdge && mode == 0 && !moved) {
             val now = System.currentTimeMillis()
             val isDouble = now - lastTapAt < 300 && abs(startX - lastTapX) < 120f
             if (isDouble && enabled) {
@@ -233,3 +239,4 @@ fun brightnessAfter(current: Float, upwardPx: Float, heightPx: Float): Float =
 
 /** Pinch is clamped so the picture can never be scaled into nothing or off the screen. */
 fun zoomAfter(current: Float, factor: Float): Float = (current * factor).coerceIn(1f, 3f)
+

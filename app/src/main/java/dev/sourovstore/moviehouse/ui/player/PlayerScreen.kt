@@ -373,6 +373,10 @@ fun PlayerScreen(
     // here: the small picture's Settings sheet offers the same timer, and there
     // must be only one.
     var locked by remember { mutableStateOf(false) }
+    var lockShown by remember { mutableStateOf(false) }
+    LaunchedEffect(locked, lockShown) {
+        if (locked && lockShown) { delay(2500); lockShown = false }
+    }
     var muted by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(Sheet.NONE) }
     // The page the sliding panel is showing. It follows [sheet] while the panel is
@@ -2435,12 +2439,17 @@ fun PlayerScreen(
         }
 
         if (locked) {
-            Box(Modifier.align(Alignment.CenterStart).padding(start = 18.dp)) {
-                Box(
-                    Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
-                        .clickable { locked = false },
-                    contentAlignment = Alignment.Center
-                ) { IconLock(20.dp, Color.White) }
+            // A tap anywhere only brings the unlock button back for a moment;
+            // it never pauses, seeks or changes volume/brightness while locked.
+            Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { lockShown = true })
+            if (lockShown) {
+                Box(Modifier.align(Alignment.CenterStart).padding(start = 18.dp)) {
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
+                            .clickable { locked = false; lockShown = false },
+                        contentAlignment = Alignment.Center
+                    ) { IconLock(20.dp, Color.White) }
+                }
             }
         }
 
@@ -2518,7 +2527,7 @@ fun PlayerScreen(
                             Pip.enter(context, videoAspect)
                         }) { Icon(Icons.Rounded.PictureInPicture, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
                     }
-                    IconButtonBox({ locked = true; controls = false }) {
+                    IconButtonBox({ locked = true; lockShown = true; controls = false }) {
                         Icon(Icons.Rounded.Lock, null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                     IconButtonBox({ sheet = if (sheet == Sheet.NONE) Sheet.MAIN else Sheet.NONE }) {
@@ -4312,3 +4321,4 @@ internal fun fitLabel(fit: PictureFit): Pair<String, String> = when (fit) {
     PictureFit.ZOOM -> "Fill" to "Edges cropped"
     PictureFit.CROP -> "Stretch" to "Fills the screen"
 }
+
