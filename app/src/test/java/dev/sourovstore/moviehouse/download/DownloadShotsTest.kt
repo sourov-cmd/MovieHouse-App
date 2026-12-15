@@ -150,6 +150,66 @@ class DownloadShotsTest {
         }
     }
 
+
+    @Test
+    fun `download sheet episode list on a tall sheet`() {
+        captureDownloadSheet("build/screenshots/download-sheet-tall.png", 554)
+    }
+
+    @Test
+    fun `download sheet episode list on a short sheet`() {
+        captureDownloadSheet("build/screenshots/download-sheet-short.png", 414)
+    }
+
+
+    @Test
+    fun `download sheet episode list on a very short sheet`() {
+        captureDownloadSheet("build/screenshots/download-sheet-very-short.png", 360)
+    }
+
+    private fun captureDownloadSheet(path: String, sheetHeightDp: Int) {
+        fun mb(ep: Int) = DownloadEntry(
+            se = 1, ep = ep, height = 1080, bytes = 900_000_000L + ep,
+            url = "https://cdn.example/s1e$ep-1080.mp4", codec = "h264", vip = false,
+            resourceId = "r$ep", durationSec = 50 * 60,
+        )
+        val rows = (1..8).map(::mb)
+        captureRoboImage(path) {
+            Box(
+                Modifier.size(360.dp, sheetHeightDp.dp).background(Color(0xFF141519))
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+            ) {
+                DownloadSheetBody(
+                    editionName = "Hindi dub",
+                    hasMultipleEditions = true,
+                    seasonName = "Season 01",
+                    multiSeason = true,
+                    rungs = listOf(480, 720, 1080),
+                    selectedRung = 1080,
+                    rows = rows,
+                    isMovie = false,
+                    movieTitle = "Panchayat",
+                    selectedKeys = setOf(1 to 1),
+                    episodeRuntimeMin = emptyMap(),
+                    loading = false,
+                    failure = null,
+                    started = false,
+                    totalBytes = rows[0].bytes,
+                    selectedCount = 1,
+                    onClose = {},
+                    onOpenLanguages = {},
+                    onOpenSeasons = {},
+                    onPickRung = {},
+                    onToggle = {},
+                    onSelectAll = {},
+                    onDownload = {},
+                    subtitleSummary = "English",
+                    onOpenSubtitles = {},
+                )
+            }
+        }
+    }
+
     @Test
     fun `the shelf, one film arriving and one ready`() {
         fun download(id: String, meta: DownloadMeta, state: Int, percent: Float, bytes: Long) = Download(

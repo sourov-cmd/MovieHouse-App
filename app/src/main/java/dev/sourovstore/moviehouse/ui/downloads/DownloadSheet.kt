@@ -486,7 +486,7 @@ fun DownloadSheet(
                 .clickable(enabled = false) { }
                 .padding(horizontal = 18.dp)
                 .navigationBarsPadding()
-                .padding(top = 16.dp, bottom = 48.dp)
+                .padding(top = 10.dp, bottom = 12.dp)
         ) {
                 when (picker) {
                     Picker.SUBTITLES -> SubtitlePickList(
@@ -699,7 +699,7 @@ internal fun DownloadSheetBody(
             Spacer(Modifier.weight(1f))
             IconClose(size = 20.dp, tint = MhDim, modifier = Modifier.clickable { onClose() })
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(8.dp))
 
         // ---- Resources card: uploader line + language dropdown + resolution tabs
         Column(
@@ -707,7 +707,7 @@ internal fun DownloadSheetBody(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(CardBg)
-                .padding(14.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Resources", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -720,7 +720,7 @@ internal fun DownloadSheetBody(
             // The language pill and, on a title with more than one season, the season pill beside
             // it — the two dropdowns the reference app puts on this card, in that order.
             if (hasMultipleEditions || seasonName != null) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (hasMultipleEditions) {
                         SheetPill(label = editionName, onClick = onOpenLanguages)
@@ -733,9 +733,9 @@ internal fun DownloadSheetBody(
             }
 
             if (rungs.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(6.dp))
                 SheetDivider()
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(6.dp))
                 /*
                  * THE `1080P` TAB DOES NOT BREAK ITS LETTERS ANY MORE (owner, 2026-09-22)
                  * -----------------------------------------------------------------------
@@ -754,14 +754,14 @@ internal fun DownloadSheetBody(
                     }
                 }
                 if (subtitleSummary != null) {
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(6.dp))
                     SheetDivider()
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .then(if (onOpenSubtitles != null) Modifier.clickable { onOpenSubtitles() } else Modifier)
-                            .padding(top = 12.dp, bottom = 2.dp),
+                            .padding(top = 6.dp, bottom = 0.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("Subtitles", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -776,7 +776,7 @@ internal fun DownloadSheetBody(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(8.dp))
 
         // ---- Episode list (or the single movie row), the part that fills the sheet
         Column(Modifier.weight(1f).fillMaxWidth()) {
@@ -821,7 +821,7 @@ internal fun DownloadSheetBody(
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
                                     .clickable { onSelectAll() }
-                                    .padding(horizontal = 4.dp, vertical = 11.dp),
+                                    .padding(horizontal = 4.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
@@ -849,7 +849,7 @@ internal fun DownloadSheetBody(
                                 onToggle = { onToggle(e) },
                             )
                         }
-                        Spacer(Modifier.height(56.dp))
+                        Spacer(Modifier.height(16.dp))
                     }
                 }
             }
@@ -857,7 +857,7 @@ internal fun DownloadSheetBody(
 
         // ---- Footer: selection summary + Download CTA
         SheetDivider()
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         if (problems.isNotEmpty()) {
             // Not one silent skip: whatever did not start is named here, in the sheet, and the
             // sheet stays open so the viewer can pick another rung or another language.
@@ -884,7 +884,6 @@ internal fun DownloadSheetBody(
             Spacer(Modifier.weight(1f))
             DownloadCta(enabled = !started && selectedCount > 0, onClick = onDownload)
         }
-        Spacer(Modifier.height(28.dp))
         // Owner, 2026-12-12: the size line at the foot was cut off.
         Spacer(Modifier.height(18.dp))
     }
@@ -1001,7 +1000,7 @@ private fun SheetPill(label: String, onClick: () -> Unit) {
             .background(PillBg)
             .border(1.dp, PillBorder, RoundedCornerShape(8.dp))
             .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1, softWrap = false)
@@ -1022,7 +1021,7 @@ private fun EpisodeRow(
     onToggle: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = !unavailable, onClick = onToggle).padding(vertical = 11.dp),
+        Modifier.fillMaxWidth().clickable(enabled = !unavailable, onClick = onToggle).padding(vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Selection circle: a bordered ring when off, the accent filled with a dot when on.
@@ -1077,7 +1076,7 @@ private fun ResolutionTab(label: String, selected: Boolean, onClick: () -> Unit)
             .clip(RoundedCornerShape(8.dp))
             .then(if (selected) Modifier.background(AccentBrush) else Modifier.background(PillBg))
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -1322,3 +1321,4 @@ private val Accent = MbAccent
 private val AccentBrush = MbSelected
 // The Download button: our brand red with white text, in the reference app's pill shape.
 private val CtaBrush = Brush.horizontalGradient(listOf(MhRed, MhRedDark))
+

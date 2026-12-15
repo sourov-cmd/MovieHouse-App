@@ -102,7 +102,7 @@ fun LibraryDownloadSheet(
                 .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                 .background(Color(0xFF141519))
                 .clickable(enabled = false) { }
-                .padding(horizontal = 18.dp).padding(top = 16.dp, bottom = 12.dp)
+                .padding(horizontal = 18.dp).navigationBarsPadding().padding(top = 12.dp, bottom = 12.dp)
         ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -114,7 +114,7 @@ fun LibraryDownloadSheet(
                     }
                     Box(Modifier.size(32.dp).clip(RoundedCornerShape(16.dp)).clickable { onClose() }, Alignment.Center) { IconClose() }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     when {
                         loading -> Box(Modifier.fillMaxWidth().padding(30.dp), Alignment.Center) {
@@ -210,3 +210,4 @@ suspend fun startLibraryDownload(
     return if (DownloadStarter.startFile(context, f, meta, did) != null) null
     else "The download could not be started. Please try again."
 }
+

@@ -11,6 +11,23 @@
  },
  "releases": [
   {
+   "versionCode": 95,
+   "versionName": "1.2.73",
+   "date": "2026-12-15",
+   "highlights": [
+    {
+     "title": "Downloads, clear to see",
+     "body": "The download list gives episodes more room on every phone, so rows are clear to read and easy to scroll."
+    }
+   ],
+   "highlightsBn": [
+    {
+     "title": "Download পরিষ্কার দেখা যাবে",
+     "body": "সব phone-এ download তালিকায় episode বেশি জায়গা পায়, তাই সারি পরিষ্কার পড়া যায় আর scroll সহজ হয়।"
+    }
+   ]
+  },
+  {
    "versionCode": 94,
    "versionName": "1.2.72",
    "date": "2026-12-12",
