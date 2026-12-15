@@ -821,7 +821,7 @@ internal fun DownloadSheetBody(
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
                                     .clickable { onSelectAll() }
-                                    .padding(horizontal = 4.dp, vertical = 9.dp),
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
@@ -1021,7 +1021,7 @@ private fun EpisodeRow(
     onToggle: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = !unavailable, onClick = onToggle).padding(vertical = 9.dp),
+        Modifier.fillMaxWidth().clickable(enabled = !unavailable, onClick = onToggle).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Selection circle: a bordered ring when off, the accent filled with a dot when on.
@@ -1321,4 +1321,5 @@ private val Accent = MbAccent
 private val AccentBrush = MbSelected
 // The Download button: our brand red with white text, in the reference app's pill shape.
 private val CtaBrush = Brush.horizontalGradient(listOf(MhRed, MhRedDark))
+
 
