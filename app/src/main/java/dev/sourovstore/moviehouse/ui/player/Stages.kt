@@ -928,6 +928,28 @@ internal fun ScrubBar(
             // negative — the Live player's own bar already coerces this.
             val x = ((maxWidth - dot) * f).coerceAtLeast(0.dp)
             Box(Modifier.padding(start = x).size(dot).clip(CircleShape).background(Color.White))
+            // While dragging, the target time rides in a bubble above the
+            // knob (owner, 2026-12-15): where you will land, and how far
+            // from where you are, before you let go.
+            if (dragFraction != null && duration > 0) {
+                val target = (f * duration).toLong()
+                val deltaSec = (target - position) / 1000
+                fun clock(ms: Long): String {
+                    val t = (ms / 1000).coerceAtLeast(0)
+                    return if (t >= 3600) "%d:%02d:%02d".format(t / 3600, (t % 3600) / 60, t % 60)
+                    else "%d:%02d".format(t / 60, t % 60)
+                }
+                val label = clock(target) + when {
+                    deltaSec > 0 -> "  +" + clock(deltaSec * 1000)
+                    deltaSec < 0 -> "  -" + clock(-deltaSec * 1000)
+                    else -> ""
+                }
+                val bx = ((maxWidth - 76.dp) * f).coerceAtLeast(0.dp)
+                Box(
+                    Modifier.offset(x = bx, y = (-34).dp).clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.78f)).padding(horizontal = 8.dp, vertical = 4.dp),
+                ) { Text(label, color = Color.White, fontSize = 12.sp, maxLines = 1) }
+            }
         }
     }
 }
