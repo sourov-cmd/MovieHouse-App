@@ -873,6 +873,7 @@ internal fun ScrubBar(
     duration: Long,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onDragging: (Boolean) -> Unit = {},
     thickness: Dp = 2.5.dp,
     dot: Dp = 9.dp,
 ) {
@@ -880,17 +881,26 @@ internal fun ScrubBar(
     // position: seeking on every drag event made the knob lag and jump as
     // each seek landed. The seek commits once, when the finger lifts.
     var dragFraction by remember { mutableStateOf<Float?>(null) }
+    // Keep the knob at the dropped place until the player reports a position
+    // near it; clearing at once made it jump back, then forward again.
+    LaunchedEffect(position, dragFraction) {
+        val f = dragFraction ?: return@LaunchedEffect
+        if (duration > 0 && kotlin.math.abs(position - (f * duration).toLong()) < 1500L) dragFraction = null
+    }
+    LaunchedEffect(dragFraction) {
+        if (dragFraction != null) { kotlinx.coroutines.delay(2500); dragFraction = null }
+    }
     Box(
         modifier.height(20.dp)
             .pointerInput(duration) {
                 if (duration <= 0) return@pointerInput
                 detectHorizontalDragGestures(
-                    onDragStart = { o -> dragFraction = (o.x / size.width).coerceIn(0f, 1f) },
+                    onDragStart = { o -> onDragging(true); dragFraction = (o.x / size.width).coerceIn(0f, 1f) },
                     onDragEnd = {
                         dragFraction?.let { onSeek((it * duration).toLong()) }
-                        dragFraction = null
+                        onDragging(false)
                     },
-                    onDragCancel = { dragFraction = null },
+                    onDragCancel = { dragFraction = null; onDragging(false) },
                 ) { change, _ ->
                     change.consume()
                     dragFraction = (change.position.x / size.width).coerceIn(0f, 1f)

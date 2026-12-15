@@ -2023,7 +2023,7 @@ fun PlayerScreen(
             sheet == Sheet.EPISODES -> sheet = Sheet.MAIN
             sheet == Sheet.SUBTITLES -> sheet = Sheet.MAIN
             sheet != Sheet.NONE -> sheet = Sheet.NONE
-            locked -> locked = false
+            locked -> { locked = false; controls = true; interactSeq += 1 }
             else -> { handOver(); onBack() }
         }
     }
@@ -2454,7 +2454,7 @@ fun PlayerScreen(
             Box(Modifier.align(Alignment.CenterStart).padding(start = 18.dp)) {
                 Box(
                     Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
-                        .clickable { locked = false },
+                        .clickable { locked = false; controls = true; interactSeq += 1 },
                     contentAlignment = Alignment.Center
                 ) { IconLock(20.dp, Color.White) }
             }
@@ -2589,6 +2589,7 @@ fun PlayerScreen(
                                 else player.seekTo(it)
                             },
                             modifier = Modifier.weight(1f),
+                            onDragging = { interactSeq += 1; if (it) controls = true },
                             thickness = 3.dp,
                             dot = 11.dp,
                         )
