@@ -140,7 +140,7 @@ object Downloads {
         val cache = SimpleCache(dir, NoOpCacheEvictor(), db)
         cacheRef = cache
         val manager = DownloadManager(ctx, db, cache, upstreamFactory(), Executors.newFixedThreadPool(3))
-        manager.maxParallelDownloads = 2
+        manager.maxParallelDownloads = 1 // Owner, 2026-12-15: one download at a time, the rest wait in line.
         manager.requirements = requirementsNow()
         manager.addListener(object : DownloadManager.Listener {
             override fun onDownloadChanged(m: DownloadManager, download: Download, e: Exception?) {
