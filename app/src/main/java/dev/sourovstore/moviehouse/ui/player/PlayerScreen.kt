@@ -359,6 +359,7 @@ fun PlayerScreen(
     // it, so touching the picture in any way while the controls are up starts
     // their 3.6 s again instead of letting them vanish mid-gesture.
     var interactSeq by remember { mutableStateOf(0) }
+    var seekDragging by remember { mutableStateOf(false) }
     // Skip Intro is REMOVED (owner, 2026-12-03): without marked intro data the
     // button could only guess, and a wrong guess is worse than no button. It
     // returns when the library lives on our own storage (R2), where an
@@ -1993,10 +1994,10 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(controls, playing, interactSeq, sheet) {
+    LaunchedEffect(controls, playing, interactSeq, sheet, seekDragging) {
         // Beside the open panel the essentials stay up (the panel's own rule);
         // the timer only runs on the plain picture.
-        if (controls && playing && sheet == Sheet.NONE) { delay(3600); controls = false }
+        if (controls && playing && sheet == Sheet.NONE && !seekDragging) { delay(3600); controls = false }
     }
     LaunchedEffect(flashSeq) { flash?.let { f -> delay(if (f.length > 30) 3000L else 650L); flash = null } }
     LaunchedEffect(fitNoteSeq) { if (fitNote != null) { delay(1400); fitNote = null } }
@@ -2582,7 +2583,7 @@ fun PlayerScreen(
                                 else player.seekTo(it)
                             },
                             modifier = Modifier.weight(1f),
-                            onDragging = { interactSeq += 1; if (it) controls = true },
+                            onDragging = { seekDragging = it; interactSeq += 1; if (it) controls = true },
                             thickness = 3.dp,
                             dot = 11.dp,
                         )
