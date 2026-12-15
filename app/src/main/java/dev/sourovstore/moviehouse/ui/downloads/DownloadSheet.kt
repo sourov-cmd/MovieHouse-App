@@ -804,14 +804,20 @@ internal fun DownloadSheetBody(
                 }
                 Spacer(Modifier.height(8.dp))
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                // Snap the list to whole episode rows: a half-cut row at the
+                // foot reads as broken (owner, 2026-12-15), so the viewport
+                // ends exactly after a full row and scrolls by whole rows.
+                val headerDp = if (!isMovie && rows.isNotEmpty() && onSelectAll != null) 37f else 0f
+                val fitRows = ((maxHeight.value - headerDp) / 52f).toInt().coerceAtLeast(1)
+                val snappedDp = if (rows.size <= fitRows) maxHeight.value else headerDp + fitRows * 52f
                 when {
                     loading -> LoadingBadge()
                     failure != null -> Text(
                         failure, color = MhTextSec, fontSize = 13.sp, lineHeight = 19.sp,
                         modifier = Modifier.align(Alignment.TopStart)
                     )
-                    else -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                    else -> Column(Modifier.fillMaxWidth().height(snappedDp.dp).verticalScroll(rememberScrollState())) {
                         // "Download all episodes" (owner, fix round 3): one tap
                         // ticks every row of this season at the sheet's chosen
                         // quality and dub — the batch rides the same per-episode
@@ -819,7 +825,7 @@ internal fun DownloadSheetBody(
                         // already totals the selection's count and size.
                         if (!isMovie && rows.isNotEmpty() && onSelectAll != null) {
                             Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(8.dp))
                                     .clickable { onSelectAll() }
                                     .padding(horizontal = 4.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1021,7 +1027,7 @@ private fun EpisodeRow(
     onToggle: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = !unavailable, onClick = onToggle).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().height(52.dp).clickable(enabled = !unavailable, onClick = onToggle).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Selection circle: a bordered ring when off, the accent filled with a dot when on.
