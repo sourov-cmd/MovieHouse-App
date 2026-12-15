@@ -547,7 +547,7 @@ object Downloads {
             init(context)
             val actionable = manager.currentDownloads.any {
                 it.state == Download.STATE_QUEUED || it.state == Download.STATE_DOWNLOADING ||
-                    (it.state == Download.STATE_STOPPED && it.stopReason == STOP_REASON_NONE)
+                    (it.state == Download.STATE_STOPPED && it.stopReason == Download.STOP_REASON_NONE)
             }
             if (!actionable) return@runCatching
             dispatchDownloadCommand(
