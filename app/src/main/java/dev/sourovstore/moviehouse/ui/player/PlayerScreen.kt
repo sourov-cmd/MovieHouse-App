@@ -2446,7 +2446,7 @@ fun PlayerScreen(
                 Box(Modifier.align(Alignment.CenterStart).offset(y = 36.dp).padding(start = 18.dp)) {
                     Box(
                         Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
-                            .clickable { locked = false; lockShown = false },
+                            .clickable { locked = false; lockShown = false; controls = true; interactSeq += 1 },
                         contentAlignment = Alignment.Center
                     ) { IconLock(20.dp, Color.White) }
                 }
