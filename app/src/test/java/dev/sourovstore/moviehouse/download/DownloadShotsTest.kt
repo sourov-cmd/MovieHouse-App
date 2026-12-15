@@ -171,7 +171,7 @@ class DownloadShotsTest {
         captureRoboImage(path) {
             Box(
                 Modifier.size(360.dp, sheetHeightDp.dp).background(Color(0xFF141519))
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
             ) {
                 DownloadSheetBody(
                     editionName = "Hindi dub",
