@@ -812,8 +812,8 @@ internal fun DownloadSheetBody(
                 // foot reads as broken (owner, 2026-12-15), so the viewport
                 // ends exactly after a full row and scrolls by whole rows.
                 val headerDp = if (!isMovie && rows.isNotEmpty() && onSelectAll != null) 37f else 0f
-                val fitRows = ((maxHeight.value - headerDp) / 52f).toInt().coerceAtLeast(1)
-                val snappedDp = if (rows.size <= fitRows) maxHeight.value else headerDp + fitRows * 52f
+                val fitRows = ((maxHeight.value - headerDp) / 56f).toInt().coerceAtLeast(1)
+                val snappedDp = if (rows.size <= fitRows) maxHeight.value else headerDp + fitRows * 56f
                 when {
                     loading -> LoadingBadge()
                     failure != null -> Text(
@@ -1028,7 +1028,7 @@ private fun EpisodeRow(
     onToggle: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().height(52.dp).clickable(enabled = !unavailable, onClick = onToggle).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().height(56.dp).clickable(enabled = !unavailable, onClick = onToggle).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Selection circle: a bordered ring when off, the accent filled with a dot when on.
@@ -1069,8 +1069,8 @@ private fun EpisodeRow(
                 unavailable = unavailable,
             )
             Text(
-                line, color = MhTextSec, fontSize = 12.sp, maxLines = 1,
-                modifier = Modifier.height(16.dp),
+                line, color = MhTextSec, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1,
+                modifier = Modifier.height(19.dp),
             )
         }
     }
