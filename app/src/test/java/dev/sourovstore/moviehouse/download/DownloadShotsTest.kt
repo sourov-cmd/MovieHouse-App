@@ -161,6 +161,12 @@ class DownloadShotsTest {
         captureDownloadSheet("build/screenshots/download-sheet-short.png", 414)
     }
 
+
+    @Test
+    fun `download sheet episode list on a very short sheet`() {
+        captureDownloadSheet("build/screenshots/download-sheet-very-short.png", 360)
+    }
+
     private fun captureDownloadSheet(path: String, sheetHeightDp: Int) {
         fun mb(ep: Int) = DownloadEntry(
             se = 1, ep = ep, height = 1080, bytes = 900_000_000L + ep,
