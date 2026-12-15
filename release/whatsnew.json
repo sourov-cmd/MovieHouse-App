@@ -11,6 +11,39 @@
  },
  "releases": [
   {
+   "versionCode": 95,
+   "versionName": "1.2.73",
+   "date": "2026-12-15",
+   "highlights": [
+    {
+     "title": "Downloads, clear to see",
+     "body": "The download list gives episodes more room on every phone, so rows are clear to read and easy to scroll."
+    },
+    {
+     "title": "Your space, your profiles",
+     "body": "MovieHouse and MH Tube open from one place, with profiles that keep each person's watching separate."
+    },
+    {
+     "title": "MH Tube",
+     "body": "Watch videos and music in a familiar layout, with search, subscriptions, playlists and background play."
+    }
+   ],
+   "highlightsBn": [
+    {
+     "title": "Download পরিষ্কার দেখা যাবে",
+     "body": "সব phone-এ download তালিকায় episode বেশি জায়গা পায়, তাই সারি পরিষ্কার পড়া যায় আর scroll সহজ হয়।"
+    },
+    {
+     "title": "আপনার জায়গা, আপনার profile",
+     "body": "MovieHouse আর MH Tube এক জায়গা থেকে খোলে, আর profile অনুযায়ী প্রত্যেকের দেখা আলাদা থাকে।"
+    },
+    {
+     "title": "MH Tube",
+     "body": "চেনা সাজে video আর music দেখুন, search, subscriptions, playlists আর background playসহ।"
+    }
+   ]
+  },
+  {
    "versionCode": 93,
    "versionName": "1.2.71",
    "date": "2026-12-04",
