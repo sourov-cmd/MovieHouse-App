@@ -155,9 +155,9 @@ object AdminApi {
         drop()
     }
 
-    suspend fun overview(): Overview? = runCatching { json.decodeFromString<Overview>(call("/v1/admin/overview")) }.getOrNull()
+    suspend fun overview(fresh: Boolean = false): Overview? = runCatching { json.decodeFromString<Overview>(call("/v1/admin/overview" + if (fresh) "?fresh=1" else "")) }.getOrNull()
     /** কে কখন কতক্ষণ (activity.js) — ড্যাশবোর্ডের সব chart একটাই কলে। */
-    suspend fun stats(days: Int = 30): AdminStats? = runCatching { json.decodeFromString<AdminStats>(call("/v1/admin/stats?days=$days")) }.getOrNull()
+    suspend fun stats(days: Int = 30, fresh: Boolean = false): AdminStats? = runCatching { json.decodeFromString<AdminStats>(call("/v1/admin/stats?days=$days" + if (fresh) "&fresh=1" else "")) }.getOrNull()
     /** আজ / ৭ দিন / ৩০ দিনে কে কে অ্যাক্টিভ ছিল। */
     suspend fun activeUsers(days: Int): List<ActiveUser> =
         runCatching { json.decodeFromString<ActiveList>(call("/v1/admin/active?days=$days")).users }.getOrDefault(emptyList())
@@ -492,3 +492,4 @@ object AdminApi {
     val blockedIps: List<String> = emptyList(),
     val brevo: BrevoView = BrevoView(),
 )
+

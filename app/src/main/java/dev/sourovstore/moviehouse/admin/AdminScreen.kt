@@ -219,8 +219,8 @@ private fun DashboardTab(bottomInset: Dp) {
     LaunchedEffect(reloads) {
         while (true) {
             failed = false
-            val st = AdminApi.stats(30)
-            val ov = AdminApi.overview()
+            val st = AdminApi.stats(30, fresh = true)
+            val ov = AdminApi.overview(fresh = true)
             if (st != null) { stats = st; updatedAt = System.currentTimeMillis() } else if (stats == null) failed = true
             if (ov != null) overview = ov
             delay(REFRESH_MS)
@@ -242,6 +242,9 @@ private fun DashboardTab(bottomInset: Dp) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         item {
             Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Text("Refresh now", color = MhRed, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { reloads++ }.padding(8.dp))
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatTile(s.liveCount.toString(), "Live now", accent = MhGreen, sub = "last ${s.liveWindowMs / 60000} min", modifier = Modifier.weight(1f))
                 StatTile(s.dau.toString(), "Active today", sub = "${minutesOf(todaySec)} in app", modifier = Modifier.weight(1f))
@@ -411,24 +414,28 @@ private fun Retry(onRetry: () -> Unit) {
 private fun LiveTab(bottomInset: Dp) {
     var stats by remember { mutableStateOf<AdminStats?>(null) }
     var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
+    var reloads by remember { mutableIntStateOf(0) }
+    LaunchedEffect(reloads) {
         while (true) {
-            stats = AdminApi.stats(7) ?: stats
+            stats = AdminApi.stats(30, fresh = true) ?: stats
             tick++
-            delay(60_000)
+            delay(15_000)
         }
     }
     val s = stats ?: run { Loading(); return }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         item {
             Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Text("Refresh now", color = MhRed, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { reloads++ }.padding(8.dp))
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatTile("${s.liveCount}", "people live", accent = MhGreen, modifier = Modifier.weight(1f))
                 StatTile("${s.livePhones}", "phones", modifier = Modifier.weight(1f))
                 StatTile("${s.liveTvs}", "TVs", accent = MhBlue, modifier = Modifier.weight(1f))
             }
             Text(
-                "Anyone whose app was open in the last ${s.liveWindowMs / 60000} minutes. Refreshes every minute.",
+                "Anyone whose app was open in the last ${s.liveWindowMs / 60000} minutes. Refreshes every 15 seconds.",
                 color = MhTextDim, fontSize = 10.5.sp, modifier = Modifier.padding(vertical = 8.dp),
             )
         }
@@ -800,7 +807,7 @@ private fun daysWithData(daily: List<DailyRow>, dataSince: String?): List<DailyR
 /** A date label every this many bars: about five labels whatever the span. */
 internal fun labelStep(n: Int): Int = maxOf(1, (n + 4) / 5)
 
-private const val REFRESH_MS = 60_000L
+private const val REFRESH_MS = 15_000L
 private val TODAY_ISO: String get() = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(Date())
 
 @Composable
@@ -1545,3 +1552,4 @@ private fun Loading() {
 
 private val FMT = SimpleDateFormat("dd MMM, HH:mm", Locale.ENGLISH)
 private fun ts(ms: Long): String = if (ms <= 0) "—" else FMT.format(Date(ms))
+
