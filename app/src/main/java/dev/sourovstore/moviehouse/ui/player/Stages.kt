@@ -876,14 +876,24 @@ internal fun ScrubBar(
     thickness: Dp = 2.5.dp,
     dot: Dp = 9.dp,
 ) {
+    // While dragging, the knob follows the finger itself, not the player's
+    // position: seeking on every drag event made the knob lag and jump as
+    // each seek landed. The seek commits once, when the finger lifts.
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
     Box(
         modifier.height(20.dp)
             .pointerInput(duration) {
                 if (duration <= 0) return@pointerInput
-                detectHorizontalDragGestures { change, _ ->
+                detectHorizontalDragGestures(
+                    onDragStart = { o -> dragFraction = (o.x / size.width).coerceIn(0f, 1f) },
+                    onDragEnd = {
+                        dragFraction?.let { onSeek((it * duration).toLong()) }
+                        dragFraction = null
+                    },
+                    onDragCancel = { dragFraction = null },
+                ) { change, _ ->
                     change.consume()
-                    val f = (change.position.x / size.width).coerceIn(0f, 1f)
-                    onSeek((f * duration).toLong())
+                    dragFraction = (change.position.x / size.width).coerceIn(0f, 1f)
                 }
             }
             .pointerInput(duration) {
@@ -895,7 +905,7 @@ internal fun ScrubBar(
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        val f = (if (duration > 0) position.toFloat() / duration else 0f).coerceIn(0f, 1f)
+        val f = dragFraction ?: (if (duration > 0) position.toFloat() / duration else 0f).coerceIn(0f, 1f)
         Box(
             Modifier.fillMaxWidth().height(thickness).clip(RoundedCornerShape(thickness))
                 .background(Color.White.copy(alpha = 0.30f))
