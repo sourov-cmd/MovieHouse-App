@@ -174,6 +174,7 @@ fun InlineStage(
     var skipSide by remember { mutableIntStateOf(0) }
     var skipTotal by remember { mutableIntStateOf(0) }
     var scrubTo by remember { mutableStateOf<Long?>(null) }
+    var seekDragging by remember { mutableStateOf(false) }
     var scrubFrom by remember { mutableLongStateOf(-1L) }
     /** True while a finger is holding the picture down for double speed. */
     var held by remember { mutableStateOf(false) }
@@ -182,7 +183,7 @@ fun InlineStage(
     val position = PlaybackHost.position
     val duration = PlaybackHost.duration
 
-    LaunchedEffect(controls, playing) { if (controls && playing) { delay(3400); controls = false } }
+    LaunchedEffect(controls, playing, seekDragging) { if (controls && playing && !seekDragging) { delay(3400); controls = false } }
     LaunchedEffect(gaugeSeq) { if (gauge != null) { delay(900); gauge = null } }
 
     Box(modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
@@ -391,6 +392,7 @@ fun InlineStage(
                     } else null,
                     onExpand = { onExpand(PlaybackHost.position) },
                     modifier = Modifier.align(Alignment.BottomStart),
+                    onDragging = { seekDragging = it; if (it) controls = true },
                 )
             }
         }
@@ -535,6 +537,7 @@ private fun InlineControlBar(
     onPip: (() -> Unit)?,
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
+    onDragging: (Boolean) -> Unit = {},
 ) {
     Row(
         modifier.fillMaxWidth()
@@ -548,7 +551,7 @@ private fun InlineControlBar(
             if (playing) Icon(Icons.Rounded.Pause, null, tint = Color.White, modifier = Modifier.size(17.dp)) else Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(17.dp))
         }
         Spacer(Modifier.width(6.dp))
-        ScrubBar(position, duration, onSeek, Modifier.weight(1f))
+        ScrubBar(position, duration, onSeek, Modifier.weight(1f), onDragging = onDragging)
         Spacer(Modifier.width(9.dp))
         Text(
             clock(position) + "/" + clock(duration.coerceAtLeast(0)),
@@ -946,7 +949,7 @@ internal fun ScrubBar(
                 }
                 val bx = ((maxWidth - 76.dp) * f).coerceAtLeast(0.dp)
                 Box(
-                    Modifier.offset(x = bx, y = (-34).dp).clip(RoundedCornerShape(8.dp))
+                    Modifier.offset(x = bx, y = (-34).dp).wrapContentSize(unbounded = true).clip(RoundedCornerShape(8.dp))
                         .background(Color.Black.copy(alpha = 0.78f)).padding(horizontal = 8.dp, vertical = 4.dp),
                 ) { Text(label, color = Color.White, fontSize = 12.sp, maxLines = 1) }
             }
