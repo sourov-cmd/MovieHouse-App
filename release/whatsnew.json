@@ -29,7 +29,11 @@
     },
     {
      "title": "Swipes stay where they belong",
-     "body": "Pulling down the phone's panel or swiping from the edge no longer changes the volume, brightness or position."
+     "body": "Pulling down the notification panel or swiping up the navigation bar no longer changes the volume, brightness or position."
+    },
+    {
+     "title": "Official icons throughout",
+     "body": "Every icon in the app is now an official Material icon from Google, clearer and familiar."
     }
    ],
    "highlightsBn": [
@@ -47,7 +51,11 @@
     },
     {
      "title": "Swipe যার জায়গায় তার",
-     "body": "Phone-এর panel নামালে বা ধার থেকে swipe করলে আর volume, brightness বা জায়গা বদলে যাবে না।"
+     "body": "Notification panel নামালে বা navigation bar তুললে আর volume, brightness বা জায়গা বদলে যাবে না।"
+    },
+    {
+     "title": "Official icon সব জায়গায়",
+     "body": "App-এর সব icon এখন Google-এর official Material icon, আরও পরিষ্কার আর চেনা।"
     }
    ]
   },
