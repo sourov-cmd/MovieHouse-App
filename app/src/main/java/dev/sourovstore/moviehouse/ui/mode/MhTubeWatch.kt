@@ -100,6 +100,7 @@ import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeHiddenRows
 import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
+import dev.sourovstore.moviehouse.data.TubeFollowStore
 import dev.sourovstore.moviehouse.data.TubeNoteKind
 import dev.sourovstore.moviehouse.data.TubeNoteStore
 import dev.sourovstore.moviehouse.data.TubeNoteSubject
@@ -1539,7 +1540,6 @@ fun TubeWatchScreen(
                                     Spacer(Modifier.height(4.dp))
                                     Text(
                                         text = listOfNotNull(
-                                            pb.channelName.takeIf { it.isNotBlank() },
                                             formatViews(pb.viewCount),
                                             if (pb.isLiveNow) "LIVE" else null,
                                         ).joinToString(" • "),
@@ -1573,20 +1573,44 @@ fun TubeWatchScreen(
                                                 .clickable { onOpenChannel(channelId, pb.channelName) },
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
+                                            Box(
+                                                Modifier.size(40.dp).clip(CircleShape)
+                                                    .background(MhCard),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = pb.channelName.take(1).uppercase(),
+                                                    color = MhTextPrimary,
+                                                    fontSize = 16.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
+                                            Spacer(Modifier.width(12.dp))
                                             Text(
                                                 text = pb.channelName,
                                                 color = MhTextPrimary,
-                                                fontSize = 14.sp,
+                                                fontSize = 15.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f),
                                             )
-                                            Text(
-                                                text = "View channel",
-                                                color = MhTubeAccent,
-                                                fontSize = 13.sp,
-                                            )
+                                            val followed = channelId in TubeFollowStore.followedIds
+                                            Button(
+                                                onClick = {
+                                                    TubeFollowStore.toggle(channelId, pb.channelName)
+                                                },
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = if (followed) MhCard else MhTubeAccent,
+                                                ),
+                                            ) {
+                                                Text(
+                                                    text = if (followed) "Following" else "Subscribe",
+                                                    color = if (followed) MhTextPrimary else Color.White,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
                                         }
                                     }
                                     // Quality: Auto first, then every playable
@@ -2613,8 +2637,8 @@ private fun TubeCommentsSection(
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(
-            text = listOfNotNull("Comments", countText?.takeIf { it.isNotBlank() })
-                .joinToString("  "),
+            text = listOfNotNull("Comments", countText?.replace("Comments","")?.trim()?.takeIf { it.isNotBlank() })
+                .joinToString(" · "),
             color = MhTextPrimary,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
