@@ -209,8 +209,8 @@ class TvRulesTest {
 
     @Test fun versionIsTheTvLine() {
         val p = File("version.properties").readText()
-        assertTrue(p.contains("versionCode=17"))
-        assertTrue(p.contains("versionName=1.2.14"))
+        assertTrue(p.contains("versionCode=18"))
+        assertTrue(p.contains("versionName=1.2.15"))
     }
 
     /** v1.2: every kind of shelf is shown (v1.1 dropped all but films and series). */
@@ -284,3 +284,4 @@ class TvRulesTest {
         assertEquals(listOf("Spider-Man: Brand New Day", "Spider-Man"), k.suggestionsFor(dup, "spider", adultOk = false))
     }
 }
+
