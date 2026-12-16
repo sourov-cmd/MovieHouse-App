@@ -26,6 +26,10 @@
     {
      "title": "All episodes, one after another",
      "body": "Download all episodes and they come down one at a time, each starting by itself when the one before it finishes."
+    },
+    {
+     "title": "Swipes stay where they belong",
+     "body": "Pulling down the phone's panel or swiping from the edge no longer changes the volume, brightness or position."
     }
    ],
    "highlightsBn": [
@@ -40,6 +44,10 @@
     {
      "title": "সব episode একটার পর একটা",
      "body": "সব episode download দিলে একটা করে নামে, একটা শেষ হলেই পরেরটা নিজে শুরু হয়।"
+    },
+    {
+     "title": "Swipe যার জায়গায় তার",
+     "body": "Phone-এর panel নামালে বা ধার থেকে swipe করলে আর volume, brightness বা জায়গা বদলে যাবে না।"
     }
    ]
   },
