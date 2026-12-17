@@ -2523,8 +2523,6 @@ private fun TubeWatchError(onRetry: () -> Unit) {
  * play answer. EQ and Download do (a player session, streams), so
  * they are honestly absent here, as is the channel row.
  */
-@Composable
-
 /** Flow's channel row: avatar, name, red Subscribe pill. */
 @Composable
 private fun TubeChannelRow(channelId: String, name: String, avatarUrl: String?, onOpen: () -> Unit) {
@@ -2550,6 +2548,7 @@ private fun TubeChannelRow(channelId: String, name: String, avatarUrl: String?, 
     }
 }
 
+@Composable
 private fun TubeWatchFailedActions(
     videoId: String,
     likeCountText: String?,
