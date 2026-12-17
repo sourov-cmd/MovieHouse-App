@@ -2680,7 +2680,15 @@ private fun TubeCommentsSection(
     onRetryReplies: (TubeComment) -> Unit,
     onOpenChannel: (channelId: String, name: String) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
+            .then(
+                if (!expanded) Modifier.clip(RoundedCornerShape(12.dp))
+                    .background(MhCard).clickable { onExpand() }
+                    .padding(12.dp)
+                else Modifier
+            ),
+    ) {
         Text(
             text = listOfNotNull("Comments", countText?.replace("Comments","")?.trim()?.takeIf { it.isNotBlank() })
                 .joinToString(" · "),
