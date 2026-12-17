@@ -336,6 +336,28 @@ class TubeClientParseTest {
         // replies token nested inside the thread.
         assertEquals("COMMENTS_PAGE_2", page.continuation)
         assertEquals("1,234", page.countText)
+        // The header's sort menu: Top, then Newest, matched by position.
+        assertEquals(2, page.sortOptions.size)
+        assertEquals("Top", page.sortOptions[0].title)
+        assertEquals("SORT_TOP", page.sortOptions[0].token)
+        assertTrue(page.sortOptions[0].selected)
+        assertEquals("Newest", page.sortOptions[1].title)
+        assertEquals("SORT_NEWEST", page.sortOptions[1].token)
+        assertFalse(page.sortOptions[1].selected)
+    }
+
+    @Test
+    fun `timed comments parse the sync entity order and times`() {
+        val timed = TubeClient.parseTimedComments(obj(TIMED_COMMENTS_JSON))
+        // Playback order from the sync entity; the welcome entry is
+        // not a comment and is skipped.
+        assertEquals(2, timed.size)
+        assertEquals("tc1", timed[0].commentId)
+        assertEquals(65_000L, timed[0].timedAtMs)
+        assertEquals("At the drop", timed[0].text)
+        assertEquals("tc2", timed[1].commentId)
+        assertEquals(125_000L, timed[1].timedAtMs)
+        assertTrue(TubeClient.parseTimedComments(obj("{}")).isEmpty())
     }
 
     @Test
@@ -2088,7 +2110,13 @@ const val MUSIC_MOODS_JSON = """
 
         const val COMMENTS_JSON = """
         {"onResponseReceivedEndpoints":[{"appendContinuationItemsAction":{"continuationItems":[
-          {"commentsHeaderRenderer":{"countText":{"runs":[{"text":"1,234"}]}}},
+          {"commentsHeaderRenderer":{"countText":{"runs":[{"text":"1,234"}]},
+            "sortMenu":{"sortFilterSubMenuRenderer":{"subMenuItems":[
+              {"title":{"runs":[{"text":"Top"}]},"selected":true,
+               "serviceEndpoint":{"continuationCommand":{"token":"SORT_TOP"}}},
+              {"title":{"runs":[{"text":"Newest"}]},"selected":false,
+               "serviceEndpoint":{"continuationCommand":{"token":"SORT_NEWEST"}}}
+            ]}}}},
           {"commentThreadRenderer":{
             "comment":{"commentRenderer":{
               "commentId":"c1",
@@ -2129,6 +2157,36 @@ const val MUSIC_MOODS_JSON = """
         "onResponseReceivedEndpoints":[{"reloadContinuationItemsCommand":{"continuationItems":[
           {"commentThreadRenderer":{"commentViewModel":{"commentViewModel":{"commentKey":"k1"}}}}
         ]}}]}
+        """
+
+        const val TIMED_COMMENTS_JSON = """
+        {"frameworkUpdates":{"entityBatchUpdate":{"mutations":[
+          {"payload":{"commentEntityPayload":{
+            "key":"tk1",
+            "properties":{"commentId":"tc1","content":{"content":"At the drop"},
+              "publishedTime":"1 day ago","isPinned":false},
+            "author":{"displayName":"@timed","channelId":"UCtimed",
+              "avatarThumbnailUrl":"https://x/t.jpg"},
+            "toolbar":{"likeCountNotliked":"9","replyCount":""}
+          }}},
+          {"payload":{"commentEntityPayload":{
+            "key":"tk2",
+            "properties":{"commentId":"tc2","content":{"content":"Later still"},
+              "publishedTime":"2 days ago","isPinned":false},
+            "author":{"displayName":"@later","channelId":"UClater",
+              "avatarThumbnailUrl":"https://x/l.jpg"},
+            "toolbar":{"likeCountNotliked":"3","replyCount":""}
+          }}},
+          {"payload":{"timedMarkersListSyncEntity":{
+            "timedListData":{"sections":[
+              {"timedSyncDataList":[
+                {"syncItemId":"timed_comments_welcome_sync_id","videoTimeMs":"0"},
+                {"syncItemId":"tc1","videoTimeMs":"65000"},
+                {"syncItemId":"tc2","videoTimeMs":"125000"}
+              ]}
+            ]}
+          }}}
+        ]}}}
         """
 
         const val COMMENT_REPLIES_JSON = """

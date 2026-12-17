@@ -75,6 +75,7 @@ object TubeSettingsStore {
     private val _captionBackground = mutableStateOf(true)
     private val _controlsAutoHide = mutableStateOf(CONTROLS_HIDE_DEFAULT)
     private val _fullscreenLandscape = mutableStateOf(true)
+    private val _timedCommentsFollow = mutableStateOf(true)
 
     /** The video quality a watch page opens with ("Auto" = best available). */
     val preferredQuality: String get() = _preferredQuality.value
@@ -108,6 +109,9 @@ object TubeSettingsStore {
 
     /** A finished video moves on to the first related video by itself. */
     val autoplayNext: Boolean get() = _autoplayNext.value
+
+    /** Timed comments reveal as the video reaches them (Flow's default: on). */
+    val timedCommentsFollow: Boolean get() = _timedCommentsFollow.value
 
     /** The speed a watch page opens at; a pick on the page is kept here. */
     val playbackSpeed: Float get() = _playbackSpeed.value
@@ -190,6 +194,7 @@ object TubeSettingsStore {
         _controlsAutoHide.value = sp.getString(K_CONTROLS_AUTO_HIDE, CONTROLS_HIDE_DEFAULT)
             ?.takeIf { it in CONTROLS_HIDE_OPTIONS } ?: CONTROLS_HIDE_DEFAULT
         _fullscreenLandscape.value = sp.getBoolean(K_FULLSCREEN_LANDSCAPE, true)
+        _timedCommentsFollow.value = sp.getBoolean(K_TIMED_COMMENTS_FOLLOW, true)
     }
 
     fun setPreferredQuality(quality: String) {
@@ -258,6 +263,11 @@ object TubeSettingsStore {
     fun setAutoplayNext(on: Boolean) {
         _autoplayNext.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_AUTOPLAY_NEXT, on).apply()
+    }
+
+    fun setTimedCommentsFollow(on: Boolean) {
+        _timedCommentsFollow.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_TIMED_COMMENTS_FOLLOW, on).apply()
     }
 
     fun setBackgroundPlay(on: Boolean) {
@@ -421,6 +431,7 @@ object TubeSettingsStore {
     private const val K_ARTWORK_QUALITY = "artwork_quality"
     private const val K_NOTIFY_UPLOADS = "notify_uploads"
     private const val K_AUTOPLAY_NEXT = "autoplay_next"
+    private const val K_TIMED_COMMENTS_FOLLOW = "timed_comments_follow"
     private const val K_PLAYBACK_SPEED = "playback_speed"
     private const val K_BACKGROUND_PLAY = "background_play"
     private const val K_PICTURE_IN_PICTURE = "picture_in_picture"

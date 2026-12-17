@@ -2,6 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Translator apps, for Translate on MH Tube comments (Flow's arrangement). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <data android:mimeType="text/plain" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TRANSLATE" />
+        </intent>
+    </queries>
     <!-- Sign in on TV (2026-10-05): the camera reads the TV's QR code. Asked for only on that page. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Recognize music (MH Tube, 2026-12-11): the microphone listens for the song

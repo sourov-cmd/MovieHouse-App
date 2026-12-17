@@ -236,6 +236,26 @@ data class TubeComment(
     val replyCountText: String,
     val isPinned: Boolean = false,
     val repliesContinuation: String? = null,
+    /**
+     * Where YouTube's Timed list shows this comment, in milliseconds
+     * into the video; null outside that list. The Timed sheet orders
+     * by this, falling back to the first time the text points at.
+     */
+    val timedAtMs: Long? = null,
+)
+
+/**
+ * One entry of the comment section's own sort menu (Top, then Newest,
+ * in the order YouTube sends them): the printed name and the token
+ * that loads the section in that order. Oldest and Timed are not in
+ * the menu — Oldest reads Newest to its end and turns it around, and
+ * Timed asks for YouTube's timed list (Flow's arrangement, read from
+ * its code 2026-12-18).
+ */
+data class TubeCommentSortOption(
+    val title: String,
+    val token: String,
+    val selected: Boolean,
 )
 
 /** A page of comments, with the token for the next page (null = no more) and the count as printed. */
@@ -243,6 +263,8 @@ data class TubeCommentsPage(
     val comments: List<TubeComment>,
     val continuation: String?,
     val countText: String? = null,
+    /** The section's sort menu, when this page's header carried it. */
+    val sortOptions: List<TubeCommentSortOption> = emptyList(),
 )
 
 /** A channel's header, its videos, and the token for the next page. */

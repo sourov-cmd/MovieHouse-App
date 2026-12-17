@@ -236,6 +236,7 @@ object TubeClient {
         extra: String,
         includeVisitor: Boolean,
         base: String = BASE,
+        headers: Map<String, String> = emptyMap(),
     ): JsonObject? = withContext(Dispatchers.IO) {
         val body = buildString {
             append("{\"context\":")
@@ -250,6 +251,7 @@ object TubeClient {
             .apply {
                 if (identity == TubeIdentity.WEB) header("Origin", "https://www.youtube.com")
                 if (identity == TubeIdentity.WEB_REMIX) header("Origin", "https://music.youtube.com")
+                headers.forEach { (name, value) -> header(name, value) }
             }
             .post(body.toRequestBody(JSON))
             .build()
@@ -273,12 +275,14 @@ object TubeClient {
         identity: TubeIdentity,
         extra: String,
         base: String = BASE,
+        headers: Map<String, String> = emptyMap(),
     ): JsonObject? {
         if (identity == TubeIdentity.WEB) refreshWebVersion()
         if (visitorData == null) mintVisitorData()
-        postRaw(endpoint, identity, extra, includeVisitor = true, base = base)?.let { return it }
+        postRaw(endpoint, identity, extra, includeVisitor = true, base = base, headers = headers)
+            ?.let { return it }
         mintVisitorData()
-        return postRaw(endpoint, identity, extra, includeVisitor = true, base = base)
+        return postRaw(endpoint, identity, extra, includeVisitor = true, base = base, headers = headers)
     }
 
     // ------------------------------------------------------------------ feeds
@@ -497,6 +501,30 @@ object TubeClient {
     suspend fun commentReplies(continuation: String): TubeCommentsPage? {
         return post("next", TubeIdentity.WEB, "\"continuation\":${q(continuation)}")
             ?.let { parseComments(it) }
+    }
+
+    /**
+     * YouTube's own Timed list for the comment section [continuation]
+     * opens, in playback order, each comment carrying the time
+     * YouTube shows it at ([TubeComment.timedAtMs]). Only the iOS
+     * client accepts the Timed filter without a login — Android
+     * answers it with HTTP 400 and the web has no Timed order at
+     * all; the web section's token works here as it is (Flow's
+     * measured note on the same route, read 2026-12-18). Asking for
+     * the entity mutations alone keeps the answer small. Empty when
+     * YouTube gives no timed list — the caller then reads the
+     * ordinary orders and picks the timestamped comments out.
+     */
+    suspend fun timedComments(continuation: String): List<TubeComment> {
+        val extra = "\"continuation\":${q(continuation)}," +
+            "\"formData\":{\"commentsFilterFormData\":" +
+            "{\"commentsFilter\":{\"sortBy\":\"SORT_BY_TIMED\" }}}"
+        return post(
+            "next", TubeIdentity.IOS, extra,
+            headers = mapOf(
+                "X-Goog-FieldMask" to "frameworkUpdates.entityBatchUpdate.mutations",
+            ),
+        )?.let { parseTimedComments(it) }.orEmpty()
     }
 
     /**
@@ -1313,11 +1341,100 @@ object TubeClient {
         }
         pageToken(root)
 
+        val header = findObject(root, "commentsHeaderRenderer")
         return TubeCommentsPage(
             comments = comments.distinctBy { it.commentId },
             continuation = token,
-            countText = findObject(root, "commentsHeaderRenderer")
-                ?.obj("countText")?.text()?.takeIf { it.isNotBlank() },
+            countText = header?.obj("countText")?.text()?.takeIf { it.isNotBlank() },
+            sortOptions = parseCommentSortOptions(header),
+        )
+    }
+
+    /**
+     * The section's sort menu from its header: Top, then Newest, each
+     * with the token that loads that order. Matched by position by
+     * the caller, as Flow does — the names arrive in the request
+     * language, the order does not change.
+     */
+    private fun parseCommentSortOptions(header: JsonObject?): List<TubeCommentSortOption> =
+        header?.obj("sortMenu")?.obj("sortFilterSubMenuRenderer")
+            ?.arr("subMenuItems").orEmpty()
+            .mapNotNull { item ->
+                val entry = item as? JsonObject ?: return@mapNotNull null
+                val token = entry.obj("serviceEndpoint")
+                    ?.obj("continuationCommand")?.str("token")
+                    ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                TubeCommentSortOption(
+                    title = entry.obj("title")?.text().orEmpty(),
+                    token = token,
+                    selected = entry.bool("selected") == true,
+                )
+            }
+
+    /**
+     * YouTube's Timed list: the sync entity holds the order and the
+     * time each comment shows at; the comments themselves are the
+     * ordinary entity payloads, found by id. The welcome entry is
+     * not a comment and is skipped. Playback order out.
+     */
+    fun parseTimedComments(root: JsonObject): List<TubeComment> {
+        val entities = mutableMapOf<String, JsonObject>()
+        fun collectEntities(el: JsonElement?) {
+            when (el) {
+                is JsonArray -> el.forEach(::collectEntities)
+                is JsonObject -> {
+                    el.obj("commentEntityPayload")?.let { payload ->
+                        payload.str("key")?.let { entities[it] = payload }
+                    }
+                    el.values.forEach(::collectEntities)
+                }
+                else -> Unit
+            }
+        }
+        collectEntities(root)
+        val byId = entities.values.mapNotNull { payload ->
+            payload.obj("properties")?.str("commentId")?.let { it to payload }
+        }.toMap()
+        val sync = findObject(root, "timedMarkersListSyncEntity")
+        val entries = sync?.obj("timedListData")?.arr("sections").orEmpty()
+            .flatMap { section ->
+                (section as? JsonObject)?.arr("timedSyncDataList").orEmpty()
+            }
+        return entries.mapNotNull { entry ->
+            val item = entry as? JsonObject ?: return@mapNotNull null
+            val id = item.str("syncItemId")
+                ?.takeIf { it.isNotBlank() && it != "timed_comments_welcome_sync_id" }
+                ?: return@mapNotNull null
+            val atMs = item.str("videoTimeMs")?.toLongOrNull() ?: return@mapNotNull null
+            val payload = byId[id] ?: return@mapNotNull null
+            parseCommentEntity(payload, replyCount = "", repliesToken = null)
+                ?.copy(timedAtMs = atMs)
+        }.distinctBy { it.commentId }
+    }
+
+    /** One `commentEntityPayload` → a comment, or null when it carries nothing readable. */
+    private fun parseCommentEntity(
+        payload: JsonObject,
+        replyCount: String,
+        repliesToken: String?,
+    ): TubeComment? {
+        val properties = payload.obj("properties")
+        val id = properties?.str("commentId")?.takeIf { it.isNotBlank() } ?: return null
+        val text = properties?.obj("content")?.str("content")
+            ?.takeIf { it.isNotBlank() } ?: return null
+        val author = payload.obj("author")
+        val toolbar = payload.obj("toolbar")
+        return TubeComment(
+            commentId = id,
+            authorName = author?.str("displayName").orEmpty(),
+            authorChannelId = author?.str("channelId"),
+            authorAvatarUrl = author?.str("avatarThumbnailUrl"),
+            text = text,
+            publishedText = properties?.str("publishedTime").orEmpty(),
+            likeCountText = toolbar?.str("likeCountNotliked").orEmpty(),
+            replyCountText = replyCount.ifBlank { toolbar?.str("replyCount").orEmpty() },
+            isPinned = properties?.bool("isPinned") == true,
+            repliesContinuation = repliesToken,
         )
     }
 
@@ -1355,24 +1472,7 @@ object TubeClient {
             ?: thread.obj("comment")?.obj("commentViewModel")?.str("commentKey")
             ?: return null
         val payload = entities[key] ?: return null
-        val properties = payload.obj("properties")
-        val id = properties?.str("commentId")?.takeIf { it.isNotBlank() } ?: return null
-        val text = properties?.obj("content")?.str("content")
-            ?.takeIf { it.isNotBlank() } ?: return null
-        val author = payload.obj("author")
-        val toolbar = payload.obj("toolbar")
-        return TubeComment(
-            commentId = id,
-            authorName = author?.str("displayName").orEmpty(),
-            authorChannelId = author?.str("channelId"),
-            authorAvatarUrl = author?.str("avatarThumbnailUrl"),
-            text = text,
-            publishedText = properties?.str("publishedTime").orEmpty(),
-            likeCountText = toolbar?.str("likeCountNotliked").orEmpty(),
-            replyCountText = replyCount.ifBlank { toolbar?.str("replyCount").orEmpty() },
-            isPinned = properties?.bool("isPinned") == true,
-            repliesContinuation = repliesToken,
-        )
+        return parseCommentEntity(payload, replyCount, repliesToken)
     }
 
     /** The first object held under [key] anywhere under [el], or null. */

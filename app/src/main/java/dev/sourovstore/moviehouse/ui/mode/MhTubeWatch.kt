@@ -1,6 +1,14 @@
 package dev.sourovstore.moviehouse.ui.mode
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.SystemClock
+import android.view.textclassifier.TextClassificationManager
+import android.view.textclassifier.TextLanguage
 import android.content.pm.ActivityInfo
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
@@ -21,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -52,6 +61,7 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -73,6 +83,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -87,6 +99,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -126,6 +139,7 @@ import dev.sourovstore.moviehouse.data.TubeCaptionTrack
 import dev.sourovstore.moviehouse.data.TubeChapter
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeComment
+import dev.sourovstore.moviehouse.data.TubeCommentSortOption
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeHiddenRows
@@ -153,10 +167,16 @@ import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * MH TUBE — WATCH PAGE (owner, 2026-12-10 — queue step 5, second screen)
@@ -329,7 +349,19 @@ fun TubeWatchScreen(
     var commentsToken by remember(videoId) { mutableStateOf<String?>(null) }
     var commentsLoading by remember(videoId) { mutableStateOf(false) }
     var commentsFailed by remember(videoId) { mutableStateOf(false) }
-    var commentsExpanded by remember(videoId) { mutableStateOf(false) }
+    var commentsSheetOpen by remember(videoId) { mutableStateOf(false) }
+    // The comments sheet's order (Flow): Top and Newest are the
+    // section's own sort menu, Oldest reads Newest to its end and
+    // turns it around, Timed is YouTube's timed list or the
+    // timestamped comments picked out of the ordinary orders.
+    var commentSort by remember(videoId) { mutableStateOf(TubeCommentSort.TOP) }
+    var commentSortOptions by remember(videoId) {
+        mutableStateOf<List<TubeCommentSortOption>>(emptyList())
+    }
+    var oldestCapped by remember(videoId) { mutableStateOf(false) }
+    var timedCursors by remember(videoId) { mutableStateOf<List<String?>>(emptyList()) }
+    var commentsGeneration by remember(videoId) { mutableStateOf(0) }
+    var commentsJob by remember(videoId) { mutableStateOf<Job?>(null) }
     // Live chat / chat replay (night queue 1): the seed token the
     // watch-next answer carried, and whether that chat is a
     // finished stream's replay. No seed, no section.
@@ -378,6 +410,7 @@ fun TubeWatchScreen(
 
     suspend fun loadCommentsPage() {
         if (commentsLoading) return
+        val generation = commentsGeneration
         commentsLoading = true
         // A page can answer with a header and no comments yet a token
         // for the next — page on a bounded few times rather than showing
@@ -387,6 +420,7 @@ fun TubeWatchScreen(
             attempts++
             val token = commentsToken ?: break
             val page = TubeClient.comments(token)
+            if (generation != commentsGeneration) return
             if (page == null) {
                 if (comments.isEmpty()) {
                     // A failed first page says so, with a Retry that
@@ -400,10 +434,123 @@ fun TubeWatchScreen(
             comments = comments + page.comments.filterNot { it.commentId in have }
             commentsToken = page.continuation
             page.countText?.let { commentCountText = it }
+            if (page.sortOptions.isNotEmpty()) commentSortOptions = page.sortOptions
             commentsFailed = false
             if (comments.isNotEmpty() || commentsToken == null) break
         }
-        commentsLoading = false
+        if (generation == commentsGeneration) commentsLoading = false
+    }
+
+    /**
+     * Applies a comments-sheet chip (Flow's arrangement, read from
+     * its code 2026-12-18). Top and Newest reload the section from
+     * the sort menu's token for that order; Oldest walks Newest page
+     * by page to its end — at most 25 pages, about 500 comments —
+     * and shows the list only once it has, since every page would
+     * reorder it, saying how far it reached when it stopped early;
+     * Timed asks YouTube for its timed list first and, when there
+     * is none, reads Newest then Top eight pages each into one list
+     * (Load more reads two more each), because no single order has
+     * the timestamped comments on every video. Picking the order
+     * already showing keeps what has loaded.
+     */
+    fun selectCommentSort(filter: TubeCommentSort) {
+        if (filter == commentSort && (commentsLoading || comments.isNotEmpty())) return
+        commentsJob?.cancel()
+        commentsGeneration++
+        val generation = commentsGeneration
+        commentSort = filter
+        oldestCapped = false
+        timedCursors = emptyList()
+        commentsFailed = false
+        commentsJob = scope.launch {
+            // The chips show before the first page brings the sort
+            // menu; a pick made that early waits for the menu.
+            if (commentSortOptions.isEmpty()) {
+                commentsLoading = false
+                loadCommentsPage()
+                if (generation != commentsGeneration) return@launch
+            }
+            val options = commentSortOptions
+            when (filter) {
+                TubeCommentSort.TOP, TubeCommentSort.NEWEST -> {
+                    val option = options.getOrNull(if (filter == TubeCommentSort.TOP) 0 else 1)
+                        ?: return@launch
+                    comments = emptyList()
+                    commentsToken = option.token
+                    commentsLoading = false
+                    loadCommentsPage()
+                }
+                TubeCommentSort.OLDEST -> {
+                    val newest = options.getOrNull(1) ?: return@launch
+                    comments = emptyList()
+                    commentsToken = null
+                    commentsLoading = true
+                    var page = TubeClient.comments(newest.token)
+                    if (generation != commentsGeneration) return@launch
+                    if (page == null) {
+                        commentsFailed = true
+                        commentsLoading = false
+                        return@launch
+                    }
+                    if (page.sortOptions.isNotEmpty()) commentSortOptions = page.sortOptions
+                    page.countText?.let { commentCountText = it }
+                    var collected = page.comments
+                    var pages = 1
+                    while (page?.continuation != null && pages < 25) {
+                        val next = TubeClient.comments(page.continuation!!) ?: break
+                        if (generation != commentsGeneration) return@launch
+                        val have = collected.map { it.commentId }.toSet()
+                        collected = collected + next.comments.filterNot { it.commentId in have }
+                        page = next
+                        pages++
+                    }
+                    comments = collected
+                    oldestCapped = page?.continuation != null
+                    commentsLoading = false
+                }
+                TubeCommentSort.TIMED -> {
+                    val orders = listOfNotNull(options.getOrNull(1), options.getOrNull(0))
+                    if (orders.isEmpty()) return@launch
+                    comments = emptyList()
+                    commentsToken = null
+                    commentsLoading = true
+                    val timed = TubeClient.timedComments(orders.first().token)
+                    if (generation != commentsGeneration) return@launch
+                    if (timed.isNotEmpty()) {
+                        comments = timed
+                        commentsLoading = false
+                        return@launch
+                    }
+                    timedCursors = orders.map { it.token }
+                    walkTimedComments(generation, pagesPerOrder = 8)
+                }
+            }
+        }
+    }
+
+    /** Reads [pagesPerOrder] more pages of each Timed order into the one list. */
+    suspend fun walkTimedComments(generation: Int, pagesPerOrder: Int) {
+        commentsLoading = true
+        repeat(pagesPerOrder) {
+            for (index in timedCursors.indices) {
+                val token = timedCursors[index] ?: continue
+                val page = TubeClient.comments(token) ?: continue
+                if (generation != commentsGeneration) return
+                timedCursors = timedCursors.toMutableList().also { it[index] = page.continuation }
+                val have = comments.map { it.commentId }.toSet()
+                comments = comments + page.comments.filterNot { it.commentId in have }
+                if (page.sortOptions.isNotEmpty()) commentSortOptions = page.sortOptions
+            }
+        }
+        if (generation == commentsGeneration) commentsLoading = false
+    }
+
+    /** The Timed sheet's Load more: two more pages of each order. */
+    fun loadMoreTimedComments() {
+        if (commentsLoading || timedCursors.none { it != null }) return
+        val generation = commentsGeneration
+        commentsJob = scope.launch { walkTimedComments(generation, pagesPerOrder = 2) }
     }
 
     fun updateReplies(commentId: String, change: (TubeRepliesState) -> TubeRepliesState) {
@@ -469,10 +616,17 @@ fun TubeWatchScreen(
         nextViewsText = next?.viewsText
         nextPublishedText = next?.publishedText
         nextSubscriberText = next?.subscriberText
+        commentsJob?.cancel()
+        commentsGeneration++
         comments = emptyList()
         commentsToken = next?.commentsContinuation
         commentsFailed = false
-        commentsExpanded = false
+        commentsLoading = false
+        commentsSheetOpen = false
+        commentSort = TubeCommentSort.TOP
+        commentSortOptions = emptyList()
+        oldestCapped = false
+        timedCursors = emptyList()
         chapters = next?.chapters.orEmpty()
         liveChatSeed = next?.liveChatContinuation
         liveChatIsReplay = next?.liveChatIsReplay == true
@@ -1997,24 +2151,8 @@ fun TubeWatchScreen(
                                     countText = commentCountText,
                                     loading = commentsLoading,
                                     failed = commentsFailed,
-                                    expanded = commentsExpanded,
-                                    hasMore = commentsToken != null,
-                                    onExpand = { commentsExpanded = true },
-                                    onCollapse = { commentsExpanded = false },
+                                    onExpand = { commentsSheetOpen = true },
                                     onRetry = { scope.launch { loadCommentsPage() } },
-                                    onLoadMore = { scope.launch { loadCommentsPage() } },
-                                    repliesByComment = repliesByComment,
-                                    onToggleReplies = { toggleReplies(it) },
-                                    onLoadMoreReplies = { comment ->
-                                        scope.launch { loadReplies(comment, more = true) }
-                                    },
-                                    onRetryReplies = { comment ->
-                                        scope.launch {
-                                            val state = repliesByComment[comment.commentId]
-                                            loadReplies(comment, more = state?.loaded == true)
-                                        }
-                                    },
-                                    onOpenChannel = onOpenChannel,
                                 )
                             }
                         }
@@ -2133,6 +2271,55 @@ fun TubeWatchScreen(
 
         hiddenNotice?.let { notice ->
             TubeHiddenNoticeBar(notice) { hiddenNotice = null }
+        }
+
+        // The comments sheet (Flow): sort chips, the Timed follow
+        // switch, and the list — over the page while the video plays.
+        if (commentsSheetOpen) {
+            TubeCommentsSheet(
+                comments = comments,
+                countText = commentCountText,
+                loading = commentsLoading,
+                failed = commentsFailed,
+                sort = commentSort,
+                sortOptions = commentSortOptions,
+                oldestCapped = oldestCapped,
+                hasMore = when (commentSort) {
+                    TubeCommentSort.TIMED -> timedCursors.any { it != null }
+                    TubeCommentSort.OLDEST -> false
+                    else -> commentsToken != null
+                },
+                positionMs = positionMs,
+                durationMs = durationMs,
+                onSort = { selectCommentSort(it) },
+                onLoadMore = {
+                    if (commentSort == TubeCommentSort.TIMED) loadMoreTimedComments()
+                    else scope.launch { loadCommentsPage() }
+                },
+                onRetry = {
+                    if (commentSort == TubeCommentSort.TOP) {
+                        scope.launch { loadCommentsPage() }
+                    } else {
+                        val retrySort = commentSort
+                        commentSort = TubeCommentSort.TOP
+                        selectCommentSort(retrySort)
+                    }
+                },
+                onSeekMs = { player.seekTo(it) },
+                repliesByComment = repliesByComment,
+                onToggleReplies = { toggleReplies(it) },
+                onLoadMoreReplies = { comment ->
+                    scope.launch { loadReplies(comment, more = true) }
+                },
+                onRetryReplies = { comment ->
+                    scope.launch {
+                        val state = repliesByComment[comment.commentId]
+                        loadReplies(comment, more = state?.loaded == true)
+                    }
+                },
+                onOpenChannel = onOpenChannel,
+                onDismiss = { commentsSheetOpen = false },
+            )
         }
 
         } // if (!fullscreen)
@@ -3393,32 +3580,34 @@ internal data class TubeRepliesState(
     val open: Boolean = false,
     val loaded: Boolean = false,
 )
+/** The orders the comments sheet offers (Flow's chips, in its order). */
+internal enum class TubeCommentSort(val label: String) {
+    TOP("Top"),
+    NEWEST("Newest"),
+    OLDEST("Oldest"),
+    TIMED("Timed"),
+}
+
+/**
+ * The comments preview under the video (Flow): "Comments · count"
+ * and the first comment in a compact box; a tap opens the comments
+ * sheet. Read-only — MH Tube signs into no YouTube account, so
+ * there is no comment box pretending at one.
+ */
 @Composable
 private fun TubeCommentsSection(
     comments: List<TubeComment>,
     countText: String?,
     loading: Boolean,
     failed: Boolean,
-    expanded: Boolean,
-    hasMore: Boolean,
     onExpand: () -> Unit,
-    onCollapse: () -> Unit,
     onRetry: () -> Unit,
-    onLoadMore: () -> Unit,
-    repliesByComment: Map<String, TubeRepliesState>,
-    onToggleReplies: (TubeComment) -> Unit,
-    onLoadMoreReplies: (TubeComment) -> Unit,
-    onRetryReplies: (TubeComment) -> Unit,
-    onOpenChannel: (channelId: String, name: String) -> Unit,
 ) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
-            .then(
-                if (!expanded) Modifier.clip(RoundedCornerShape(12.dp))
-                    .background(MhCard).clickable { onExpand() }
-                    .padding(12.dp)
-                else Modifier
-            ),
+            .clip(RoundedCornerShape(12.dp))
+            .background(MhCard).clickable { onExpand() }
+            .padding(12.dp),
     ) {
         Text(
             text = listOfNotNull("Comments", countText?.replace("Comments","")?.trim()?.takeIf { it.isNotBlank() })
@@ -3438,7 +3627,7 @@ private fun TubeCommentsSection(
                 Spacer(Modifier.height(8.dp))
                 Button(
                     onClick = onRetry,
-                    colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                    colors = ButtonDefaults.buttonColors(containerColor = MhBg),
                 ) {
                     Text("Retry", color = MhTextPrimary, fontSize = 14.sp)
                 }
@@ -3452,12 +3641,12 @@ private fun TubeCommentsSection(
             }
             comments.isEmpty() -> {
                 Text(
-                    text = "No comments to show for this video.",
+                    text = "No comments yet",
                     color = MhTextSecondary,
                     fontSize = 14.sp,
                 )
             }
-            !expanded -> {
+            else -> {
                 val first = comments.first()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!first.authorAvatarUrl.isNullOrBlank()) {
@@ -3490,34 +3679,478 @@ private fun TubeCommentsSection(
                     )
                 }
             }
-            else -> {
-                comments.forEach { comment ->
-                    TubeCommentRow(
-                        comment, onOpenChannel, repliesByComment,
-                        onToggleReplies, onLoadMoreReplies, onRetryReplies,
+        }
+    }
+}
+
+/** Where Timed places a comment, in seconds: YouTube's own time for it, or the first time its text points at. */
+internal fun tubeCommentTimedSeconds(comment: TubeComment): Long? {
+    comment.timedAtMs?.let { return it / 1_000L }
+    val match = TUBE_TIMESTAMP_RE.find(comment.text) ?: return null
+    val hours = match.groupValues[1].toLongOrNull() ?: 0L
+    val minutes = match.groupValues[2].toLongOrNull() ?: return null
+    val seconds = match.groupValues[3].toLongOrNull() ?: return null
+    return hours * 3_600L + minutes * 60L + seconds
+}
+
+private val TUBE_TIMESTAMP_RE = Regex("""\b(?:(\d+):)?([0-5]?\d):([0-5]\d)\b""")
+
+/** The printed like count as a number, for ordering ties the way Flow does. */
+private fun tubeLikeCountValue(text: String): Long {
+    val cleaned = text.trim().replace(",", "")
+    if (cleaned.isEmpty()) return 0L
+    val multiplier = when (cleaned.last().uppercaseChar()) {
+        'K' -> 1_000L
+        'M' -> 1_000_000L
+        'B' -> 1_000_000_000L
+        else -> 1L
+    }
+    val number = cleaned.dropLast(if (multiplier == 1L) 0 else 1).toDoubleOrNull() ?: return 0L
+    return (number * multiplier).toLong()
+}
+
+/**
+ * The comments with a timestamp, latest position first, the most
+ * liked first at the same position (Flow's Timed order). Times past
+ * the end of the video go once the length is known — YouTube marks
+ * those as positions too.
+ */
+internal fun tubeTimedCommentsInOrder(
+    comments: List<TubeComment>,
+    durationMs: Long,
+): List<TubeComment> =
+    comments
+        .mapNotNull { comment ->
+            tubeCommentTimedSeconds(comment)
+                ?.takeIf { durationMs <= 0L || it * 1_000L <= durationMs }
+                ?.let { seconds -> comment to seconds }
+        }
+        .sortedWith(
+            compareByDescending<Pair<TubeComment, Long>> { it.second }
+                .thenByDescending { tubeLikeCountValue(it.first.likeCountText) },
+        )
+        .map { it.first }
+
+private fun tubeFormatClock(totalSeconds: Long): String {
+    val hours = totalSeconds / 3_600L
+    val minutes = (totalSeconds % 3_600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0) {
+        "%d:%02d:%02d".format(hours, minutes, seconds)
+    } else {
+        "%d:%02d".format(minutes, seconds)
+    }
+}
+
+/**
+ * The comments sheet (Flow's, read from its code 2026-12-18): the
+ * "Comments" title with the section's own total and a close button,
+ * the Top / Newest / Oldest / Timed chips under it — Top and
+ * Newest under the names YouTube's sort menu sent, once it has —
+ * the "Follow the video" switch while Timed is picked, then the
+ * list. Oldest says how far it reached when it stopped early.
+ * While following, Timed shows the comments the video has reached,
+ * latest first with the newest lit, and a row naming when the next
+ * one comes; not following, it reads in playback order. Paging is
+ * automatic except in Timed, where Load more reads more orders —
+ * only a few comments in a hundred carry a timestamp, so following
+ * the list's end could walk a whole comment section.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TubeCommentsSheet(
+    comments: List<TubeComment>,
+    countText: String?,
+    loading: Boolean,
+    failed: Boolean,
+    sort: TubeCommentSort,
+    sortOptions: List<TubeCommentSortOption>,
+    oldestCapped: Boolean,
+    hasMore: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    onSort: (TubeCommentSort) -> Unit,
+    onLoadMore: () -> Unit,
+    onRetry: () -> Unit,
+    onSeekMs: (Long) -> Unit,
+    repliesByComment: Map<String, TubeRepliesState>,
+    onToggleReplies: (TubeComment) -> Unit,
+    onLoadMoreReplies: (TubeComment) -> Unit,
+    onRetryReplies: (TubeComment) -> Unit,
+    onOpenChannel: (channelId: String, name: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val visible = remember(comments, sort, durationMs) {
+        when (sort) {
+            TubeCommentSort.TOP, TubeCommentSort.NEWEST -> comments
+            TubeCommentSort.OLDEST -> {
+                val (pinned, rest) = comments.partition { it.isPinned }
+                pinned + rest.asReversed()
+            }
+            TubeCommentSort.TIMED -> tubeTimedCommentsInOrder(comments, durationMs)
+        }
+    }
+    val following = sort == TubeCommentSort.TIMED && TubeSettingsStore.timedCommentsFollow
+    val anchor = if (following) {
+        visible.indexOfFirst {
+            (tubeCommentTimedSeconds(it) ?: Long.MAX_VALUE) * 1_000L <= positionMs
+        }
+    } else {
+        -1
+    }
+    val shown = when {
+        sort != TubeCommentSort.TIMED -> visible
+        following -> if (anchor < 0) emptyList() else visible.subList(anchor, visible.size)
+        else -> visible.asReversed()
+    }
+    val nextTimedSeconds = if (following) {
+        when {
+            anchor < 0 -> visible.lastOrNull()
+            else -> visible.getOrNull(anchor - 1)
+        }?.let { tubeCommentTimedSeconds(it) }
+    } else {
+        null
+    }
+    val listState = rememberLazyListState()
+    var followPausedUntil by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { scrolling ->
+                // Reading holds following off, so the list never
+                // moves under the viewer's thumb (Flow: 5 seconds).
+                if (!scrolling) followPausedUntil = SystemClock.elapsedRealtime() + 5_000L
+            }
+    }
+    LaunchedEffect(anchor, following) {
+        if (following && anchor >= 0 &&
+            SystemClock.elapsedRealtime() >= followPausedUntil
+        ) {
+            runCatching { listState.animateScrollToItem(0) }
+        }
+    }
+    LaunchedEffect(sort) { runCatching { listState.scrollToItem(0) } }
+    val latestOnLoadMore = rememberUpdatedState(onLoadMore)
+    LaunchedEffect(listState, sort, hasMore, loading) {
+        if (sort == TubeCommentSort.TIMED || !hasMore) return@LaunchedEffect
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 3
+        }.distinctUntilChanged().collectLatest { nearEnd ->
+            if (nearEnd) latestOnLoadMore.value()
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MhBg,
+        shape = RoundedCornerShape(0.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Comments",
+                        color = MhTextPrimary,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
                     )
-                    Spacer(Modifier.height(14.dp))
+                    val total = countText?.replace("Comments", "")?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                    if (total != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = total,
+                            color = MhTextSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).clickable { onDismiss() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = MhTextPrimary,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
-                Row {
-                    if (hasMore) {
-                        Button(
-                            onClick = onLoadMore,
-                            enabled = !loading,
-                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        .padding(top = 2.dp, bottom = 6.dp),
+                ) {
+                    TubeCommentSort.entries.forEachIndexed { index, filter ->
+                        val menuIndex = when (filter) {
+                            TubeCommentSort.TOP -> 0
+                            TubeCommentSort.NEWEST -> 1
+                            else -> null
+                        }
+                        val offered = when {
+                            filter == TubeCommentSort.TIMED -> true
+                            sortOptions.isEmpty() -> true
+                            menuIndex == null -> sortOptions.size > 1
+                            else -> menuIndex < sortOptions.size
+                        }
+                        if (!offered) return@forEachIndexed
+                        if (index > 0) Spacer(Modifier.width(8.dp))
+                        val label = menuIndex
+                            ?.let { sortOptions.getOrNull(it)?.title?.takeIf { t -> t.isNotBlank() } }
+                            ?: filter.label
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (sort == filter) MhTubeAccent else MhCard)
+                                .clickable { onSort(filter) }
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
                         ) {
                             Text(
-                                text = if (loading) "Loading" else "Load more comments",
-                                color = MhTextPrimary,
+                                text = label,
+                                color = if (sort == filter) Color.White else MhTextPrimary,
                                 fontSize = 14.sp,
+                                fontWeight = if (sort == filter) {
+                                    FontWeight.Bold
+                                } else {
+                                    FontWeight.Normal
+                                },
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
                     }
-                    Button(
-                        onClick = onCollapse,
-                        colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                }
+                if (sort == TubeCommentSort.OLDEST && oldestCapped) {
+                    Text(
+                        text = if (comments.size == 1) {
+                            "Oldest of the latest 1 comment"
+                        } else {
+                            "Oldest of the latest ${comments.size} comments"
+                        },
+                        color = MhTextSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
+            }
+            if (sort == TubeCommentSort.TIMED) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable {
+                            TubeSettingsStore.setTimedCommentsFollow(
+                                !TubeSettingsStore.timedCommentsFollow,
+                            )
+                        }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Follow the video",
+                        color = MhTextPrimary,
+                        fontSize = 15.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = TubeSettingsStore.timedCommentsFollow,
+                        onCheckedChange = { TubeSettingsStore.setTimedCommentsFollow(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = MhTubeAccent,
+                        ),
+                    )
+                }
+            }
+            HorizontalDivider(color = MhCard)
+            when {
+                loading && comments.isEmpty() -> {
+                    Column(Modifier.padding(16.dp)) {
+                        repeat(6) {
+                            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                                Box(
+                                    Modifier.size(40.dp).clip(CircleShape).background(MhCard),
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Box(
+                                        Modifier.width(100.dp).height(12.dp)
+                                            .clip(RoundedCornerShape(4.dp)).background(MhCard),
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Box(
+                                        Modifier.fillMaxWidth().height(12.dp)
+                                            .clip(RoundedCornerShape(4.dp)).background(MhCard),
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Box(
+                                        Modifier.width(200.dp).height(12.dp)
+                                            .clip(RoundedCornerShape(4.dp)).background(MhCard),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                failed && comments.isEmpty() -> {
+                    Column(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text("Show less", color = MhTextPrimary, fontSize = 14.sp)
+                        Text(
+                            text = "Comments could not be loaded.",
+                            color = MhTextSecondary,
+                            fontSize = 14.sp,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = onRetry,
+                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                        ) {
+                            Text("Retry", color = MhTextPrimary, fontSize = 14.sp)
+                        }
+                    }
+                }
+                visible.isEmpty() && !following -> {
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = if (sort == TubeCommentSort.TIMED) {
+                                "No comments with a timestamp yet"
+                            } else {
+                                "No comments yet"
+                            },
+                            color = MhTextSecondary,
+                            fontSize = 14.sp,
+                        )
+                        if (sort == TubeCommentSort.TIMED && hasMore) {
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = onLoadMore,
+                                enabled = !loading,
+                                colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                            ) {
+                                Text(
+                                    text = if (loading) "Loading" else "Load more comments",
+                                    color = MhTextPrimary,
+                                    fontSize = 14.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+                    ) {
+                        itemsIndexed(
+                            items = shown,
+                            key = { _, comment -> "${sort.name}_${comment.commentId}" },
+                        ) { index, comment ->
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .background(
+                                        if (following && index == 0) MhCard else Color.Transparent,
+                                    )
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                            ) {
+                                TubeCommentRow(
+                                    comment, onOpenChannel, repliesByComment,
+                                    onToggleReplies, onLoadMoreReplies, onRetryReplies,
+                                )
+                            }
+                        }
+                        if (following) {
+                            item(key = "timed_next") {
+                                val next = nextTimedSeconds
+                                Box(
+                                    Modifier.fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(MhCard)
+                                        .then(
+                                            if (next != null) {
+                                                Modifier.clickable { onSeekMs(next * 1_000L) }
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = when {
+                                            next == null ->
+                                                "No more timed comments in this video"
+                                            shown.isEmpty() ->
+                                                "Comments about what you're watching show up " +
+                                                    "here as the video plays. The next one is " +
+                                                    "at ${tubeFormatClock(next)}."
+                                            else ->
+                                                "Next comment at ${tubeFormatClock(next)}"
+                                        },
+                                        color = MhTextSecondary,
+                                        fontSize = 14.sp,
+                                    )
+                                }
+                            }
+                        }
+                        if (sort == TubeCommentSort.TIMED) {
+                            if (loading) {
+                                item(key = "timed_loading") {
+                                    Box(
+                                        Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = MhTubeAccent,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                    }
+                                }
+                            } else if (hasMore) {
+                                item(key = "timed_load_more") {
+                                    Box(
+                                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Button(
+                                            onClick = onLoadMore,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MhCard,
+                                            ),
+                                        ) {
+                                            Text(
+                                                "Load more comments",
+                                                color = MhTextPrimary,
+                                                fontSize = 14.sp,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (hasMore && loading) {
+                            item(key = "loading_more") {
+                                Box(
+                                    Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = MhTubeAccent,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                                }
+                        }
+                        item(key = "sheet_bottom") { Spacer(Modifier.height(32.dp)) }
                     }
                 }
             }
@@ -3586,6 +4219,7 @@ internal fun TubeCommentRow(
                     color = MhTextPrimary,
                     fontSize = 14.sp,
                 )
+                TubeTranslateLink(comment.text)
                 // The reply count is the open/close button when the
                 // replies can be opened; without a token it stays a
                 // printed count, never a button that does nothing.
@@ -3676,5 +4310,138 @@ internal fun TubeCommentRow(
                 }
             }
         }
+    }
+}
+
+/**
+ * "Translate" under a comment in another language (Flow): shown
+ * only when Android's on-device language detector is sure the text
+ * is none of the viewer's languages — under every comment where
+ * Android cannot tell (before Android 10). A tap hands the text to
+ * the viewer's translator app: Android's Translate action first,
+ * the text-processing action most translators register as the
+ * fallback, a chooser when several take it, and a plain word when
+ * none does. Flow can also translate in place through a server the
+ * viewer enters in Settings; that setting lands with the Settings
+ * screen, so the app hand-off is the whole of it here for now.
+ */
+@Composable
+private fun TubeTranslateLink(text: String) {
+    if (text.isBlank()) return
+    val context = LocalContext.current
+    var foreign by remember(text) {
+        mutableStateOf(if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) true else null)
+    }
+    if (foreign == null) {
+        LaunchedEffect(text) {
+            foreign = withContext(Dispatchers.Default) {
+                tubeIsForeignText(context.applicationContext, text)
+            }
+        }
+    }
+    if (foreign != true) return
+    Text(
+        text = "Translate",
+        color = MhTubeAccent,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .clickable { tubeOpenTranslator(context, text) }
+            .padding(vertical = 4.dp),
+    )
+}
+
+private val tubeForeignCache = android.util.LruCache<String, Boolean>(1_000)
+
+/** Whether [text] is in a language the viewer does not use; unsure counts as not foreign. */
+private fun tubeIsForeignText(context: Context, text: String): Boolean {
+    tubeForeignCache.get(text)?.let { return it }
+    val foreign = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+        true
+    } else {
+        val classifier = context.getSystemService(TextClassificationManager::class.java)
+            ?.textClassifier
+        val language = classifier?.let {
+            runCatching {
+                it.detectLanguage(TextLanguage.Request.Builder(text).build())
+            }.getOrNull()
+        }
+        if (language == null) {
+            false
+        } else {
+            val hypotheses = (0 until language.localeHypothesisCount).map { index ->
+                val locale = language.getLocale(index)
+                locale.language to language.getConfidenceScore(locale)
+            }
+            val viewer = buildSet {
+                val app = context.resources.configuration.locales
+                for (i in 0 until app.size()) add(tubeBaseLanguage(app.get(i).language))
+                val system = android.content.res.Resources.getSystem()
+                    .configuration.locales
+                for (i in 0 until system.size()) add(tubeBaseLanguage(system.get(i).language))
+            }.filter { it.isNotEmpty() }.toSet()
+            val best = hypotheses.maxByOrNull { it.second }
+            best != null && best.second >= 0.5f &&
+                tubeBaseLanguage(best.first).isNotEmpty() &&
+                tubeBaseLanguage(best.first) !in viewer
+        }
+    }
+    tubeForeignCache.put(text, foreign)
+    return foreign
+}
+
+/** "pt-BR" and "pt" are one language here; Java still spells Hebrew, Indonesian and Yiddish the old way. */
+private fun tubeBaseLanguage(tag: String): String =
+    when (val base = tag.substringBefore('-').substringBefore('_').lowercase()) {
+        "iw" -> "he"
+        "in" -> "id"
+        "ji" -> "yi"
+        "und" -> ""
+        else -> base
+    }
+
+/** Hands [text] to the viewer's translator app, or says there is none. */
+private fun tubeOpenTranslator(context: Context, text: String) {
+    val packageManager = context.packageManager
+    fun activitiesFor(intent: Intent) =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.queryIntentActivities(
+                intent, PackageManager.ResolveInfoFlags.of(0),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.queryIntentActivities(intent, 0)
+        }
+    var intent: Intent? = null
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val translate = Intent(Intent.ACTION_TRANSLATE).putExtra(Intent.EXTRA_TEXT, text)
+        if (activitiesFor(translate).isNotEmpty()) intent = translate
+    }
+    if (intent == null) {
+        val process = Intent(Intent.ACTION_PROCESS_TEXT)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_PROCESS_TEXT, text)
+            .putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+        val apps = activitiesFor(process)
+            .filter { it.activityInfo.packageName != context.packageName }
+        intent = when (apps.size) {
+            0 -> null
+            1 -> process.setClassName(
+                apps[0].activityInfo.packageName, apps[0].activityInfo.name,
+            )
+            else -> Intent.createChooser(process, "Translate with")
+        }
+    }
+    val started = intent != null && try {
+        context.startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    }
+    if (!started) {
+        android.widget.Toast.makeText(
+            context, "No translator app found.", android.widget.Toast.LENGTH_LONG,
+        ).show()
     }
 }
