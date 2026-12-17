@@ -441,6 +441,30 @@ fun TubeWatchScreen(
         if (generation == commentsGeneration) commentsLoading = false
     }
 
+    /** Reads [pagesPerOrder] more pages of each Timed order into the one list. */
+    suspend fun walkTimedComments(generation: Int, pagesPerOrder: Int) {
+        commentsLoading = true
+        repeat(pagesPerOrder) {
+            for (index in timedCursors.indices) {
+                val token = timedCursors[index] ?: continue
+                val page = TubeClient.comments(token) ?: continue
+                if (generation != commentsGeneration) return
+                timedCursors = timedCursors.toMutableList().also { it[index] = page.continuation }
+                val have = comments.map { it.commentId }.toSet()
+                comments = comments + page.comments.filterNot { it.commentId in have }
+                if (page.sortOptions.isNotEmpty()) commentSortOptions = page.sortOptions
+            }
+        }
+        if (generation == commentsGeneration) commentsLoading = false
+    }
+
+    /** The Timed sheet's Load more: two more pages of each order. */
+    fun loadMoreTimedComments() {
+        if (commentsLoading || timedCursors.none { it != null }) return
+        val generation = commentsGeneration
+        commentsJob = scope.launch { walkTimedComments(generation, pagesPerOrder = 2) }
+    }
+
     /**
      * Applies a comments-sheet chip (Flow's arrangement, read from
      * its code 2026-12-18). Top and Newest reload the section from
@@ -527,30 +551,6 @@ fun TubeWatchScreen(
                 }
             }
         }
-    }
-
-    /** Reads [pagesPerOrder] more pages of each Timed order into the one list. */
-    suspend fun walkTimedComments(generation: Int, pagesPerOrder: Int) {
-        commentsLoading = true
-        repeat(pagesPerOrder) {
-            for (index in timedCursors.indices) {
-                val token = timedCursors[index] ?: continue
-                val page = TubeClient.comments(token) ?: continue
-                if (generation != commentsGeneration) return
-                timedCursors = timedCursors.toMutableList().also { it[index] = page.continuation }
-                val have = comments.map { it.commentId }.toSet()
-                comments = comments + page.comments.filterNot { it.commentId in have }
-                if (page.sortOptions.isNotEmpty()) commentSortOptions = page.sortOptions
-            }
-        }
-        if (generation == commentsGeneration) commentsLoading = false
-    }
-
-    /** The Timed sheet's Load more: two more pages of each order. */
-    fun loadMoreTimedComments() {
-        if (commentsLoading || timedCursors.none { it != null }) return
-        val generation = commentsGeneration
-        commentsJob = scope.launch { walkTimedComments(generation, pagesPerOrder = 2) }
     }
 
     fun updateReplies(commentId: String, change: (TubeRepliesState) -> TubeRepliesState) {
