@@ -202,6 +202,8 @@ data class TubeWatchNext(
     val channelId: String? = null,
     val channelAvatarUrl: String? = null,
     val viewsText: String? = null,
+    val publishedText: String? = null,
+    val subscriberText: String? = null,
     val liveChatContinuation: String? = null,
     val liveChatIsReplay: Boolean = false,
 )

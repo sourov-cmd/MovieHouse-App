@@ -968,6 +968,10 @@ object TubeClient {
             viewsText = findObject(root, "videoPrimaryInfoRenderer")
                 ?.obj("viewCount")?.obj("videoViewCountRenderer")
                 ?.obj("viewCount")?.text(),
+            publishedText = findObject(root, "videoPrimaryInfoRenderer")
+                ?.obj("dateText")?.text(),
+            subscriberText = findObject(root, "videoOwnerRenderer")
+                ?.obj("subscriberCountText")?.text(),
             liveChatContinuation = chatToken,
             liveChatIsReplay = chatIsReplay,
         )

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.Bedtime
@@ -36,8 +38,9 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PictureInPicture
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
@@ -45,6 +48,8 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -291,6 +296,8 @@ fun TubeWatchScreen(
     var nextChannelId by remember(videoId) { mutableStateOf<String?>(null) }
     var nextChannelAvatar by remember(videoId) { mutableStateOf<String?>(null) }
     var nextViewsText by remember(videoId) { mutableStateOf<String?>(null) }
+    var nextPublishedText by remember(videoId) { mutableStateOf<String?>(null) }
+    var nextSubscriberText by remember(videoId) { mutableStateOf<String?>(null) }
     var dislikeCount by remember(videoId) { mutableStateOf<Long?>(null) }
     var comments by remember(videoId) { mutableStateOf<List<TubeComment>>(emptyList()) }
     var commentsToken by remember(videoId) { mutableStateOf<String?>(null) }
@@ -430,6 +437,8 @@ fun TubeWatchScreen(
         nextChannelId = next?.channelId
         nextChannelAvatar = next?.channelAvatarUrl
         nextViewsText = next?.viewsText
+        nextPublishedText = next?.publishedText
+        nextSubscriberText = next?.subscriberText
         comments = emptyList()
         commentsToken = next?.commentsContinuation
         commentsFailed = false
@@ -1415,15 +1424,6 @@ fun TubeWatchScreen(
                             fontSize = 12.sp,
                         )
                         Spacer(Modifier.weight(1f))
-                        if (TubeSettingsStore.pictureInPicture &&
-                            Pip.supported(context)
-                        ) {
-                            TubeOverlayIconButton(
-                                icon = Icons.Rounded.PictureInPicture,
-                                description = "Picture in picture",
-                                onClick = { Pip.enter(context, videoAspect) },
-                            )
-                        }
                         Box(
                             Modifier
                                 .clip(RoundedCornerShape(50))
@@ -1510,7 +1510,7 @@ fun TubeWatchScreen(
                             // actions that need no play answer stand
                             // here, comments/queue/Up next below.
                             item {
-                                Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                                Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                                     TubeWatchError(
                                         onRetry = { scope.launch { loadWatch() } },
                                     )
@@ -1519,19 +1519,23 @@ fun TubeWatchScreen(
                                         Text(
                                             text = titleHint,
                                             color = MhTextPrimary,
-                                            fontSize = 16.sp,
+                                            fontSize = 18.sp,
                                             fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    if (!nextViewsText.isNullOrBlank()) {
+                                    if (!nextViewsText.isNullOrBlank() ||
+                                        !nextPublishedText.isNullOrBlank()
+                                    ) {
                                         Spacer(Modifier.height(4.dp))
-                                        Text(nextViewsText!!, color = MhTextSecondary, fontSize = 13.sp)
+                                        TubeViewsLine(nextViewsText, nextPublishedText)
                                     }
                                     val fChannelId = nextChannelId
                                     val fChannelName = nextChannelName
                                     if (!fChannelId.isNullOrBlank() && !fChannelName.isNullOrBlank()) {
                                         Spacer(Modifier.height(10.dp))
-                                        TubeChannelRow(fChannelId, fChannelName, nextChannelAvatar) {
+                                        TubeChannelRow(fChannelId, fChannelName, nextChannelAvatar, nextSubscriberText) {
                                             onOpenChannel(fChannelId, fChannelName)
                                         }
                                     }
@@ -1553,23 +1557,22 @@ fun TubeWatchScreen(
 
                         if (pb != null) {
                             item {
-                                Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                                Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                                     Text(
                                         text = pb.title.ifBlank { titleHint },
                                         color = MhTextPrimary,
-                                        fontSize = 16.sp,
+                                        fontSize = 18.sp,
                                         fontWeight = FontWeight.Bold,
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = listOfNotNull(
-                                            formatViews(pb.viewCount),
-                                            if (pb.isLiveNow) "LIVE" else null,
-                                        ).joinToString(" • "),
-                                        color = MhTextSecondary,
-                                        fontSize = 13.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    TubeViewsLine(
+                                        listOfNotNull(
+                                            formatViews(pb.viewCount) ?: nextViewsText,
+                                            if (pb.isLiveNow) "LIVE" else null,
+                                        ).joinToString(" • ").ifBlank { null },
+                                        if (pb.isLiveNow) null else nextPublishedText,
                                     )
                                     if (offlineCopy && chosenQuality == null &&
                                         captionTrack == null
@@ -1597,7 +1600,7 @@ fun TubeWatchScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Box(
-                                                Modifier.size(40.dp).clip(CircleShape)
+                                                Modifier.size(44.dp).clip(CircleShape)
                                                     .background(MhCard),
                                                 contentAlignment = Alignment.Center,
                                             ) {
@@ -1609,31 +1612,27 @@ fun TubeWatchScreen(
                                                 )
                                             }
                                             Spacer(Modifier.width(12.dp))
-                                            Text(
-                                                text = pb.channelName,
-                                                color = MhTextPrimary,
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            val followed = channelId in TubeFollowStore.followedIds
-                                            Button(
-                                                onClick = {
-                                                    TubeFollowStore.toggle(channelId, pb.channelName)
-                                                },
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = if (followed) MhCard else MhTubeAccent,
-                                                ),
-                                            ) {
+                                            Column(Modifier.weight(1f)) {
                                                 Text(
-                                                    text = if (followed) "Subscribed" else "Subscribe",
-                                                    color = if (followed) MhTextPrimary else Color.White,
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.Bold,
+                                                    text = pb.channelName,
+                                                    color = MhTextPrimary,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                 )
+                                                if (!nextSubscriberText.isNullOrBlank()) {
+                                                    Text(
+                                                        text = nextSubscriberText!!,
+                                                        color = MhTextSecondary,
+                                                        fontSize = 12.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
                                             }
+                                            Spacer(Modifier.width(8.dp))
+                                            TubeSubscribeControl(channelId, pb.channelName)
                                         }
                                     }
                                     // Quality: Auto first, then every playable
@@ -1753,31 +1752,14 @@ fun TubeWatchScreen(
                                             onClick = { saveOpen = true },
                                             colors = ButtonDefaults.buttonColors(containerColor = MhCard),
                                         ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.BookmarkBorder,
+                                                contentDescription = "Save",
+                                                tint = MhTextPrimary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(Modifier.width(6.dp))
                                             Text("Save", color = MhTextPrimary, fontSize = 14.sp)
-                                        }
-                                        Spacer(Modifier.width(8.dp))
-                                        Button(
-                                            onClick = { noteOpen = true },
-                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
-                                        ) {
-                                            Text("Note", color = MhTextPrimary, fontSize = 14.sp)
-                                        }
-                                        Spacer(Modifier.width(8.dp))
-                                        Button(
-                                            onClick = onOpenEqualizer,
-                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
-                                        ) {
-                                            Text("EQ", color = MhTextPrimary, fontSize = 14.sp)
-                                        }
-                                        Spacer(Modifier.width(8.dp))
-                                        Button(
-                                            onClick = {
-                                                playOnPositionMs = positionMs
-                                                playOnOpen = true
-                                            },
-                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
-                                        ) {
-                                            Text("Play on", color = MhTextPrimary, fontSize = 14.sp)
                                         }
                                         // Download (night queue 1): save
                                         // this video for offline. The label
@@ -1821,6 +1803,37 @@ fun TubeWatchScreen(
                                                     fontSize = 14.sp,
                                                 )
                                             }
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Button(
+                                            onClick = { noteOpen = true },
+                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.StickyNote2,
+                                                contentDescription = "Note",
+                                                tint = MhTextPrimary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Note", color = MhTextPrimary, fontSize = 14.sp)
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Button(
+                                            onClick = onOpenEqualizer,
+                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                        ) {
+                                            Text("EQ", color = MhTextPrimary, fontSize = 14.sp)
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Button(
+                                            onClick = {
+                                                playOnPositionMs = positionMs
+                                                playOnOpen = true
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                        ) {
+                                            Text("Play on", color = MhTextPrimary, fontSize = 14.sp)
                                         }
                                     }
                                 }
@@ -2526,28 +2539,125 @@ private fun TubeWatchError(onRetry: () -> Unit) {
  * play answer. EQ and Download do (a player session, streams), so
  * they are honestly absent here, as is the channel row.
  */
-/** Flow's channel row: avatar, name, red Subscribe pill. */
+/** Flow's views line: "1.9M views • 1 week ago" then bold "...more". */
 @Composable
-private fun TubeChannelRow(channelId: String, name: String, avatarUrl: String?, onOpen: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onOpen() }, verticalAlignment = Alignment.CenterVertically) {
-        if (!avatarUrl.isNullOrBlank()) {
-            AsyncImage(model = avatarUrl, contentDescription = name,
-                modifier = Modifier.size(40.dp).clip(CircleShape))
-        } else {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(MhCard), contentAlignment = Alignment.Center) {
-                Text(name.take(1).uppercase(), color = MhTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+private fun TubeViewsLine(viewsText: String?, publishedText: String?) {
+    val line = listOfNotNull(
+        viewsText?.takeIf { it.isNotBlank() },
+        publishedText?.takeIf { it.isNotBlank() && viewsText?.contains(it) != true },
+    ).joinToString(" \u2022 ")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (line.isNotBlank()) {
+            Text(
+                text = line,
+                color = MhTextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(
+            text = "...more",
+            color = MhTextPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+/**
+ * Flow's Subscribe control on the watch page: a compact extra-small
+ * pill. Subscribed shows no label, only the bell and a small menu
+ * arrow; the menu holds Unsubscribe, so one stray tap never undoes it.
+ */
+@Composable
+private fun TubeSubscribeControl(channelId: String, name: String) {
+    val followed = channelId in TubeFollowStore.followedIds
+    var menuOpen by remember(channelId) { mutableStateOf(false) }
+    Box {
+        Box(
+            Modifier
+                .heightIn(min = 32.dp)
+                .clip(RoundedCornerShape(50))
+                .background(if (followed) MhCard else MhTubeAccent)
+                .clickable {
+                    if (followed) menuOpen = true
+                    else TubeFollowStore.toggle(channelId, name)
+                }
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (followed) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Notifications,
+                        contentDescription = "Subscribed",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Subscription options",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            } else {
+                Text(
+                    text = "Subscribe",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
-        Spacer(Modifier.width(12.dp))
-        Text(name, color = MhTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        val followed = channelId in TubeFollowStore.followedIds
-        Button(onClick = { TubeFollowStore.toggle(channelId, name) },
-            colors = ButtonDefaults.buttonColors(containerColor = if (followed) MhCard else MhTubeAccent)) {
-            Text(if (followed) "Following" else "Subscribe",
-                color = if (followed) MhTextPrimary else Color.White,
-                fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text("Unsubscribe") },
+                onClick = {
+                    menuOpen = false
+                    TubeFollowStore.toggle(channelId, name)
+                },
+            )
         }
+    }
+}
+
+/** Flow's channel row: 44dp avatar, name, subscriber count, compact Subscribe. */
+@Composable
+private fun TubeChannelRow(
+    channelId: String,
+    name: String,
+    avatarUrl: String?,
+    subscriberText: String? = null,
+    onOpen: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).clickable { onOpen() },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!avatarUrl.isNullOrBlank()) {
+                AsyncImage(model = avatarUrl, contentDescription = name,
+                    modifier = Modifier.size(44.dp).clip(CircleShape))
+            } else {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(MhCard), contentAlignment = Alignment.Center) {
+                    Text(name.take(1).uppercase(), color = MhTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(name, color = MhTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!subscriberText.isNullOrBlank()) {
+                    Text(subscriberText, color = MhTextSecondary, fontSize = 12.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        TubeSubscribeControl(channelId, name)
     }
 }
 
@@ -2615,6 +2725,13 @@ private fun TubeWatchFailedActions(
             onClick = onSave,
             colors = ButtonDefaults.buttonColors(containerColor = MhCard),
         ) {
+            Icon(
+                imageVector = Icons.Outlined.BookmarkBorder,
+                contentDescription = "Save",
+                tint = MhTextPrimary,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
             Text("Save", color = MhTextPrimary, fontSize = 14.sp)
         }
         Spacer(Modifier.width(8.dp))
@@ -2622,6 +2739,13 @@ private fun TubeWatchFailedActions(
             onClick = onNote,
             colors = ButtonDefaults.buttonColors(containerColor = MhCard),
         ) {
+            Icon(
+                imageVector = Icons.Rounded.StickyNote2,
+                contentDescription = "Note",
+                tint = MhTextPrimary,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
             Text("Note", color = MhTextPrimary, fontSize = 14.sp)
         }
         Spacer(Modifier.width(8.dp))
@@ -2691,7 +2815,7 @@ private fun TubeCommentsSection(
     onOpenChannel: (channelId: String, name: String) -> Unit,
 ) {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
             .then(
                 if (!expanded) Modifier.clip(RoundedCornerShape(12.dp))
                     .background(MhCard).clickable { onExpand() }
@@ -2703,10 +2827,10 @@ private fun TubeCommentsSection(
             text = listOfNotNull("Comments", countText?.replace("Comments","")?.trim()?.takeIf { it.isNotBlank() })
                 .joinToString(" · "),
             color = MhTextPrimary,
-            fontSize = 15.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
         when {
             failed && comments.isEmpty() -> {
                 Text(
@@ -2737,10 +2861,37 @@ private fun TubeCommentsSection(
                 )
             }
             !expanded -> {
-                TubeCommentRow(
-                    comments.first(), onOpenChannel, repliesByComment,
-                    onToggleReplies, onLoadMoreReplies, onRetryReplies,
-                )
+                val first = comments.first()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!first.authorAvatarUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = first.authorAvatarUrl,
+                            contentDescription = first.authorName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(24.dp).clip(CircleShape),
+                        )
+                    } else {
+                        Box(
+                            Modifier.size(24.dp).clip(CircleShape).background(MhBg),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = first.authorName.trim().firstOrNull()?.uppercase() ?: "?",
+                                color = MhTextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = first.text,
+                        color = MhTextPrimary,
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             else -> {
                 comments.forEach { comment ->
