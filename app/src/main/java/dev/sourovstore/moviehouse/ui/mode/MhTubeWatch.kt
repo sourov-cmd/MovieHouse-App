@@ -1111,25 +1111,6 @@ fun TubeWatchScreen(
                             onClick = { cycleCaptions() },
                         )
                     }
-                    if (TubeSettingsStore.pictureInPicture && Pip.supported(context)) {
-                        TubeOverlayIconButton(
-                            icon = Icons.Rounded.PictureInPicture,
-                            description = "Picture in picture",
-                            onClick = { Pip.enter(context, videoAspect) },
-                        )
-                    }
-                    TubeOverlayIconButton(
-                        icon = if (captionTrack != null) Icons.Rounded.ClosedCaption else Icons.Outlined.ClosedCaption,
-                        description = "Captions",
-                        tint = if (captionTrack != null) MhTubeAccent else Color.White,
-                        onClick = { cycleCaptions() },
-                    )
-                    TubeOverlayIconButton(
-                        icon = Icons.Rounded.SlowMotionVideo,
-                        description = "Autoplay",
-                        tint = if (TubeSettingsStore.autoplayNext) MhTubeAccent else Color.White,
-                        onClick = { TubeSettingsStore.setAutoplayNext(!TubeSettingsStore.autoplayNext) },
-                    )
                     TubeOverlayIconButton(
                         icon = Icons.Rounded.Bedtime,
                         description = if (sleepMinutes > 0) {
