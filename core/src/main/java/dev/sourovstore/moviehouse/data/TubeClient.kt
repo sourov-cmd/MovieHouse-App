@@ -974,7 +974,49 @@ object TubeClient {
                 ?.obj("subscriberCountText")?.text(),
             liveChatContinuation = chatToken,
             liveChatIsReplay = chatIsReplay,
+            chapters = parseChapters(root),
         )
+    }
+
+    /**
+     * The video's chapters from the watch-next answer's engagement
+     * panels: the uploader's own panel first, YouTube's generated one
+     * only when the uploader set none. Each item's start stands in its
+     * tap endpoint as whole or decimal seconds; the printed time beside
+     * it is a locale display string and is never parsed. A shape this
+     * does not read drops the chapters, never the page.
+     */
+    private fun parseChapters(root: JsonObject): List<TubeChapter> {
+        val panels = root.arr("engagementPanels") ?: return emptyList()
+        for (panelId in listOf(
+            "engagement-panel-macro-markers-description-chapters",
+            "engagement-panel-macro-markers-auto-chapters",
+        )) {
+            val items = panels.mapNotNull { it as? JsonObject }
+                .firstNotNullOfOrNull { panel ->
+                    panel.obj("engagementPanelSectionListRenderer")
+                        ?.takeIf { it.str("panelIdentifier") == panelId }
+                        ?.obj("content")?.obj("macroMarkersListRenderer")
+                        ?.arr("contents")
+                } ?: continue
+            val chapters = items.mapNotNull { el ->
+                val item = (el as? JsonObject)
+                    ?.obj("macroMarkersListItemRenderer")
+                    ?: return@mapNotNull null
+                val title = item.obj("title")?.text()
+                    ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val start = item.obj("onTap")?.obj("watchEndpoint")
+                    ?.let { (it["startTimeSeconds"] as? JsonPrimitive)?.content }
+                    ?.toDoubleOrNull() ?: return@mapNotNull null
+                TubeChapter(
+                    title = title,
+                    startSeconds = start.toLong().coerceAtLeast(0),
+                    thumbnailUrl = item.obj("thumbnail")?.bestThumb(),
+                )
+            }.sortedBy { it.startSeconds }.distinctBy { it.startSeconds }
+            if (chapters.isNotEmpty()) return chapters
+        }
+        return emptyList()
     }
 
     /**

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -29,6 +30,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.Bedtime
@@ -57,6 +63,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -104,6 +112,7 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeCaptionTrack
+import dev.sourovstore.moviehouse.data.TubeChapter
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeComment
 import dev.sourovstore.moviehouse.data.TubeEq
@@ -313,6 +322,10 @@ fun TubeWatchScreen(
     // Live chat / chat replay (night queue 1): the seed token the
     // watch-next answer carried, and whether that chat is a
     // finished stream's replay. No seed, no section.
+    var chapters by remember(videoId) { mutableStateOf<List<TubeChapter>>(emptyList()) }
+    var chaptersOpen by remember(videoId) { mutableStateOf(false) }
+    // Time pill (Flow): elapsed, or remaining after a tap on it.
+    var showRemainingTime by remember(videoId) { mutableStateOf(false) }
     var liveChatSeed by remember(videoId) { mutableStateOf<String?>(null) }
     var liveChatIsReplay by remember(videoId) { mutableStateOf(false) }
     // Replies (night queue 1): one entry per comment whose replies were
@@ -449,6 +462,7 @@ fun TubeWatchScreen(
         commentsToken = next?.commentsContinuation
         commentsFailed = false
         commentsExpanded = false
+        chapters = next?.chapters.orEmpty()
         liveChatSeed = next?.liveChatContinuation
         liveChatIsReplay = next?.liveChatIsReplay == true
         repliesByComment = emptyMap()
@@ -840,6 +854,64 @@ fun TubeWatchScreen(
         keepPlaying = { TubeSettingsStore.backgroundPlay || Pip.active },
     )
 
+    // The action row's one-tap buttons, in Flow's order and words:
+    // Background, Share, Copy link, Copy at time. Share carries the
+    // title over the watch link; the copies land on the clipboard with
+    // Flow's own toast; Background turns the switch on, keeps this
+    // player playing under its media session and puts the app behind
+    // whatever the viewer opens next.
+    val shareVideo = {
+        val title = playback?.title?.ifBlank { titleHint } ?: titleHint
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(
+                android.content.Intent.EXTRA_TEXT,
+                "Check out this video: " + title +
+                    "\nhttps://youtube.com/watch?v=" + videoId,
+            )
+            putExtra(android.content.Intent.EXTRA_SUBJECT, title)
+        }
+        context.startActivity(
+            android.content.Intent.createChooser(send, "Share video"),
+        )
+    }
+    val copyLink = {
+        val cm = context.getSystemService(
+            android.content.Context.CLIPBOARD_SERVICE,
+        ) as android.content.ClipboardManager
+        cm.setPrimaryClip(
+            android.content.ClipData.newPlainText(
+                "video_link", "https://www.youtube.com/watch?v=" + videoId,
+            ),
+        )
+        android.widget.Toast.makeText(
+            context, "Link copied", android.widget.Toast.LENGTH_SHORT,
+        ).show()
+    }
+    val copyAtTime = {
+        val cm = context.getSystemService(
+            android.content.Context.CLIPBOARD_SERVICE,
+        ) as android.content.ClipboardManager
+        cm.setPrimaryClip(
+            android.content.ClipData.newPlainText(
+                "video_link_at_time",
+                "https://www.youtube.com/watch?v=" + videoId +
+                    "&t=" + (player.currentPosition.coerceAtLeast(0) / 1000) + "s",
+            ),
+        )
+        android.widget.Toast.makeText(
+            context, "Link with timestamp copied",
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
+    }
+    val startBackground = {
+        TubeSettingsStore.setBackgroundPlay(true)
+        if (!player.isPlaying) player.play()
+        TubeBackgroundPlay.onPlaying(context)
+        activity?.moveTaskToBack(true)
+        Unit
+    }
+
     // In the floating window this page draws the picture and nothing
     // else — the whole page shrunk into two inches is the fault the
     // film's window already fixed (see ClipsScreen). The player is not
@@ -1219,15 +1291,27 @@ fun TubeWatchScreen(
                         Modifier.fillMaxWidth().padding(start = 24.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = if (playback?.isLiveNow == true) {
-                                "${fmtTime(positionMs)} • LIVE"
-                            } else {
-                                "${fmtTime(positionMs)} / ${fmtTime(durationMs)}"
+                        TubeTimePill(
+                            positionMs = positionMs,
+                            durationMs = durationMs,
+                            isLive = playback?.isLiveNow == true,
+                            showRemaining = showRemainingTime,
+                            onClick = {
+                                if (playback?.isLiveNow != true) {
+                                    showRemainingTime = !showRemainingTime
+                                }
                             },
-                            color = Color.White,
-                            fontSize = 12.sp,
                         )
+                        val currentChapter = chapters.lastOrNull {
+                            positionMs >= it.startSeconds * 1000
+                        }
+                        if (currentChapter != null) {
+                            Spacer(Modifier.width(8.dp))
+                            TubeChapterPill(
+                                title = currentChapter.title,
+                                maxWidth = if (fullscreen) 200.dp else 96.dp,
+                            ) { chaptersOpen = true }
+                        }
                         Spacer(Modifier.weight(1f))
                         Box(
                             Modifier
@@ -1420,15 +1504,27 @@ fun TubeWatchScreen(
                         Modifier.fillMaxWidth().padding(start = 24.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = if (playback?.isLiveNow == true) {
-                                "${fmtTime(positionMs)} • LIVE"
-                            } else {
-                                "${fmtTime(positionMs)} / ${fmtTime(durationMs)}"
+                        TubeTimePill(
+                            positionMs = positionMs,
+                            durationMs = durationMs,
+                            isLive = playback?.isLiveNow == true,
+                            showRemaining = showRemainingTime,
+                            onClick = {
+                                if (playback?.isLiveNow != true) {
+                                    showRemainingTime = !showRemainingTime
+                                }
                             },
-                            color = Color.White,
-                            fontSize = 12.sp,
                         )
+                        val currentChapter = chapters.lastOrNull {
+                            positionMs >= it.startSeconds * 1000
+                        }
+                        if (currentChapter != null) {
+                            Spacer(Modifier.width(8.dp))
+                            TubeChapterPill(
+                                title = currentChapter.title,
+                                maxWidth = if (fullscreen) 200.dp else 96.dp,
+                            ) { chaptersOpen = true }
+                        }
                         Spacer(Modifier.weight(1f))
                         Box(
                             Modifier
@@ -1552,17 +1648,10 @@ fun TubeWatchScreen(
                                         dislikeCount = dislikeCount,
                                         onSave = { saveOpen = true },
                                         onDownload = { scope.launch { loadWatch() } },
-                                        onShare = {
-                                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                putExtra(android.content.Intent.EXTRA_TEXT, "https://youtu.be/" + videoId)
-                                            }
-                                            context.startActivity(android.content.Intent.createChooser(send, "Share"))
-                                        },
-                                        onCopyLink = {
-                                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                            cm.setPrimaryClip(android.content.ClipData.newPlainText("link", "https://youtu.be/" + videoId))
-                                        },
+                                        onBackground = startBackground,
+                                        onShare = shareVideo,
+                                        onCopyLink = copyLink,
+                                        onCopyAtTime = copyAtTime,
                                         onNote = { noteOpen = true },
                                         onPlayOn = {
                                             playOnPositionMs = positionMs
@@ -1837,6 +1926,26 @@ fun TubeWatchScreen(
                                             Text("Note", color = MhTextPrimary, fontSize = 14.sp)
                                         }
                                         Spacer(Modifier.width(8.dp))
+                                        TubeActionButton(
+                                            Icons.Outlined.Headphones,
+                                            "Background", startBackground,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        TubeActionButton(
+                                            Icons.Outlined.Share,
+                                            "Share", shareVideo,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        TubeActionButton(
+                                            Icons.Outlined.Link,
+                                            "Copy link", copyLink,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        TubeActionButton(
+                                            Icons.Outlined.Timer,
+                                            "Copy at time", copyAtTime,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
                                         Button(
                                             onClick = onOpenEqualizer,
                                             colors = ButtonDefaults.buttonColors(containerColor = MhCard),
@@ -2076,6 +2185,20 @@ fun TubeWatchScreen(
                 title = pbForPlayOn?.title?.ifBlank { titleHint } ?: titleHint,
                 positionMs = playOnPositionMs,
                 onDismiss = { playOnOpen = false },
+            )
+        }
+
+        // The Chapters sheet, over the page: every chapter with its
+        // start, the one playing marked; a tap seeks there.
+        if (chaptersOpen && chapters.isNotEmpty()) {
+            TubeChaptersSheet(
+                chapters = chapters,
+                positionMs = positionMs,
+                onPick = { chapter ->
+                    player.seekTo(chapter.startSeconds * 1000)
+                    chaptersOpen = false
+                },
+                onDismiss = { chaptersOpen = false },
             )
         }
 
@@ -2679,6 +2802,184 @@ private fun TubeChannelRow(
     }
 }
 
+/** One one-tap action under the video, in the row's own shape. */
+@Composable
+private fun TubeActionButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+    ) {
+        Icon(
+            icon, contentDescription = label,
+            tint = MhTextPrimary, modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = MhTextPrimary, fontSize = 14.sp)
+    }
+}
+
+/**
+ * The time pill on the picture's foot, Flow's shape: a 28dp dark pill,
+ * elapsed bold beside the length; a tap swaps elapsed for the time
+ * remaining, and a live video shows the red dot and LIVE instead.
+ */
+@Composable
+private fun TubeTimePill(
+    positionMs: Long,
+    durationMs: Long,
+    isLive: Boolean,
+    showRemaining: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .height(28.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isLive) {
+            Box(
+                Modifier.size(8.dp).clip(CircleShape).background(MhRed),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "LIVE", color = Color.White, fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+        } else {
+            Text(
+                text = if (showRemaining) {
+                    "-" + fmtTime((durationMs - positionMs).coerceAtLeast(0))
+                } else {
+                    fmtTime(positionMs)
+                },
+                color = Color.White, fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                " / ", color = Color.White.copy(alpha = 0.7f),
+                fontSize = 12.sp,
+            )
+            Text(
+                fmtTime(durationMs),
+                color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp,
+            )
+        }
+    }
+}
+
+/**
+ * The chapter pill beside the time, Flow's shape: the current
+ * chapter's name in a 28dp dark pill with a chevron; a tap opens the
+ * chapters sheet. The name ellipsises at Flow's widths.
+ */
+@Composable
+private fun TubeChapterPill(
+    title: String,
+    maxWidth: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .height(28.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title, color = Color.White, fontSize = 12.sp,
+            fontWeight = FontWeight.Medium, maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = maxWidth),
+        )
+        Spacer(Modifier.width(4.dp))
+        Icon(
+            Icons.Rounded.ChevronRight, contentDescription = "Chapters",
+            tint = Color.White.copy(alpha = 0.7f),
+            modifier = Modifier.size(14.dp),
+        )
+    }
+}
+
+/** The chapters sheet: every chapter, its start, the current one marked. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TubeChaptersSheet(
+    chapters: List<TubeChapter>,
+    positionMs: Long,
+    onPick: (TubeChapter) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val current = chapters.lastOrNull { positionMs >= it.startSeconds * 1000 }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MhBg,
+    ) {
+        Text(
+            "Chapters", color = MhTextPrimary, fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        LazyColumn(Modifier.fillMaxWidth()) {
+            items(chapters) { chapter ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onPick(chapter) }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val thumb = chapter.thumbnailUrl
+                    if (!thumb.isNullOrBlank()) {
+                        AsyncImage(
+                            model = thumb, contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(width = 72.dp, height = 40.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MhCard),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            chapter.title,
+                            color = if (chapter == current) {
+                                MhTubeAccent
+                            } else {
+                                MhTextPrimary
+                            },
+                            fontSize = 14.sp,
+                            fontWeight = if (chapter == current) {
+                                FontWeight.Bold
+                            } else {
+                                FontWeight.Normal
+                            },
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            fmtTime(chapter.startSeconds * 1000),
+                            color = MhTextSecondary, fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(24.dp)) }
+        }
+    }
+}
+
 @Composable
 private fun TubeWatchFailedActions(
     videoId: String,
@@ -2688,8 +2989,10 @@ private fun TubeWatchFailedActions(
     onNote: () -> Unit,
     onPlayOn: () -> Unit,
     onDownload: () -> Unit = {},
+    onBackground: () -> Unit = {},
     onShare: () -> Unit = {},
     onCopyLink: () -> Unit = {},
+    onCopyAtTime: () -> Unit = {},
 ) {
     Row(
         Modifier
@@ -2784,29 +3087,19 @@ private fun TubeWatchFailedActions(
             Text("Note", color = MhTextPrimary, fontSize = 14.sp)
         }
         Spacer(Modifier.width(8.dp))
+        TubeActionButton(Icons.Outlined.Headphones, "Background", onBackground)
+        Spacer(Modifier.width(8.dp))
+        TubeActionButton(Icons.Outlined.Share, "Share", onShare)
+        Spacer(Modifier.width(8.dp))
+        TubeActionButton(Icons.Outlined.Link, "Copy link", onCopyLink)
+        Spacer(Modifier.width(8.dp))
+        TubeActionButton(Icons.Outlined.Timer, "Copy at time", onCopyAtTime)
+        Spacer(Modifier.width(8.dp))
         Button(
             onClick = onPlayOn,
             colors = ButtonDefaults.buttonColors(containerColor = MhCard),
         ) {
             Text("Play on", color = MhTextPrimary, fontSize = 14.sp)
-        }
-        Spacer(Modifier.width(8.dp))
-        Button(
-            onClick = onShare,
-            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
-        ) {
-            Icon(Icons.Rounded.Share, contentDescription = "Share", tint = MhTextPrimary, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Share", color = MhTextPrimary, fontSize = 14.sp)
-        }
-        Spacer(Modifier.width(8.dp))
-        Button(
-            onClick = onCopyLink,
-            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
-        ) {
-            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy link", tint = MhTextPrimary, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Copy link", color = MhTextPrimary, fontSize = 14.sp)
         }
     }
 }

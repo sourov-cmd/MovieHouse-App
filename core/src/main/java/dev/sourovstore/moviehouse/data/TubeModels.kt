@@ -206,6 +206,16 @@ data class TubeWatchNext(
     val subscriberText: String? = null,
     val liveChatContinuation: String? = null,
     val liveChatIsReplay: Boolean = false,
+    /** The video's chapters, uploader's first choice over YouTube's
+     *  generated ones; empty when the answer carries none. */
+    val chapters: List<TubeChapter> = emptyList(),
+)
+
+/** One chapter of a video: where it starts, and its frame if served. */
+data class TubeChapter(
+    val title: String,
+    val startSeconds: Long,
+    val thumbnailUrl: String? = null,
 )
 
 /**
