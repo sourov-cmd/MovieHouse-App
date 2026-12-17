@@ -198,6 +198,10 @@ data class TubeWatchNext(
      * video has no chat to show: an ordinary upload, chat turned
      * off, or replay not kept.
      */
+    val channelName: String? = null,
+    val channelId: String? = null,
+    val channelAvatarUrl: String? = null,
+    val viewsText: String? = null,
     val liveChatContinuation: String? = null,
     val liveChatIsReplay: Boolean = false,
 )

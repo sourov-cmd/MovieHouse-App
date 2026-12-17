@@ -945,6 +945,12 @@ object TubeClient {
             likeCountText = likeCountText(root),
             commentCountText = commentCount,
             commentsContinuation = commentsToken,
+            channelName = ownerEntry(root).first,
+            channelId = ownerEntry(root).second,
+            channelAvatarUrl = ownerEntry(root).third,
+            viewsText = findObject(root, "videoPrimaryInfoRenderer")
+                ?.obj("viewCount")?.obj("videoViewCountRenderer")
+                ?.obj("viewCount")?.text(),
             liveChatContinuation = chatToken,
             liveChatIsReplay = chatIsReplay,
         )
@@ -1104,6 +1110,17 @@ object TubeClient {
      * the LIKE side is read — the dislike side carries no count for a
      * visitor, and none is invented. Null when neither shape is present.
      */
+
+    /** Channel owner from watch-next secondary info: name, id, avatar. */
+    private fun ownerEntry(root: JsonObject): Triple<String?, String?, String?> {
+        val owner = findObject(root, "videoSecondaryInfoRenderer")
+            ?.obj("owner")?.obj("videoOwnerRenderer") ?: return Triple(null, null, null)
+        val name = owner.obj("title")?.text()
+        val id = owner.obj("navigationEndpoint")?.obj("browseEndpoint")?.str("browseId")
+        val avatar = owner.obj("thumbnail")?.bestThumb()
+        return Triple(name, id, avatar)
+    }
+
     private fun likeCountText(root: JsonObject): String? {
         val segmented = findObject(root, "segmentedLikeDislikeButtonViewModel")
             ?: findObject(root, "segmentedLikeDislikeButtonRenderer")

@@ -287,6 +287,10 @@ fun TubeWatchScreen(
     // comments themselves, from the watch-next answer and its token.
     var likeCountText by remember(videoId) { mutableStateOf<String?>(null) }
     var commentCountText by remember(videoId) { mutableStateOf<String?>(null) }
+    var nextChannelName by remember(videoId) { mutableStateOf<String?>(null) }
+    var nextChannelId by remember(videoId) { mutableStateOf<String?>(null) }
+    var nextChannelAvatar by remember(videoId) { mutableStateOf<String?>(null) }
+    var nextViewsText by remember(videoId) { mutableStateOf<String?>(null) }
     var comments by remember(videoId) { mutableStateOf<List<TubeComment>>(emptyList()) }
     var commentsToken by remember(videoId) { mutableStateOf<String?>(null) }
     var commentsLoading by remember(videoId) { mutableStateOf(false) }
@@ -421,6 +425,10 @@ fun TubeWatchScreen(
         relatedToken = next?.continuation
         likeCountText = next?.likeCountText
         commentCountText = next?.commentCountText
+        nextChannelName = next?.channelName
+        nextChannelId = next?.channelId
+        nextChannelAvatar = next?.channelAvatarUrl
+        nextViewsText = next?.viewsText
         comments = emptyList()
         commentsToken = next?.commentsContinuation
         commentsFailed = false
@@ -1513,6 +1521,18 @@ fun TubeWatchScreen(
                                             fontWeight = FontWeight.Bold,
                                         )
                                     }
+                                    if (!nextViewsText.isNullOrBlank()) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(nextViewsText!!, color = MhTextSecondary, fontSize = 13.sp)
+                                    }
+                                    val fChannelId = nextChannelId
+                                    val fChannelName = nextChannelName
+                                    if (!fChannelId.isNullOrBlank() && !fChannelName.isNullOrBlank()) {
+                                        Spacer(Modifier.height(10.dp))
+                                        TubeChannelRow(fChannelId, fChannelName, nextChannelAvatar) {
+                                            onOpenChannel(fChannelId, fChannelName)
+                                        }
+                                    }
                                     Spacer(Modifier.height(10.dp))
                                     TubeWatchFailedActions(
                                         videoId = videoId,
@@ -2504,6 +2524,32 @@ private fun TubeWatchError(onRetry: () -> Unit) {
  * they are honestly absent here, as is the channel row.
  */
 @Composable
+
+/** Flow's channel row: avatar, name, red Subscribe pill. */
+@Composable
+private fun TubeChannelRow(channelId: String, name: String, avatarUrl: String?, onOpen: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onOpen() }, verticalAlignment = Alignment.CenterVertically) {
+        if (!avatarUrl.isNullOrBlank()) {
+            AsyncImage(model = avatarUrl, contentDescription = name,
+                modifier = Modifier.size(40.dp).clip(CircleShape))
+        } else {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(MhCard), contentAlignment = Alignment.Center) {
+                Text(name.take(1).uppercase(), color = MhTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(name, color = MhTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        val followed = channelId in TubeFollowStore.followedIds
+        Button(onClick = { TubeFollowStore.toggle(channelId, name) },
+            colors = ButtonDefaults.buttonColors(containerColor = if (followed) MhCard else MhTubeAccent)) {
+            Text(if (followed) "Following" else "Subscribe",
+                color = if (followed) MhTextPrimary else Color.White,
+                fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
 private fun TubeWatchFailedActions(
     videoId: String,
     likeCountText: String?,
