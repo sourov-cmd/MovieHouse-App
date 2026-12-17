@@ -89,7 +89,12 @@ internal sealed interface Screen {
      * (sixteenth screen); the player seeks there on the first load only,
      * a quality change afterwards keeps the position it had reached.
      */
-    data class MhTubeWatch(val videoId: String, val title: String = "", val startPositionMs: Long = 0) : Screen
+    data class MhTubeWatch(
+        val videoId: String,
+        val title: String = "",
+        val startPositionMs: Long = 0,
+        val initialPlayedSeconds: Long = 0,
+    ) : Screen
 
     /**
      * One MH Tube channel (owner, 2026-12-10 — queue step 5, see

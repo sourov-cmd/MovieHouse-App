@@ -14,6 +14,7 @@ import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -109,6 +110,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -303,6 +305,7 @@ fun TubeWatchScreen(
     videoId: String,
     titleHint: String = "",
     startPositionMs: Long = 0,
+    initialPlayedSeconds: Long = 0,
     onBack: () -> Unit,
     onOpenVideo: (videoId: String, title: String) -> Unit,
     onOpenChannel: (channelId: String, name: String) -> Unit = { _, _ -> },
@@ -707,6 +710,10 @@ fun TubeWatchScreen(
 
     // This page's own player: built for this video, released when the page goes.
     val player = remember(videoId) { ExoPlayer.Builder(context).build() }
+    // True once this page's player has been handed to the mini
+    // player: leaving then releases nothing and writes no ledger —
+    // the session owns both from there (see MhTubeMiniPlayer).
+    var handedToMini by remember(videoId) { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(false) }
     // The picture's own shape, for the floating window (PiP asks for the
@@ -718,7 +725,7 @@ fun TubeWatchScreen(
     // actually played — counted while it plays, written when the page goes.
     // The refs keep the dispose block reading the latest answer and count,
     // not the ones from when the player was built.
-    var playedSeconds by remember { mutableLongStateOf(0L) }
+    var playedSeconds by remember { mutableLongStateOf(initialPlayedSeconds) }
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
             delay(1000)
@@ -850,6 +857,7 @@ fun TubeWatchScreen(
         player.addListener(listener)
         onDispose {
             player.removeListener(listener)
+            if (handedToMini) return@onDispose
             // The equalizer goes with the player — its effect is released
             // here, before the player itself.
             TubeEq.detach(player)
@@ -996,7 +1004,7 @@ fun TubeWatchScreen(
         Pip.Frontmost.tube = controls
         onDispose {
             if (Pip.Frontmost.tube === controls) Pip.Frontmost.tube = null
-            TubeBackgroundPlay.unregister(context, player)
+            if (!handedToMini) TubeBackgroundPlay.unregister(context, player)
         }
     }
     LaunchedEffect(playback, isPlaying) {
@@ -1073,6 +1081,31 @@ fun TubeWatchScreen(
             android.widget.Toast.LENGTH_SHORT,
         ).show()
     }
+    // Collapse to the mini player (Flow's chevron / swipe down): the
+    // shell floats this same player over the tabs, so nothing reloads.
+    // A video that never loaded has nothing to float — plain Back.
+    fun minimize() {
+        val pb = playback
+        if (pb == null || playError) {
+            onBack()
+            return
+        }
+        handedToMini = true
+        TubeVideoMiniSession.adopt(
+            context,
+            TubeVideoMiniSession.Session(
+                player = player,
+                videoId = videoId,
+                title = pb.title.ifBlank { titleHint },
+                channelName = pb.channelName,
+                thumbnailUrl = pb.thumbnailUrl,
+                aspect = videoAspect,
+                playedSeconds = playedSeconds,
+            ),
+        )
+        onBack()
+    }
+
     val startBackground = {
         TubeSettingsStore.setBackgroundPlay(true)
         if (!player.isPlaying) player.play()
@@ -1181,7 +1214,28 @@ fun TubeWatchScreen(
                     .clickable {
                         controlsVisible = !controlsVisible
                         if (!controlsVisible) playerSettingsOpen = false
-                    },
+                    }
+                    .then(
+                        if (fullscreen) {
+                            Modifier
+                        } else {
+                            // A swipe down on the picture collapses it
+                            // into the mini player, as in Flow.
+                            Modifier.pointerInput(videoId) {
+                                var dragged = 0f
+                                detectVerticalDragGestures(
+                                    onDragStart = { dragged = 0f },
+                                    onVerticalDrag = { change, amount ->
+                                        dragged += amount
+                                        if (dragged > 24f) change.consume()
+                                    },
+                                    onDragEnd = {
+                                        if (dragged > 120f) minimize()
+                                    },
+                                )
+                            }
+                        },
+                    ),
             )
             if (captionTrack != null && cueText.isNotBlank()) {
                 Text(
@@ -1552,12 +1606,14 @@ fun TubeWatchScreen(
                 ) {
                     TubeOverlayIconButton(
                         icon = Icons.Rounded.KeyboardArrowDown,
-                        description = "Back",
+                        description = "Mini player",
                         // The chevron glyph sits small inside its own
                         // box (pair 03c: tiny beside Flow's), so it
                         // is drawn larger than the other top glyphs.
+                        // Like Flow's, it collapses the page into the
+                        // mini player instead of closing the video.
                         glyphSize = 32.dp,
-                        onClick = onBack,
+                        onClick = { minimize() },
                     )
                     Spacer(Modifier.weight(1f))
                     if (playback != null) {

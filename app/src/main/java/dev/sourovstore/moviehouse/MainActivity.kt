@@ -1202,6 +1202,9 @@ class MainActivity : FragmentActivity() {
                         topInset = topInset,
                         onSwitchMode = { replace(Screen.MySpace) },
                         onOpenVideo = { id, title -> push(Screen.MhTubeWatch(id, title)) },
+                        onExpandMini = { id, title, positionMs, playedSeconds ->
+                            push(Screen.MhTubeWatch(id, title, positionMs, playedSeconds))
+                        },
                         onOpenChannel = { id, name -> push(Screen.MhTubeChannel(id, name)) },
                         onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
                         onOpenLocalPlaylist = { id, name -> push(Screen.MhTubeLocalPlaylist(id, name)) },
@@ -1229,6 +1232,7 @@ class MainActivity : FragmentActivity() {
                         videoId = cur.videoId,
                         titleHint = cur.title,
                         startPositionMs = cur.startPositionMs,
+                        initialPlayedSeconds = cur.initialPlayedSeconds,
                         onBack = { pop() },
                         onOpenVideo = { id, title -> push(Screen.MhTubeWatch(id, title)) },
                         onOpenChannel = { id, name -> push(Screen.MhTubeChannel(id, name)) },

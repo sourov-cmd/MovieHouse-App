@@ -158,6 +158,8 @@ fun MhTubeShellScreen(
     topInset: Dp,
     onSwitchMode: () -> Unit,
     onOpenVideo: (videoId: String, title: String) -> Unit = { _, _ -> },
+    onExpandMini: (videoId: String, title: String, positionMs: Long,
+        playedSeconds: Long) -> Unit = { id, title, _, _ -> onOpenVideo(id, title) },
     onOpenChannel: (channelId: String, name: String) -> Unit = { _, _ -> },
     onOpenPlaylist: (playlistId: String, title: String) -> Unit = { _, _ -> },
     onOpenLocalPlaylist: (playlistId: String, name: String) -> Unit = { _, _ -> },
@@ -232,13 +234,19 @@ fun MhTubeShellScreen(
     // Settings the tap keeps the watch page — hiding Shorts is their
     // choice and a feed row must not override it. Subscriptions and
     // Library rows are unchanged: this door is Home/Search only.
+    val shellContext = LocalContext.current
+    fun openVideoClosingMini(videoId: String, title: String) {
+        TubeVideoMiniSession.close(shellContext)
+        onOpenVideo(videoId, title)
+    }
+
     fun openHomeOrSearchVideo(video: TubeVideo) {
         if (video.isShort && TubeSettingsStore.showShortsTab) {
             TubeShortsMemory.requestOpen(video)
             searchOpen = false
             tabIndex = TubeTab.SHORTS.ordinal
         } else {
-            onOpenVideo(video.videoId, video.title)
+            openVideoClosingMini(video.videoId, video.title)
         }
     }
 
@@ -419,7 +427,9 @@ fun MhTubeShellScreen(
                 // videos. A video tap opens the watch page; a channel tap
                 // opens the channel screen.
                 TubeSubscriptionsScreen(
-                    onOpenVideo = { video -> onOpenVideo(video.videoId, video.title) },
+                    onOpenVideo = { video ->
+                        openVideoClosingMini(video.videoId, video.title)
+                    },
                     onOpenChannel = { channel -> onOpenChannel(channel.channelId, channel.name) },
                 )
             } else if (tab == TubeTab.LIBRARY) {
@@ -431,7 +441,9 @@ fun MhTubeShellScreen(
                 // tap opens the local list's detail screen; a notes tap
                 // opens the Notes screen; a recap tap opens the Recap screen.
                 TubeLibraryScreen(
-                    onOpenVideo = { video -> onOpenVideo(video.videoId, video.title) },
+                    onOpenVideo = { video ->
+                        openVideoClosingMini(video.videoId, video.title)
+                    },
                     onOpenLocalPlaylist = { id, name -> onOpenLocalPlaylist(id, name) },
                     onOpenNotes = onOpenNotes,
                     onOpenRecap = onOpenRecap,
@@ -444,6 +456,15 @@ fun MhTubeShellScreen(
                     icon = { tint -> TubeTabIcon(tab, tint, selected = false, size = 48.dp) },
                     title = tab.emptyTitle(),
                     body = tab.emptyBody(),
+                )
+            }
+            // The collapsed video floats over the tabs (Flow's mini
+            // player); a tap opens its watch page at the place reached.
+            val miniSession = TubeVideoMiniSession.session
+            if (miniSession != null && !inPip) {
+                TubeVideoMiniPlayer(
+                    session = miniSession,
+                    onExpand = onExpandMini,
                 )
             }
         }
