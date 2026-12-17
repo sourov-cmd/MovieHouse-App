@@ -29,6 +29,14 @@ object TubeFollowStore {
     /** The names stored with the ids (id to name), so the list shows names offline. */
     private var names: Map<String, String> = emptyMap()
 
+    /** Channels whose bell is on, as Compose state. A new follow starts off. */
+    var notifyIds: Set<String> by mutableStateOf(emptySet())
+        private set
+
+    /** Channel groups (name to channel ids), as Compose state, name order. */
+    var groups: Map<String, Set<String>> by mutableStateOf(emptyMap())
+        private set
+
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
         followedIds = sp.getStringSet(K_IDS, emptySet())?.toSet().orEmpty()
@@ -38,6 +46,56 @@ object TubeFollowStore {
                 if (parts.size == 2) parts[0] to parts[1] else null
             }
             ?.toMap().orEmpty()
+        notifyIds = sp.getStringSet(K_NOTIFY, emptySet())?.toSet().orEmpty()
+        groups = sp.getStringSet(K_GROUPS, emptySet())
+            ?.mapNotNull { entry ->
+                val parts = entry.split(SEP)
+                if (parts.isNotEmpty() && parts[0].isNotBlank()) {
+                    parts[0] to parts.drop(1).filter { it.isNotBlank() }.toSet()
+                } else {
+                    null
+                }
+            }
+            ?.toMap()?.toSortedMap().orEmpty()
+    }
+
+    /** Turns one channel's bell on or off and persists it. */
+    fun setNotify(channelId: String, on: Boolean) {
+        val ids = notifyIds.toMutableSet()
+        if (on) ids.add(channelId) else ids.remove(channelId)
+        notifyIds = ids
+        if (::sp.isInitialized) {
+            sp.edit().putStringSet(K_NOTIFY, ids).apply()
+        }
+    }
+
+    /** Creates an empty group; a name already there is left as it is. */
+    fun createGroup(name: String) {
+        val clean = name.trim()
+        if (clean.isBlank() || clean in groups) return
+        groups = (groups + (clean to emptySet())).toSortedMap()
+        persistGroups()
+    }
+
+    /** Puts a channel in a group, or takes it out, and persists it. */
+    fun setInGroup(group: String, channelId: String, inside: Boolean) {
+        val current = groups[group] ?: return
+        val next = if (inside) current + channelId else current - channelId
+        groups = (groups + (group to next)).toSortedMap()
+        persistGroups()
+    }
+
+    private fun persistGroups() {
+        if (::sp.isInitialized) {
+            sp.edit()
+                .putStringSet(
+                    K_GROUPS,
+                    groups.entries.map { (name, ids) ->
+                        (listOf(name) + ids.sorted()).joinToString(SEP)
+                    }.toSet(),
+                )
+                .apply()
+        }
     }
 
     fun isFollowed(channelId: String): Boolean = channelId in followedIds
@@ -55,10 +113,14 @@ object TubeFollowStore {
         }
         followedIds = ids
         names = map
+        if (channelId !in ids && channelId in notifyIds) {
+            notifyIds = notifyIds - channelId
+        }
         if (::sp.isInitialized) {
             sp.edit()
                 .putStringSet(K_IDS, ids)
                 .putStringSet(K_NAMES, map.entries.map { "${it.key}$SEP${it.value}" }.toSet())
+                .putStringSet(K_NOTIFY, notifyIds)
                 .apply()
         }
     }
@@ -125,6 +187,8 @@ object TubeFollowStore {
     private const val PREF = "mh_tube_follows"
     private const val K_IDS = "followed_ids"
     private const val K_NAMES = "followed_names"
+    private const val K_NOTIFY = "notify_ids"
+    private const val K_GROUPS = "channel_groups"
     /** A separator no channel name carries, between the id and the name in one stored entry. */
     private const val SEP = "\u0001"
 }

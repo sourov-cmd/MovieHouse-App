@@ -50,19 +50,28 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.StickyNote2
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
@@ -85,11 +94,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -2710,41 +2721,73 @@ private fun TubeViewsLine(viewsText: String?, publishedText: String?) {
 /**
  * Flow's Subscribe control on the watch page: a compact extra-small
  * pill. Subscribed shows no label, only the bell and a small menu
- * arrow; the menu holds Unsubscribe, so one stray tap never undoes it.
+ * arrow; the bell itself turns notifications on and off, the arrow
+ * opens Flow's menu — Notifications On/Off, Add note, Add to group,
+ * Unsubscribe — so one stray tap never undoes the subscription.
+ * Subscribing and unsubscribing say so, naming the channel, as Flow
+ * does. The menu is 200dp wide with Flow's icons and dividers.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TubeSubscribeControl(channelId: String, name: String) {
+    val context = LocalContext.current
     val followed = channelId in TubeFollowStore.followedIds
+    val notifyOn = channelId in TubeFollowStore.notifyIds
     var menuOpen by remember(channelId) { mutableStateOf(false) }
+    var noteOpen by remember(channelId) { mutableStateOf(false) }
+    var groupsOpen by remember(channelId) { mutableStateOf(false) }
+    var newGroupOpen by remember(channelId) { mutableStateOf(false) }
+
+    fun toast(text: String) {
+        android.widget.Toast.makeText(
+            context, text, android.widget.Toast.LENGTH_SHORT,
+        ).show()
+    }
+
     Box {
-        Box(
-            Modifier
-                .heightIn(min = 32.dp)
-                .clip(RoundedCornerShape(50))
-                .background(if (followed) MhCard else MhTubeAccent)
-                .clickable {
-                    if (followed) menuOpen = true
-                    else TubeFollowStore.toggle(channelId, name)
-                }
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (followed) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Notifications,
-                        contentDescription = "Subscribed",
-                        tint = MhTextPrimary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Subscription options",
-                        tint = MhTextPrimary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            } else {
+        if (followed) {
+            Row(
+                Modifier
+                    .heightIn(min = 32.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(MhCard)
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = if (notifyOn) {
+                        Icons.Rounded.NotificationsActive
+                    } else {
+                        Icons.Rounded.NotificationsOff
+                    },
+                    contentDescription = "Notifications",
+                    tint = MhTextPrimary,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clickable { TubeFollowStore.setNotify(channelId, !notifyOn) },
+                )
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "Subscribed",
+                    tint = MhTextPrimary,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clickable { menuOpen = true },
+                )
+            }
+        } else {
+            Box(
+                Modifier
+                    .heightIn(min = 32.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(MhTubeAccent)
+                    .clickable {
+                        TubeFollowStore.toggle(channelId, name)
+                        toast("Subscribed to $name")
+                    }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
                     text = "Subscribe",
                     color = Color.White,
@@ -2753,15 +2796,223 @@ private fun TubeSubscribeControl(channelId: String, name: String) {
                 )
             }
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            modifier = Modifier.width(200.dp),
+        ) {
+            Text(
+                text = "Notifications",
+                color = MhTextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            DropdownMenuItem(
+                text = { Text("On") },
+                leadingIcon = {
+                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null)
+                },
+                trailingIcon = {
+                    if (notifyOn) Icon(Icons.Rounded.Check, contentDescription = null)
+                },
+                onClick = {
+                    TubeFollowStore.setNotify(channelId, true)
+                    menuOpen = false
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Off") },
+                leadingIcon = {
+                    Icon(Icons.Rounded.NotificationsOff, contentDescription = null)
+                },
+                trailingIcon = {
+                    if (!notifyOn) Icon(Icons.Rounded.Check, contentDescription = null)
+                },
+                onClick = {
+                    TubeFollowStore.setNotify(channelId, false)
+                    menuOpen = false
+                },
+            )
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text("Add note") },
+                leadingIcon = {
+                    Icon(Icons.Outlined.StickyNote2, contentDescription = null)
+                },
+                onClick = {
+                    menuOpen = false
+                    noteOpen = true
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Add to group") },
+                leadingIcon = {
+                    Icon(Icons.Rounded.Folder, contentDescription = null)
+                },
+                onClick = {
+                    menuOpen = false
+                    groupsOpen = true
+                },
+            )
+            HorizontalDivider()
             DropdownMenuItem(
                 text = { Text("Unsubscribe") },
+                leadingIcon = {
+                    Icon(Icons.Rounded.PersonRemove, contentDescription = null)
+                },
                 onClick = {
                     menuOpen = false
                     TubeFollowStore.toggle(channelId, name)
+                    toast("Unsubscribed from $name")
                 },
             )
         }
+    }
+
+    if (noteOpen) {
+        TubeNoteEditorDialog(
+            title = name,
+            initialText = TubeNoteStore.noteFor(TubeNoteKind.CHANNEL, channelId)
+                ?.text.orEmpty(),
+            currentPositionMs = null,
+            onSave = { text ->
+                TubeNoteStore.save(
+                    TubeNoteKind.CHANNEL,
+                    channelId,
+                    text,
+                    TubeNoteSubject(title = name, channelName = name, channelId = channelId),
+                )
+                noteOpen = false
+            },
+            onDismiss = { noteOpen = false },
+        )
+    }
+
+    if (groupsOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { groupsOpen = false },
+            containerColor = MhCard,
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                Text(
+                    text = "Channel groups",
+                    color = MhTextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(12.dp))
+                if (TubeFollowStore.groups.isEmpty()) {
+                    Text(
+                        text = "No groups yet",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+                TubeFollowStore.groups.forEach { (group, ids) ->
+                    val inside = channelId in ids
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                TubeFollowStore.setInGroup(group, channelId, !inside)
+                            }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Folder,
+                            contentDescription = null,
+                            tint = MhTextPrimary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = group,
+                            color = MhTextPrimary,
+                            fontSize = 15.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (inside) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = "In group",
+                                tint = MhTubeAccent,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        groupsOpen = false
+                        newGroupOpen = true
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+                ) {
+                    Text(text = "New Group", color = Color.White, fontSize = 14.sp)
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+
+    if (newGroupOpen) {
+        var groupName by remember(channelId) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { newGroupOpen = false },
+            containerColor = MhCard,
+            title = {
+                Text("New Group", color = MhTextPrimary, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MhBg)
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                ) {
+                    if (groupName.isEmpty()) {
+                        Text(
+                            text = "Group name",
+                            color = MhTextSecondary,
+                            fontSize = 14.sp,
+                        )
+                    }
+                    BasicTextField(
+                        value = groupName,
+                        onValueChange = { groupName = it },
+                        textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                        cursorBrush = SolidColor(MhTubeAccent),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        TubeFollowStore.createGroup(groupName)
+                        TubeFollowStore.setInGroup(groupName.trim(), channelId, true)
+                        newGroupOpen = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+                ) {
+                    Text(text = "Save", color = Color.White)
+                }
+            },
+            dismissButton = {
+                Button(
+                    onClick = { newGroupOpen = false },
+                    colors = ButtonDefaults.buttonColors(containerColor = MhBg),
+                ) {
+                    Text(text = "Cancel", color = MhTextPrimary)
+                }
+            },
+        )
     }
 }
 
