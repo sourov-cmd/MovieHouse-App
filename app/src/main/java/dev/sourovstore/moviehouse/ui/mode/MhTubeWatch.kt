@@ -1545,6 +1545,7 @@ fun TubeWatchScreen(
                                         likeCountText = likeCountText,
                                         dislikeCount = dislikeCount,
                                         onSave = { saveOpen = true },
+                                        onDownload = { scope.launch { loadWatch() } },
                                         onNote = { noteOpen = true },
                                         onPlayOn = {
                                             playOnPositionMs = positionMs
@@ -2669,6 +2670,7 @@ private fun TubeWatchFailedActions(
     onSave: () -> Unit,
     onNote: () -> Unit,
     onPlayOn: () -> Unit,
+    onDownload: () -> Unit = {},
 ) {
     Row(
         Modifier
@@ -2733,6 +2735,20 @@ private fun TubeWatchFailedActions(
             )
             Spacer(Modifier.width(6.dp))
             Text("Save", color = MhTextPrimary, fontSize = 14.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        Button(
+            onClick = onDownload,
+            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Download,
+                contentDescription = "Download",
+                tint = MhTextPrimary,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text("Download", color = MhTextPrimary, fontSize = 14.sp)
         }
         Spacer(Modifier.width(8.dp))
         Button(
