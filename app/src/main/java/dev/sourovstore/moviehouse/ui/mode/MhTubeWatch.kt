@@ -291,6 +291,7 @@ fun TubeWatchScreen(
     var nextChannelId by remember(videoId) { mutableStateOf<String?>(null) }
     var nextChannelAvatar by remember(videoId) { mutableStateOf<String?>(null) }
     var nextViewsText by remember(videoId) { mutableStateOf<String?>(null) }
+    var dislikeCount by remember(videoId) { mutableStateOf<Long?>(null) }
     var comments by remember(videoId) { mutableStateOf<List<TubeComment>>(emptyList()) }
     var commentsToken by remember(videoId) { mutableStateOf<String?>(null) }
     var commentsLoading by remember(videoId) { mutableStateOf(false) }
@@ -439,6 +440,7 @@ fun TubeWatchScreen(
         // The first comments page loads beside the page, not in front
         // of it — the preview fills in when it answers.
         if (commentsToken != null) scope.launch { loadCommentsPage() }
+        scope.launch { dislikeCount = TubeClient.dislikeCount(videoId) }
         if (got != null) {
             playback = got
             captionTrack = null
@@ -1537,6 +1539,7 @@ fun TubeWatchScreen(
                                     TubeWatchFailedActions(
                                         videoId = videoId,
                                         likeCountText = likeCountText,
+                                        dislikeCount = dislikeCount,
                                         onSave = { saveOpen = true },
                                         onNote = { noteOpen = true },
                                         onPlayOn = {
@@ -1625,9 +1628,9 @@ fun TubeWatchScreen(
                                                 ),
                                             ) {
                                                 Text(
-                                                    text = if (followed) "Following" else "Subscribe",
+                                                    text = if (followed) "Subscribed" else "Subscribe",
                                                     color = if (followed) MhTextPrimary else Color.White,
-                                                    fontSize = 14.sp,
+                                                    fontSize = 13.sp,
                                                     fontWeight = FontWeight.Bold,
                                                 )
                                             }
@@ -1743,7 +1746,7 @@ fun TubeWatchScreen(
                                                 modifier = Modifier.size(18.dp),
                                             )
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Dislike", color = MhTextPrimary, fontSize = 14.sp)
+                                            Text(dislikeCount?.let { formatCount(it) } ?: "Dislike", color = MhTextPrimary, fontSize = 14.sp)
                                         }
                                         Spacer(Modifier.width(8.dp))
                                         Button(
@@ -2552,6 +2555,7 @@ private fun TubeChannelRow(channelId: String, name: String, avatarUrl: String?, 
 private fun TubeWatchFailedActions(
     videoId: String,
     likeCountText: String?,
+    dislikeCount: Long? = null,
     onSave: () -> Unit,
     onNote: () -> Unit,
     onPlayOn: () -> Unit,
@@ -2604,7 +2608,7 @@ private fun TubeWatchFailedActions(
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(6.dp))
-            Text("Dislike", color = MhTextPrimary, fontSize = 14.sp)
+            Text(dislikeCount?.let { formatCount(it) } ?: "Dislike", color = MhTextPrimary, fontSize = 14.sp)
         }
         Spacer(Modifier.width(8.dp))
         Button(
@@ -2636,6 +2640,12 @@ private fun fmtTime(ms: Long): String {
     val m = (s % 3600) / 60
     val sec = s % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+}
+
+private fun formatCount(n: Long): String = when {
+    n >= 1_000_000 -> "%.1fM".format(n / 1_000_000.0)
+    n >= 1_000 -> "%.1fK".format(n / 1_000.0)
+    else -> "$n"
 }
 
 private fun formatViews(n: Long): String? = when {
@@ -2731,13 +2741,6 @@ private fun TubeCommentsSection(
                     comments.first(), onOpenChannel, repliesByComment,
                     onToggleReplies, onLoadMoreReplies, onRetryReplies,
                 )
-                Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = onExpand,
-                    colors = ButtonDefaults.buttonColors(containerColor = MhCard),
-                ) {
-                    Text("Show all comments", color = MhTextPrimary, fontSize = 14.sp)
-                }
             }
             else -> {
                 comments.forEach { comment ->

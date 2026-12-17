@@ -422,6 +422,23 @@ object TubeClient {
         }
 
     /** The watch page's remainder (related videos). Token for the next page. */
+
+    /** Dislike count via Return YouTube Dislike, as Flow does. Null on any failure. */
+    suspend fun dislikeCount(videoId: String): Long? = withContext(Dispatchers.IO) {
+        try {
+            val req = okhttp3.Request.Builder()
+                .url("https://returnyoutubedislikeapi.com/votes?videoId=" + videoId)
+                .header("User-Agent", "MovieHouse")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
+                val body = resp.body?.string() ?: return@withContext null
+                val obj = kotlinx.serialization.json.Json.parseToJsonElement(body) as? JsonObject
+                obj?.get("dislikes")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() }
+            }
+        } catch (e: Exception) { null }
+    }
+
     suspend fun watchNext(videoId: String, continuation: String? = null): TubeWatchNext? {
         val extra = if (continuation == null) "\"videoId\":${q(videoId)}"
         else "\"continuation\":${q(continuation)}"
