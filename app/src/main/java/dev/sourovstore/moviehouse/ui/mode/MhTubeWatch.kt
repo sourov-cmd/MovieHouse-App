@@ -32,6 +32,9 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SlowMotionVideo
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.rounded.PictureInPicture
@@ -1549,6 +1552,17 @@ fun TubeWatchScreen(
                                         dislikeCount = dislikeCount,
                                         onSave = { saveOpen = true },
                                         onDownload = { scope.launch { loadWatch() } },
+                                        onShare = {
+                                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(android.content.Intent.EXTRA_TEXT, "https://youtu.be/" + videoId)
+                                            }
+                                            context.startActivity(android.content.Intent.createChooser(send, "Share"))
+                                        },
+                                        onCopyLink = {
+                                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                            cm.setPrimaryClip(android.content.ClipData.newPlainText("link", "https://youtu.be/" + videoId))
+                                        },
                                         onNote = { noteOpen = true },
                                         onPlayOn = {
                                             playOnPositionMs = positionMs
@@ -2674,6 +2688,8 @@ private fun TubeWatchFailedActions(
     onNote: () -> Unit,
     onPlayOn: () -> Unit,
     onDownload: () -> Unit = {},
+    onShare: () -> Unit = {},
+    onCopyLink: () -> Unit = {},
 ) {
     Row(
         Modifier
@@ -2773,6 +2789,24 @@ private fun TubeWatchFailedActions(
             colors = ButtonDefaults.buttonColors(containerColor = MhCard),
         ) {
             Text("Play on", color = MhTextPrimary, fontSize = 14.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        Button(
+            onClick = onShare,
+            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+        ) {
+            Icon(Icons.Rounded.Share, contentDescription = "Share", tint = MhTextPrimary, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Share", color = MhTextPrimary, fontSize = 14.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        Button(
+            onClick = onCopyLink,
+            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+        ) {
+            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy link", tint = MhTextPrimary, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Copy link", color = MhTextPrimary, fontSize = 14.sp)
         }
     }
 }
