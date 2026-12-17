@@ -1,7 +1,10 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import android.os.StatFs
+import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,13 +13,35 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,27 +52,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.offline.Download
 import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.TubeCaptionTrack
 import dev.sourovstore.moviehouse.data.TubeDownloadRules
 import dev.sourovstore.moviehouse.data.TubePlayback
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.TubeStream
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.download.DownloadMeta
 import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.download.PosterStore
 import dev.sourovstore.moviehouse.download.TubeDownloads
 import dev.sourovstore.moviehouse.download.sizeText
+import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import java.io.File
 import kotlinx.coroutines.delay
 
 /**
@@ -57,12 +87,14 @@ import kotlinx.coroutines.delay
  * ([TubeDownloads]) — the same cache, service and Wi-Fi-only setting as a
  * MovieHouse film, on the Tube's own shelf in the Library tab.
  *
- * - [TubeDownloadSheet]: the watch page's Download action. The qualities
- *   offered are the muxed ones (picture + sound in one file) with their
- *   estimated sizes, and the sheet says why the list stops where it does:
- *   the taller adaptive streams are picture-only, and saving one alone
- *   would be a silent file. A quality already saved or saving says so on
- *   its row instead of queueing a second copy.
+ * - [TubeDownloadSheet]: the watch page's Download action, arranged as
+ *   Flow's download sheet is (header card with folder and free space,
+ *   Video tiles, codec row, Subtitles dropdown, Audio Only tiles, one
+ *   red Download button). The qualities offered are the muxed ones
+ *   (picture + sound in one file) plus the audio-only tracks, with
+ *   their estimated sizes; the taller adaptive streams are picture-only
+ *   and saving one alone would be a silent file, so they are not
+ *   listed. One file per video: a new download replaces the saved copy.
  * - [TubeDownloadsSection]: the Library tab's Downloads section — every
  *   saved or saving video with the engine's own progress, Pause / Resume /
  *   Delete, and a tap on a finished one opens it on the watch page, which
@@ -70,6 +102,26 @@ import kotlinx.coroutines.delay
  *   for 30 days, renewed by opening the app — the row prints the days
  *   left, the same rule as the MovieHouse shelf.
  */
+/**
+ * The watch page's Download sheet, arranged as Flow's download sheet is
+ * (its code read 2026-12-18, own code here): a header card with the
+ * video and the folder its file goes to with the space left there, the
+ * Video qualities as tiles three across (quality, approximate size,
+ * HD/2K/4K badge), a codec row when the chosen height comes in more
+ * than one codec, a Subtitles dropdown (Off or one of the video's
+ * tracks; the language chosen last time opens selected, Flow's rule),
+ * the Audio Only tracks as tiles two across, and one full-width red
+ * Download button naming the choice.
+ *
+ * What can honestly be offered is what the engine can save: muxed files
+ * (picture + sound together) and audio-only tracks. The taller adaptive
+ * streams are picture-only; saving one alone would be a silent file and
+ * merging two files offline is not built yet, so those heights are not
+ * listed rather than promised. The folder is the app's own downloads
+ * folder — there is no download-location setting yet, so no Change
+ * button is shown until there is somewhere true for it to go.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun TubeDownloadSheet(
@@ -81,101 +133,484 @@ fun TubeDownloadSheet(
     val existing = remember(revision, playback.videoId) {
         TubeDownloads.forVideo(context, playback.videoId)
     }
-    // Best first, one row per height — two muxed streams at one height are
-    // one choice, and the higher bitrate is the better of the two.
-    val choices = playback.muxedStreams
-        .groupBy { it.height }
-        .values.map { same -> same.maxByOrNull { it.bitrate }!! }
-        .sortedByDescending { it.height }
+    // One tile per height, best first; a height may come in more than
+    // one codec, which the codec row under the tiles then chooses.
+    val byHeight = remember(playback.videoId) {
+        playback.muxedStreams
+            .groupBy { it.height }
+            .mapValues { (_, same) -> same.sortedByDescending { it.bitrate } }
+            .entries.sortedByDescending { it.key }
+    }
+    val audioStreams = remember(playback.videoId) {
+        playback.audioStreams.sortedByDescending { it.bitrate }
+    }
+    var chosenHeight by remember(playback.videoId) {
+        mutableStateOf(byHeight.firstOrNull()?.key)
+    }
+    var chosenCodec by remember(playback.videoId) { mutableStateOf<String?>(null) }
+    var chosenAudio by remember(playback.videoId) { mutableStateOf<TubeStream?>(null) }
+    var subtitleChoice by remember(playback.videoId) {
+        mutableStateOf<TubeCaptionTrack?>(
+            playback.captions.firstOrNull {
+                it.languageCode == TubeSettingsStore.lastDownloadSubtitleLanguage &&
+                    TubeSettingsStore.lastDownloadSubtitleLanguage.isNotBlank()
+            },
+        )
+    }
     var refused by remember { mutableStateOf(false) }
 
-    Dialog(onDismissRequest = onDismiss) {
+    val heightStreams = byHeight.firstOrNull { it.key == chosenHeight }?.value.orEmpty()
+    val codecs = heightStreams.map { tubeCodecLabel(it) }.distinct()
+    val videoStream = heightStreams.firstOrNull { tubeCodecLabel(it) == chosenCodec }
+        ?: heightStreams.firstOrNull()
+    val audioOnly = chosenAudio
+        ?: audioStreams.firstOrNull().takeIf { byHeight.isEmpty() }
+    val chosen = audioOnly ?: videoStream
+    val choiceLabel = when {
+        audioOnly != null -> tubeAudioTitle(audioOnly)
+        videoStream != null -> listOfNotNull(
+            tubeQualityLabel(videoStream),
+            sizeText(
+                TubeDownloadRules.estimateBytes(videoStream.bitrate, playback.lengthSeconds),
+            )?.let { "~$it" },
+        ).joinToString(" · ")
+        else -> ""
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MhBg,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Download",
+                color = MhTextPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = "Close", tint = MhTextPrimary)
+            }
+        }
+        HorizontalDivider(color = MhTextSecondary.copy(alpha = 0.2f))
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(MhCard)
-                .padding(vertical = 8.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(top = 12.dp, bottom = 16.dp),
         ) {
-            Text(
-                text = "Download for offline",
-                color = MhTextPrimary,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            if (choices.isEmpty()) {
-                Text(
-                    text = "This video cannot be downloaded — YouTube offered no " +
-                        "file with picture and sound together for it.",
-                    color = MhTextSecondary,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            } else {
-                choices.forEach { stream ->
-                    val already = existing.firstOrNull {
-                        TubeDownloadRules.itagOf(it.request.id) == stream.itag
+            // Header card: the video, and the folder with the space left.
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MhCard)
+                    .padding(top = 12.dp, bottom = 4.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (!playback.thumbnailUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = playback.thumbnailUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .width(96.dp)
+                                .aspectRatio(16f / 9f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MhBg),
+                        )
+                        Spacer(Modifier.width(12.dp))
                     }
-                    val size = sizeText(
-                        TubeDownloadRules.estimateBytes(stream.bitrate, playback.lengthSeconds),
-                    )
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = already == null) {
-                                if (TubeDownloads.start(context, playback, stream) != null) {
-                                    onDismiss()
-                                } else {
-                                    refused = true
-                                }
-                            }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            playback.title,
+                            color = MhTextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (playback.channelName.isNotBlank()) {
                             Text(
-                                text = stream.qualityLabel ?: "${stream.height}p",
-                                color = MhTextPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
+                                playback.channelName,
+                                color = MhTextSecondary,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            val sub = when {
-                                already == null -> size?.let { "About $it" }
-                                already.state == Download.STATE_COMPLETED -> "Already downloaded"
-                                else -> "Already downloading"
-                            }
-                            if (sub != null) {
-                                Text(text = sub, color = MhTextSecondary, fontSize = 12.sp)
-                            }
                         }
                     }
                 }
+                val folder = remember { File(context.filesDir, "downloads") }
+                val free = remember {
+                    runCatching {
+                        val stat = StatFs(context.filesDir.absolutePath)
+                        stat.availableBlocksLong * stat.blockSizeLong
+                    }.getOrDefault(0L)
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Outlined.Folder,
+                        contentDescription = null,
+                        tint = MhTextSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "${folder.absolutePath} · " +
+                            "${Formatter.formatShortFileSize(context, free)} free",
+                        color = MhTextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (byHeight.isEmpty() && audioStreams.isEmpty()) {
                 Text(
-                    text = "Only qualities with sound built in can be saved, so " +
-                        "the list stops at the best of those. Downloads live in " +
-                        "Library and keep for 30 days, renewed by opening the app.",
+                    "No download streams available",
                     color = MhTextSecondary,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(16.dp),
                 )
-            }
-            if (refused) {
-                Text(
-                    text = "The download could not be started. Try again.",
-                    color = MhTubeAccent,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDismiss) {
-                    Text("Close", color = MhTextPrimary, fontSize = 14.sp)
+            } else {
+                if (existing.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Info,
+                            contentDescription = null,
+                            tint = MhTextSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            "Replaces the copy you already downloaded",
+                            color = MhTextSecondary,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+
+                if (byHeight.isNotEmpty()) {
+                    TubeDownloadSectionHeader("Video")
+                    TubeDownloadTileGrid(byHeight, columns = 3) { (height, streams), modifier ->
+                        val stream = streams.first()
+                        val size = sizeText(
+                            TubeDownloadRules.estimateBytes(
+                                stream.bitrate, playback.lengthSeconds,
+                            ),
+                        )
+                        TubeDownloadTile(
+                            title = tubeQualityLabel(stream),
+                            detail = size?.let { "~$it" },
+                            badge = when {
+                                height >= 2160 -> "4K"
+                                height >= 1440 -> "2K"
+                                height >= 1080 -> "HD"
+                                else -> null
+                            },
+                            checked = audioOnly == null && height == chosenHeight,
+                            onClick = {
+                                chosenHeight = height
+                                chosenAudio = null
+                            },
+                            modifier = modifier,
+                        )
+                    }
+                    if (audioOnly == null && codecs.size > 1 && videoStream != null) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            codecs.forEach { codec ->
+                                TubeDownloadTile(
+                                    title = codec,
+                                    detail = null,
+                                    badge = null,
+                                    checked = tubeCodecLabel(videoStream) == codec,
+                                    onClick = { chosenCodec = codec },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                    if (audioOnly == null && playback.captions.isNotEmpty()) {
+                        TubeDownloadDropdown(
+                            label = "Subtitles",
+                            value = subtitleChoice?.label ?: "Off",
+                            options = listOf("Off" to { subtitleChoice = null }) +
+                                playback.captions.map { track ->
+                                    track.label to { subtitleChoice = track }
+                                },
+                            modifier = Modifier.padding(
+                                start = 16.dp, end = 16.dp, top = 12.dp,
+                            ),
+                        )
+                    }
+                }
+
+                if (audioStreams.isNotEmpty()) {
+                    TubeDownloadSectionHeader("Audio Only")
+                    TubeDownloadTileGrid(audioStreams, columns = 2) { stream, modifier ->
+                        val size = sizeText(
+                            TubeDownloadRules.estimateBytes(
+                                stream.bitrate, playback.lengthSeconds,
+                            ),
+                        )
+                        TubeDownloadTile(
+                            title = tubeAudioTitle(stream),
+                            detail = size?.let { "~$it" },
+                            badge = null,
+                            checked = stream == audioOnly,
+                            onClick = { chosenAudio = stream },
+                            modifier = modifier,
+                        )
+                    }
+                }
+
+                if (refused) {
+                    Text(
+                        "The download could not be started. Try again.",
+                        color = MhTubeAccent,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+                Button(
+                    onClick = {
+                        val stream = chosen
+                        if (stream != null &&
+                            TubeDownloads.start(context, playback, stream) != null
+                        ) {
+                            if (stream.isAudioOnly || subtitleChoice == null) {
+                                TubeDownloads.clearSubtitle(context, playback.videoId)
+                            } else {
+                                TubeDownloads.startSubtitleSave(
+                                    context, playback.videoId, subtitleChoice!!,
+                                )
+                            }
+                            if (playback.captions.isNotEmpty()) {
+                                TubeSettingsStore.setLastDownloadSubtitleLanguage(
+                                    subtitleChoice?.languageCode.orEmpty(),
+                                )
+                            }
+                            onDismiss()
+                        } else {
+                            refused = true
+                        }
+                    },
+                    enabled = chosen != null,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MhTubeAccent,
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 16.dp)
+                        .height(52.dp),
+                ) {
+                    Icon(
+                        Icons.Outlined.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (choiceLabel.isBlank()) "Download" else "Download $choiceLabel",
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
     }
+}
+
+/** Flow's section header: small, semibold, accent coloured. */
+@Composable
+private fun TubeDownloadSectionHeader(text: String) {
+    Text(
+        text,
+        color = MhTubeAccent,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+    )
+}
+
+/** Equal tiles in rows; a short last row keeps the tile width. */
+@Composable
+private fun <T> TubeDownloadTileGrid(
+    items: List<T>,
+    columns: Int,
+    tile: @Composable (item: T, modifier: Modifier) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items.chunked(columns).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { item -> tile(item, Modifier.weight(1f)) }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** One choice tile: the checked one fills with the accent colour. */
+@Composable
+private fun TubeDownloadTile(
+    title: String,
+    detail: String?,
+    badge: String?,
+    checked: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(if (checked) 28.dp else 12.dp))
+            .background(if (checked) MhTubeAccent else MhCard)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                title,
+                color = if (checked) Color.White else MhTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (badge != null) {
+                Text(
+                    badge,
+                    color = if (checked) MhTubeAccent else MhTextSecondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (checked) Color.White else MhBg)
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
+        }
+        if (detail != null) {
+            Text(
+                detail,
+                color = if (checked) Color.White.copy(alpha = 0.85f) else MhTextSecondary,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** One read-only dropdown row of the sheet (Subtitles). */
+@Composable
+private fun TubeDownloadDropdown(
+    label: String,
+    value: String,
+    options: List<Pair<String, () -> Unit>>,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            label = { Text(label) },
+            trailingIcon = {
+                Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = MhTextPrimary,
+                unfocusedTextColor = MhTextPrimary,
+                focusedBorderColor = MhTextSecondary,
+                unfocusedBorderColor = MhTextSecondary.copy(alpha = 0.5f),
+                focusedLabelColor = MhTextSecondary,
+                unfocusedLabelColor = MhTextSecondary,
+                focusedTrailingIconColor = MhTextSecondary,
+                unfocusedTrailingIconColor = MhTextSecondary,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Box(
+            Modifier
+                .matchParentSize()
+                .clickable { expanded = true },
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { (optionLabel, onSelect) ->
+                DropdownMenuItem(
+                    text = { Text(optionLabel, color = MhTextPrimary, fontSize = 15.sp) },
+                    onClick = {
+                        onSelect()
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** The quality as Flow prints it: YouTube's own label, else the height. */
+private fun tubeQualityLabel(stream: TubeStream): String =
+    stream.qualityLabel?.takeIf { it.isNotBlank() } ?: "${stream.height}p"
+
+/** The codec a stream carries, from its mime type: H264, VP9 or AV1. */
+private fun tubeCodecLabel(stream: TubeStream): String {
+    val mime = stream.mimeType.lowercase()
+    return when {
+        "av01" in mime -> "AV1"
+        "vp9" in mime || "vp09" in mime -> "VP9"
+        "avc1" in mime || "mp4v" in mime -> "H264"
+        else -> stream.mimeType.substringBefore(";").substringAfter("/")
+            .uppercase().ifBlank { "MP4" }
+    }
+}
+
+/** An audio tile's title: format and bitrate, as Flow prints them. */
+private fun tubeAudioTitle(stream: TubeStream): String {
+    val mime = stream.mimeType.lowercase()
+    val format = when {
+        "opus" in mime -> "Opus"
+        "mp4a" in mime || "audio/mp4" in mime -> "M4A"
+        "webm" in mime -> "WebM"
+        else -> "Audio"
+    }
+    val kbps = if (stream.bitrate > 0) stream.bitrate / 1000 else 0
+    return if (kbps > 0) "$format $kbps kbps" else format
 }
 
 /** The Library tab's Downloads section: the Tube's own shelf. */

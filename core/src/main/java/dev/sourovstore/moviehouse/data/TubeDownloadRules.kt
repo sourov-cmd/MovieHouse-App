@@ -56,9 +56,13 @@ object TubeDownloadRules {
      * owner ruled out, and a picture-only stream would arrive silent.
      */
     fun refreshPick(streams: List<TubeStream>, itag: Int, height: Int): TubeStream? {
-        val muxed = streams.filter { it.isMuxed && it.playable }
-        muxed.firstOrNull { it.itag == itag }?.let { return it }
+        // The same itag first, muxed or audio-only: an audio-only download
+        // revives with its own track, never a different one. A picture-only
+        // stream is never taken — it would arrive silent.
+        streams.firstOrNull {
+            it.itag == itag && it.playable && (it.isMuxed || it.isAudioOnly)
+        }?.let { return it }
         if (height <= 0) return null
-        return muxed.firstOrNull { it.height == height }
+        return streams.firstOrNull { it.isMuxed && it.playable && it.height == height }
     }
 }

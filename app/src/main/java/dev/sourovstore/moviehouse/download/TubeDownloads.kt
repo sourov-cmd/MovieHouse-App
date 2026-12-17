@@ -1,14 +1,24 @@
 package dev.sourovstore.moviehouse.download
 
 import android.content.Context
+import android.net.Uri
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.SingleSampleMediaSource
+import dev.sourovstore.moviehouse.data.TubeCaptionTrack
 import dev.sourovstore.moviehouse.data.TubeDownloadRules
 import dev.sourovstore.moviehouse.data.TubePlayback
 import dev.sourovstore.moviehouse.data.TubeStream
+import java.io.File
+import java.net.URL
 
 /**
  * MH TUBE — DOWNLOADS ON THE APP'S OWN ENGINE (owner, 2026-12-10 — night queue 1)
@@ -40,21 +50,31 @@ object TubeDownloads {
         TubeDownloadRules.videoIdOf(download.request.id) != null
 
     /**
-     * Queues one muxed stream of this video. Returns the download id, or
-     * null when the stream cannot be taken (not muxed, or no plain URL) —
+     * Queues one stream of this video: a muxed file (picture + sound) or
+     * an audio-only track — never a picture-only stream, which would
+     * arrive silent. One file per video, as Flow keeps it: starting a
+     * download removes the copy already saved for this video, so the
+     * sheet's "Replaces the copy you already downloaded" is the truth.
+     * Returns the download id, or null when the stream cannot be taken —
      * the caller says so plainly instead of closing as if it had started.
      */
     fun start(context: Context, playback: TubePlayback, stream: TubeStream): String? {
-        if (!stream.isMuxed || !stream.playable) return null
+        if ((!stream.isMuxed && !stream.isAudioOnly) || !stream.playable) return null
         val url = stream.url ?: return null
         return runCatching {
             Downloads.init(context)
             val id = TubeDownloadRules.idFor(playback.videoId, stream.itag)
+            forVideo(context, playback.videoId)
+                .filter { it.request.id != id }
+                .forEach {
+                    Downloads.remove(context, it.request.id)
+                    PosterStore.forget(context, it.request.id)
+                }
             val meta = DownloadMeta(
                 title = playback.title,
                 poster = playback.thumbnailUrl,
                 type = "tube",
-                chosenHeight = stream.height,
+                chosenHeight = if (stream.isAudioOnly) 0 else stream.height,
                 estimatedBytes = TubeDownloadRules.estimateBytes(
                     stream.bitrate, playback.lengthSeconds,
                 ) ?: 0L,
@@ -65,7 +85,9 @@ object TubeDownloads {
             )
             val request = DownloadRequest.Builder(id, android.net.Uri.parse(url))
                 .setMimeType(stream.mimeType.substringBefore(";").trim()
-                    .ifBlank { androidx.media3.common.MimeTypes.VIDEO_MP4 })
+                    .ifBlank {
+                        if (stream.isAudioOnly) MimeTypes.AUDIO_MP4 else MimeTypes.VIDEO_MP4
+                    })
                 .setData(meta.toBytes())
                 .setCustomCacheKey(id)
                 .build()
@@ -94,10 +116,67 @@ object TubeDownloads {
      * Playing the saved copy: straight out of the download cache with the
      * download's own request, and never the network — this is the file that
      * was saved, nothing else (the MovieHouse offline player's shape).
+     * When the download saved a subtitle file beside it, that file rides
+     * merged in, so the choice made in the sheet is what plays offline.
      */
-    fun offlineSource(download: Download): MediaSource =
-        DefaultMediaSourceFactory(Downloads.readFactory(offlineOnly = true))
+    fun offlineSource(
+        context: Context,
+        download: Download,
+        subtitle: Pair<File, String>? = null,
+    ): MediaSource {
+        val picture = DefaultMediaSourceFactory(Downloads.readFactory(offlineOnly = true))
             .createMediaSource(download.request.toMediaItem())
+        val (file, language) = subtitle ?: return picture
+        if (!file.isFile) return picture
+        val config = MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(file))
+            .setMimeType(MimeTypes.TEXT_VTT)
+            .setLanguage(language)
+            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            .build()
+        val text = SingleSampleMediaSource.Factory(DefaultDataSource.Factory(context))
+            .createMediaSource(config, C.TIME_UNSET)
+        return MergingMediaSource(picture, text)
+    }
+
+    private fun subtitleDir(context: Context): File =
+        File(context.filesDir, "tube-subtitles").apply { mkdirs() }
+
+    /**
+     * Saves the chosen caption track as a WebVTT file beside the downloads
+     * (Flow saves the subtitle with the download the same way). Fetched on
+     * its own thread because the sheet closes as the download starts.
+     */
+    fun startSubtitleSave(context: Context, videoId: String, track: TubeCaptionTrack) {
+        Thread {
+            runCatching {
+                val text = URL(track.vttUrl()).openStream()
+                    .bufferedReader().use { it.readText() }
+                if (text.isNotBlank()) {
+                    val dir = subtitleDir(context)
+                    File(dir, "$videoId.vtt").writeText(text)
+                    File(dir, "$videoId.lang").writeText(track.languageCode)
+                }
+            }
+        }.start()
+    }
+
+    /** The subtitle file saved with this video's download, and its language. */
+    fun savedSubtitle(context: Context, videoId: String): Pair<File, String>? {
+        val dir = File(context.filesDir, "tube-subtitles")
+        val file = File(dir, "$videoId.vtt")
+        if (!file.isFile || file.length() == 0L) return null
+        val language = runCatching {
+            File(dir, "$videoId.lang").readText().trim()
+        }.getOrDefault("")
+        return file to language
+    }
+
+    /** Drops a saved subtitle file (the sheet's Off choice on a re-download). */
+    fun clearSubtitle(context: Context, videoId: String) {
+        val dir = File(context.filesDir, "tube-subtitles")
+        runCatching { File(dir, "$videoId.vtt").delete() }
+        runCatching { File(dir, "$videoId.lang").delete() }
+    }
 
     /** The one line a download row prints under its title. */
     fun stateText(download: Download): String {

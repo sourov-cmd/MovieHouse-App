@@ -67,6 +67,15 @@ class TubeDownloadRulesTest {
     }
 
     @Test
+    fun `an audio-only refresh carries on with its own track`() {
+        val audio = stream(140, 0, muxed = false).copy(isAudioOnly = true)
+        val streams = listOf(stream(22, 720), audio)
+        assertEquals(140, TubeDownloadRules.refreshPick(streams, 140, 0)?.itag)
+        // A vanished audio track is not replaced by a video file.
+        assertNull(TubeDownloadRules.refreshPick(listOf(stream(22, 720)), 140, 0))
+    }
+
+    @Test
     fun `a refresh never takes a silent or ciphered stream`() {
         val streams = listOf(
             stream(137, 1080, muxed = false),

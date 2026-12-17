@@ -947,7 +947,11 @@ fun TubeWatchScreen(
         val saved = if (offlineCopy && chosenQuality == null && captionTrack == null) {
             TubeDownloads.completedFor(context, videoId)
         } else null
-        val source = (saved?.let { TubeDownloads.offlineSource(it) }
+        val source = (saved?.let {
+            TubeDownloads.offlineSource(
+                context, it, TubeDownloads.savedSubtitle(context, videoId),
+            )
+        }
             ?: tubeMediaSource(pb, chosenQuality, captionTrack)) ?: run {
             playError = true
             return@LaunchedEffect
