@@ -3,7 +3,9 @@ package dev.sourovstore.moviehouse.ui.mode
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.Context
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.os.Build
 import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
@@ -130,6 +132,7 @@ import dev.sourovstore.moviehouse.data.TubeSearchWatchFilter
 import dev.sourovstore.moviehouse.data.TubeSearchWatchState
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeShelfKind
+import dev.sourovstore.moviehouse.data.TubeSearchSuggestions
 import dev.sourovstore.moviehouse.data.TubeSuggestion
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.theme.MhBg
@@ -817,6 +820,10 @@ private fun TubeSearchPanel(
     // Flow's Deep Flow switch leads the panel until typing starts, when
     // the viewer turned it on in Settings.
     val deepFlowRow = TubeSettingsStore.deepFlowOnSearch && query.isBlank()
+    // Under Data Saver a channel suggestion keeps its words and drops
+    // its picture, as Flow's panel leaves it.
+    val context = LocalContext.current
+    val dataSaverOn = remember(context) { tubeDataSaverOn(context) }
     // Nothing to suggest yet: the panel stands empty on the page's own
     // background, the way Flow's does — no idle card.
     if (!deepFlowRow && shownRecent.isEmpty() && shownSuggestions.isEmpty()) return
@@ -944,9 +951,10 @@ private fun TubeSearchPanel(
                     }
                 },
             ) {
-                if (suggestion.thumbnailUrl != null) {
+                val picture = TubeSearchSuggestions.pictureUrl(suggestion, dataSaverOn)
+                if (picture != null) {
                     AsyncImage(
-                        model = suggestion.thumbnailUrl,
+                        model = picture,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -2312,4 +2320,20 @@ internal object TubeSearchMemory {
         this.correction = correction
         this.exactQuery = exactQuery
     }
+}
+
+/**
+ * Whether Android's Data Saver is holding this app's background use back
+ * on the current network (metered link, restriction enabled) — Flow's
+ * test for dropping suggestion pictures. Unreadable means off, so a
+ * picture is never dropped by mistake.
+ */
+private fun tubeDataSaverOn(context: Context): Boolean = try {
+    val manager =
+        context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    manager != null && manager.isActiveNetworkMetered &&
+        manager.restrictBackgroundStatus ==
+        ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+} catch (_: Exception) {
+    false
 }

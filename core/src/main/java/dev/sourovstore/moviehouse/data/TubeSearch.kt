@@ -313,6 +313,16 @@ data class TubeSuggestion(
 )
 
 object TubeSearchSuggestions {
+
+    /**
+     * The entity picture a suggestion row may draw, or null for the plain
+     * search mark. Under Android's Data Saver the picture is dropped and
+     * the words stand alone, as Flow (and YouTube) leave them; the
+     * description line is text and stays either way.
+     */
+    fun pictureUrl(suggestion: TubeSuggestion, dataSaverOn: Boolean): String? =
+        suggestion.thumbnailUrl?.takeIf { it.isNotBlank() && !dataSaverOn }
+
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /**

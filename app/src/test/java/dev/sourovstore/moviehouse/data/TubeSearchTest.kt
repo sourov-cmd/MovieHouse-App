@@ -278,6 +278,25 @@ class TubeSearchTest {
     }
 
     @Test
+    fun `suggestion picture drops under data saver like Flow`() {
+        val withPicture = TubeSuggestion("lofi girl", "Channel", "https://img.example/a.jpg")
+        assertEquals(
+            "https://img.example/a.jpg",
+            TubeSearchSuggestions.pictureUrl(withPicture, dataSaverOn = false),
+        )
+        assertNull(TubeSearchSuggestions.pictureUrl(withPicture, dataSaverOn = true))
+        assertNull(
+            TubeSearchSuggestions.pictureUrl(TubeSuggestion("lofi"), dataSaverOn = false),
+        )
+        assertNull(
+            TubeSearchSuggestions.pictureUrl(
+                TubeSuggestion("lofi", thumbnailUrl = "  "),
+                dataSaverOn = false,
+            ),
+        )
+    }
+
+    @Test
     fun `recent matching and removal ignore case`() {
         val list = listOf("Lofi Beats", "cat videos", "lofi girl")
         assertEquals(listOf("Lofi Beats", "lofi girl"), TubeRecentSearches.matching(list, "lofi"))
