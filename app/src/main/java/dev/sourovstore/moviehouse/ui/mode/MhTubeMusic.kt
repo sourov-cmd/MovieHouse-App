@@ -1,8 +1,12 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,10 +30,23 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.outlined.Album
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -46,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -389,45 +407,36 @@ fun TubeMusicScreen(
                     TubeMusicMemory.searchOpen = true
                 }) {
                     Icon(
-                        Icons.Filled.Search,
+                        Icons.Outlined.Search,
                         contentDescription = "Search music",
                         tint = MhTextPrimary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-                IconButton(onClick = onOpenRecognition) {
-                    Icon(
-                        Icons.Filled.Mic,
-                        contentDescription = "Recognize music",
-                        tint = MhTextPrimary,
-                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
         }
         if (!searchOpen) {
+            // Flow's moods shelf header: big title, arrow at the end,
+            // the whole row opens the moods page (tiles live there).
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MhCard)
                     .clickable { onOpenMoods() }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "Moods & genres",
                     color = MhTextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = "Browse",
-                    color = MhTubeAccent,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = "Moods & genres",
+                    tint = MhTextSecondary,
                 )
             }
         }
@@ -570,6 +579,21 @@ fun TubeMusicScreen(
                     }
                 }
             }
+            if (!searchOpen) {
+                FloatingActionButton(
+                    onClick = onOpenRecognition,
+                    containerColor = MhCard,
+                    contentColor = MhTextPrimary,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(16.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.Mic,
+                        contentDescription = "Recognize music",
+                    )
+                }
+            }
         }
 
         // The shared mini player bar, pinned under the list while a song
@@ -597,6 +621,7 @@ fun TubeMusicScreen(
  * artist, album, Library, queue — no callback, no menu: a place the
  * viewer went on purpose is exempt.
  */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun TubeMusicSongRow(
     song: TubeSong,
@@ -607,10 +632,14 @@ internal fun TubeMusicSongRow(
     onOpenAlbum: ((String) -> Unit)? = null,
     onHideNotice: ((TubeHiddenNotice) -> Unit)? = null,
 ) {
+    var showMenu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onOpen() }
+            .height(72.dp)
+            .background(if (playing) MhCard else Color.Transparent)
+            .combinedClickable(onClick = onOpen, onLongClick = { showMenu = true })
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -618,16 +647,18 @@ internal fun TubeMusicSongRow(
             Text(
                 text = "$number",
                 color = MhTextSecondary,
-                fontSize = 14.sp,
+                fontSize = 16.sp,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.width(24.dp),
+                modifier = Modifier.width(32.dp),
             )
+            Spacer(Modifier.width(8.dp))
         }
         Box(
             Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .size(56.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .background(MhCard),
+            contentAlignment = Alignment.Center,
         ) {
             if (!song.thumbnailUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -637,18 +668,42 @@ internal fun TubeMusicSongRow(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            if (playing) {
+                // Flow's now-playing mark: dark scrim + waveform bars.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        listOf(10, 20, 14, 24).forEach { barHeight ->
+                            Box(
+                                Modifier
+                                    .width(3.dp)
+                                    .height(barHeight.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(MhTubeAccent),
+                            )
+                        }
+                    }
+                }
+            }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = song.title,
-                color = if (playing) MhTubeAccent else MhTextPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
+                color = MhTextPrimary,
+                fontSize = 16.sp,
+                fontWeight = if (playing) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(4.dp))
             // The subtitle's parts, in order, with the tappable ones marked.
             val segments = listOf(
                 Triple(song.artist.takeIf { it.isNotBlank() }, "artist", song.artistBrowseId?.takeIf { onOpenArtist != null }),
@@ -700,7 +755,127 @@ internal fun TubeMusicSongRow(
                 channelName = song.artist,
                 onHideNotice = onHideNotice,
             )
+        } else {
+            IconButton(onClick = { showMenu = true }) {
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = "More options",
+                    tint = MhTextSecondary,
+                )
+            }
         }
+    }
+    if (showMenu) {
+        // The song's quick actions, Flow's sheet shape: header with the
+        // artwork, then the rows our systems can honour today.
+        val liked = TubeMusicSaveStore.isLiked(song.videoId)
+        ModalBottomSheet(
+            onDismissRequest = { showMenu = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MhBg,
+        ) {
+            Column(Modifier.padding(bottom = 24.dp)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MhCard),
+                    ) {
+                        if (!song.thumbnailUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = song.thumbnailUrl,
+                                contentDescription = song.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = song.title,
+                            color = MhTextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (song.artist.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = song.artist,
+                                color = MhTextSecondary,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                TubeMusicMenuRow(Icons.Filled.PlayArrow, "Play") {
+                    showMenu = false
+                    onOpen()
+                }
+                TubeMusicMenuRow(
+                    if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                    if (liked) "Liked" else "Like",
+                ) {
+                    TubeMusicSaveStore.toggleLiked(song)
+                    showMenu = false
+                }
+                val artistId = song.artistBrowseId
+                if (artistId != null && onOpenArtist != null) {
+                    TubeMusicMenuRow(Icons.Outlined.Person, "Go to artist") {
+                        showMenu = false
+                        onOpenArtist(artistId)
+                    }
+                }
+                val albumId = song.albumBrowseId
+                if (albumId != null && onOpenAlbum != null) {
+                    TubeMusicMenuRow(Icons.Outlined.Album, "Go to album") {
+                        showMenu = false
+                        onOpenAlbum(albumId)
+                    }
+                }
+                TubeMusicMenuRow(Icons.Outlined.Share, "Share") {
+                    showMenu = false
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(
+                            Intent.EXTRA_TEXT,
+                            "https://music.youtube.com/watch?v=" + song.videoId,
+                        )
+                    }
+                    context.startActivity(Intent.createChooser(send, song.title))
+                }
+            }
+        }
+    }
+}
+
+/** One row of the song quick-actions sheet. */
+@Composable
+private fun TubeMusicMenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = MhTextPrimary)
+        Spacer(Modifier.width(16.dp))
+        Text(text = label, color = MhTextPrimary, fontSize = 16.sp)
     }
 }
 
@@ -845,11 +1020,11 @@ internal fun TubeMusicSectionTitle(title: String) {
     Text(
         text = title,
         color = MhTextPrimary,
-        fontSize = 16.sp,
+        fontSize = 22.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
     )
 }
 
@@ -868,29 +1043,26 @@ internal fun TubeMusicSectionHeaderWithSeeAll(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
             color = MhTextPrimary,
-            fontSize = 16.sp,
+            fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         if (door != null) {
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = "See all",
-                color = MhTubeAccent,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable {
-                    onOpenSeeAll(door.browseId, door.params, door.title)
-                },
-            )
+            IconButton(onClick = { onOpenSeeAll(door.browseId, door.params, door.title) }) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = "See all",
+                    tint = MhTextSecondary,
+                )
+            }
         }
     }
 }
@@ -907,14 +1079,15 @@ internal fun TubeMusicBrowseRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .height(72.dp)
             .clickable { onOpen() }
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
-                .size(48.dp)
-                .clip(if (round) CircleShape else RoundedCornerShape(6.dp))
+                .size(56.dp)
+                .clip(if (round) CircleShape else RoundedCornerShape(8.dp))
                 .background(MhCard),
         ) {
             if (!thumbnailUrl.isNullOrBlank()) {
@@ -926,18 +1099,18 @@ internal fun TubeMusicBrowseRow(
                 )
             }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = title,
                 color = MhTextPrimary,
-                fontSize = 14.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (subtitle.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = subtitle,
                     color = MhTextSecondary,
