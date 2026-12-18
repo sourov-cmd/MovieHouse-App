@@ -603,7 +603,7 @@ fun TubeSearchScreen(
                         scope.launch { loadMore() }
                     },
                 )
-                else if (TubeSettingsStore.searchGridMode) TubeSearchGrid(
+                TubeSettingsStore.searchGridMode -> TubeSearchGrid(
                     displayed = displayed,
                     paging = paging,
                     onOpenVideo = onOpenVideo,
