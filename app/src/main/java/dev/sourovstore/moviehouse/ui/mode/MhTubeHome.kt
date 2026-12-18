@@ -505,14 +505,12 @@ fun TubeHomeFeed(
             contentAlignment = Alignment.Center,
         ) {
             when {
-                activeTopic != null && topicLoading ->
-                    CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+                activeTopic != null && topicLoading -> TubeFeedSkeleton()
                 activeTopic != null && topicFailed -> TubeFeedError(
                     onRetry = { scope.launch { loadTopic(activeTopic) } },
                 )
                 activeTopic != null && displayed.isEmpty() && beforeHidden.isEmpty() -> TubeTopicEmpty(activeTopic)
-                activeMix != null && mixLoading ->
-                    CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+                activeMix != null && mixLoading -> TubeFeedSkeleton()
                 activeMix != null && mixFailed -> TubeFeedError(
                     onRetry = { scope.launch { loadMix(activeMix) } },
                 )
@@ -522,8 +520,7 @@ fun TubeHomeFeed(
                     paging = mixPaging,
                     onLoadMore = { scope.launch { loadMixMore(activeMix) } },
                 )
-                loading && activeTopic == null && activeMix == null ->
-                    CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+                loading && activeTopic == null && activeMix == null -> TubeFeedSkeleton()
                 failed && activeTopic == null && activeMix == null ->
                     TubeFeedError(onRetry = { scope.launch { loadFirst() } })
                 items.isEmpty() && activeTopic == null && activeMix == null -> TubeFeedEmpty()

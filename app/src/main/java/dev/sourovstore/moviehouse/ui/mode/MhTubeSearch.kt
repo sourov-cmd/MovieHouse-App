@@ -666,10 +666,11 @@ fun TubeSearchScreen(
                     onRemoveRecent = { TubeRecentSearchStore.remove(it) },
                     onClearRecent = { confirmClearRecent = true },
                 )
-                loading && items.isEmpty() -> CircularProgressIndicator(
-                    color = MhTubeAccent,
-                    strokeWidth = 2.dp,
-                )
+                loading && items.isEmpty() -> when {
+                    filters.type == TubeSearchType.SHORTS -> TubeShortsGridSkeleton()
+                    TubeSettingsStore.searchGridMode -> TubeGridSkeleton()
+                    else -> TubeFeedSkeleton()
+                }
                 failed -> TubeSearchError(onRetry = { scope.launch { runSearch(submitted, filters) } })
                 items.isEmpty() -> TubeSearchEmpty(submitted)
                 displayed.isEmpty() && beforeHidden.isNotEmpty() -> TubeHiddenEmpty(
