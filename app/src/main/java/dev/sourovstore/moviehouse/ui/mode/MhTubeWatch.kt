@@ -1494,11 +1494,30 @@ fun TubeWatchScreen(
                             )
                         }
                     }
-                    TubeOverlayIconButton(
-                        icon = Icons.Rounded.PictureInPicture,
-                        description = "Picture in picture",
-                        onClick = { Pip.enter(context, videoAspect) },
-                    )
+                    if (TubeSettingsStore.overlayPipButton) {
+                        TubeOverlayIconButton(
+                            icon = Icons.Rounded.PictureInPicture,
+                            description = "Picture in picture",
+                            onClick = { Pip.enter(context, videoAspect) },
+                        )
+                    }
+                    if (TubeSettingsStore.overlayCaptionsButton) {
+                        TubeOverlayIconButton(
+                            icon = if (captionTrack != null) {
+                                Icons.Rounded.ClosedCaption
+                            } else {
+                                Icons.Outlined.ClosedCaption
+                            },
+                            description = "Subtitles: " +
+                                (captionTrack?.label ?: "Off"),
+                            tint = if (captionTrack != null) {
+                                MhTubeAccent
+                            } else {
+                                Color.White
+                            },
+                            onClick = { cycleCaptions() },
+                        )
+                    }
                     TubeOverlayIconButton(
                         icon = when (resizeMode) {
                             1 -> Icons.Rounded.Fullscreen
@@ -1532,15 +1551,17 @@ fun TubeWatchScreen(
                         tint = if (sleepMinutes > 0) MhTubeAccent else Color.White,
                         onClick = { cycleSleep() },
                     )
-                    TubeOverlayIconButton(
-                        icon = Icons.Rounded.Lock,
-                        description = "Lock controls",
-                        onClick = {
-                            touchLocked = true
-                            lockReveal = true
-                            playerSettingsOpen = false
-                        },
-                    )
+                    if (TubeSettingsStore.overlayLockButton) {
+                        TubeOverlayIconButton(
+                            icon = Icons.Rounded.Lock,
+                            description = "Lock controls",
+                            onClick = {
+                                touchLocked = true
+                                lockReveal = true
+                                playerSettingsOpen = false
+                            },
+                        )
+                    }
                     TubeOverlayIconButton(
                         icon = Icons.Rounded.Settings,
                         description = "Player settings",
@@ -3568,20 +3589,20 @@ internal fun TubeSubscribeControl(channelId: String, name: String) {
         } else {
             Box(
                 Modifier
-                    .heightIn(min = 32.dp)
+                    .height(32.dp)
                     .clip(RoundedCornerShape(50))
                     .background(MhTubeAccent)
                     .clickable {
                         TubeFollowStore.toggle(channelId, name)
                         toast("Subscribed to $name")
                     }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = "Subscribe",
                     color = Color.White,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                 )
             }

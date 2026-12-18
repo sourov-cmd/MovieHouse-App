@@ -7,7 +7,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
@@ -350,6 +354,61 @@ fun TubeVideoMiniPlayer(
                         tint = Color.White,
                         modifier = Modifier.size(30.dp),
                     )
+                }
+            }
+            // Skip back/forward 10s along the foot, when the setting
+            // asks for them (Flow's mini skip controls, default off;
+            // its next/previous pair needs a queue the mini has not
+            // got yet — named gap).
+            if (TubeSettingsStore.miniSkipControls) {
+                Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(bottom = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf(
+                        Icons.Rounded.Replay10 to -10_000L,
+                        Icons.Rounded.Forward10 to 10_000L,
+                    ).forEach { (icon, delta) ->
+                        Box(
+                            Modifier
+                                .size(36.dp)
+                                .clickable {
+                                    runCatching {
+                                        val d = player.duration
+                                        val to = (player.currentPosition + delta)
+                                            .coerceAtLeast(0L)
+                                        player.seekTo(
+                                            if (d > 0) to.coerceAtMost(d - 1_000)
+                                            else to,
+                                        )
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.55f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = if (delta < 0) {
+                                        "Skip back 10 seconds"
+                                    } else {
+                                        "Skip forward 10 seconds"
+                                    },
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
             // The 2dp progress line along the foot.

@@ -470,6 +470,43 @@ fun TubeSettingsScreen(
                     onPick = { TubeSettingsStore.setControlsAutoHide(it) },
                 )
                 TubeSettingsSwitchRow(
+                    title = "Ambient mode",
+                    body = "In fullscreen, the bars beside the video glow " +
+                        "with the video's own colours. The same switch " +
+                        "stands in the player's gear panel.",
+                    checked = TubeSettingsStore.ambientMode,
+                    onChange = { TubeSettingsStore.setAmbientMode(it) },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Captions button in fullscreen",
+                    body = "A captions button in the fullscreen top row; " +
+                        "tapping it steps through the subtitle tracks. " +
+                        "Off keeps subtitles in the gear panel only.",
+                    checked = TubeSettingsStore.overlayCaptionsButton,
+                    onChange = { TubeSettingsStore.setOverlayCaptionsButton(it) },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Picture in picture button in fullscreen",
+                    body = "The floating-window button in the fullscreen " +
+                        "top row. The gear panel keeps its own row either way.",
+                    checked = TubeSettingsStore.overlayPipButton,
+                    onChange = { TubeSettingsStore.setOverlayPipButton(it) },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Lock button in fullscreen",
+                    body = "The lock button in the fullscreen top row, " +
+                        "which hides every control until you unlock.",
+                    checked = TubeSettingsStore.overlayLockButton,
+                    onChange = { TubeSettingsStore.setOverlayLockButton(it) },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Mini player skip controls",
+                    body = "Skip back and forward 10 seconds along the foot " +
+                        "of the small floating video window.",
+                    checked = TubeSettingsStore.miniSkipControls,
+                    onChange = { TubeSettingsStore.setMiniSkipControls(it) },
+                )
+                TubeSettingsSwitchRow(
                     title = "Fullscreen turns landscape",
                     body = "Opening fullscreen turns the phone sideways. " +
                         "Off keeps the phone's own direction in fullscreen.",
@@ -486,6 +523,46 @@ fun TubeSettingsScreen(
             }
 
             TubeSettingsPage.CONTENT -> {
+                TubeSettingsSwitchRow(
+                    title = "Open keyboard in Search",
+                    body = "Opening Search raises the keyboard by itself, " +
+                        "ready to type.",
+                    checked = TubeSettingsStore.searchAutoKeyboard,
+                    onChange = { TubeSettingsStore.setSearchAutoKeyboard(it) },
+                )
+                TubeSettingsSection("Library shelves")
+                TubeSettingsSwitchRow(
+                    title = "History shelf",
+                    body = "The History shelf in the Library tab.",
+                    checked = TubeSettingsStore.showHistoryShelf,
+                    onChange = { TubeSettingsStore.setShowHistoryShelf(it) },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Playlists shelf",
+                    body = "The Playlists shelf in the Library tab.",
+                    checked = TubeSettingsStore.showPlaylistsShelf,
+                    onChange = { TubeSettingsStore.setShowPlaylistsShelf(it) },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Liked music shelf",
+                    body = "The Liked music shelf in the Library tab.",
+                    checked = TubeSettingsStore.showLikedMusicShelf,
+                    onChange = { TubeSettingsStore.setShowLikedMusicShelf(it) },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Downloads shelf",
+                    body = "The Downloads shelf in the Library tab. " +
+                        "Downloads themselves keep going either way.",
+                    checked = TubeSettingsStore.showDownloadsShelf,
+                    onChange = { TubeSettingsStore.setShowDownloadsShelf(it) },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Saved Shorts shelf",
+                    body = "The Saved Shorts shelf in the Library tab.",
+                    checked = TubeSettingsStore.showSavedShortsShelf,
+                    onChange = { TubeSettingsStore.setShowSavedShortsShelf(it) },
+                )
+                TubeSettingsSection("Home feed")
                 TubeSettingsSwitchRow(
                     title = "Hide Shorts in Home feed",
                     body = "Shorts rows are left out of the Home feed. " +

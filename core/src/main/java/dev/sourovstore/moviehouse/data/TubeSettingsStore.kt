@@ -80,6 +80,15 @@ object TubeSettingsStore {
     private val _lastDownloadSubtitleLanguage = mutableStateOf("")
     private val _searchGridMode = mutableStateOf(false)
     private val _searchAutoKeyboard = mutableStateOf(true)
+    private val _miniSkipControls = mutableStateOf(false)
+    private val _overlayCaptionsButton = mutableStateOf(false)
+    private val _overlayPipButton = mutableStateOf(true)
+    private val _overlayLockButton = mutableStateOf(true)
+    private val _showHistoryShelf = mutableStateOf(true)
+    private val _showPlaylistsShelf = mutableStateOf(true)
+    private val _showLikedMusicShelf = mutableStateOf(true)
+    private val _showDownloadsShelf = mutableStateOf(true)
+    private val _showSavedShortsShelf = mutableStateOf(true)
 
     /** The video quality a watch page opens with ("Auto" = best available). */
     val preferredQuality: String get() = _preferredQuality.value
@@ -128,6 +137,25 @@ object TubeSettingsStore {
 
     /** Opening Search raises the keyboard by itself (Flow's default: on). */
     val searchAutoKeyboard: Boolean get() = _searchAutoKeyboard.value
+
+    /** The video mini shows skip back/forward 10s (Flow's default: off). */
+    val miniSkipControls: Boolean get() = _miniSkipControls.value
+
+    /** A captions button stands in the fullscreen top row (Flow: off). */
+    val overlayCaptionsButton: Boolean get() = _overlayCaptionsButton.value
+
+    /** A PiP button stands in the fullscreen top row (shown, as before). */
+    val overlayPipButton: Boolean get() = _overlayPipButton.value
+
+    /** A lock button stands in the fullscreen top row (shown, as before). */
+    val overlayLockButton: Boolean get() = _overlayLockButton.value
+
+    /** Library shelves shown or hidden (Flow's library settings). */
+    val showHistoryShelf: Boolean get() = _showHistoryShelf.value
+    val showPlaylistsShelf: Boolean get() = _showPlaylistsShelf.value
+    val showLikedMusicShelf: Boolean get() = _showLikedMusicShelf.value
+    val showDownloadsShelf: Boolean get() = _showDownloadsShelf.value
+    val showSavedShortsShelf: Boolean get() = _showSavedShortsShelf.value
 
     /** The speed a watch page opens at; a pick on the page is kept here. */
     val playbackSpeed: Float get() = _playbackSpeed.value
@@ -216,6 +244,16 @@ object TubeSettingsStore {
             sp.getString(K_LAST_DOWNLOAD_SUBTITLE, "") ?: ""
         _searchGridMode.value = sp.getBoolean(K_SEARCH_GRID_MODE, false)
         _searchAutoKeyboard.value = sp.getBoolean(K_SEARCH_AUTO_KEYBOARD, true)
+        _miniSkipControls.value = sp.getBoolean(K_MINI_SKIP_CONTROLS, false)
+        _overlayCaptionsButton.value =
+            sp.getBoolean(K_OVERLAY_CAPTIONS_BUTTON, false)
+        _overlayPipButton.value = sp.getBoolean(K_OVERLAY_PIP_BUTTON, true)
+        _overlayLockButton.value = sp.getBoolean(K_OVERLAY_LOCK_BUTTON, true)
+        _showHistoryShelf.value = sp.getBoolean(K_SHELF_HISTORY, true)
+        _showPlaylistsShelf.value = sp.getBoolean(K_SHELF_PLAYLISTS, true)
+        _showLikedMusicShelf.value = sp.getBoolean(K_SHELF_LIKED_MUSIC, true)
+        _showDownloadsShelf.value = sp.getBoolean(K_SHELF_DOWNLOADS, true)
+        _showSavedShortsShelf.value = sp.getBoolean(K_SHELF_SAVED_SHORTS, true)
     }
 
     fun setPreferredQuality(quality: String) {
@@ -304,6 +342,53 @@ object TubeSettingsStore {
     fun setSearchAutoKeyboard(on: Boolean) {
         _searchAutoKeyboard.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_SEARCH_AUTO_KEYBOARD, on).apply()
+    }
+
+    fun setMiniSkipControls(on: Boolean) {
+        _miniSkipControls.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_MINI_SKIP_CONTROLS, on).apply()
+    }
+
+    fun setOverlayCaptionsButton(on: Boolean) {
+        _overlayCaptionsButton.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_OVERLAY_CAPTIONS_BUTTON, on).apply()
+        }
+    }
+
+    fun setOverlayPipButton(on: Boolean) {
+        _overlayPipButton.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_OVERLAY_PIP_BUTTON, on).apply()
+    }
+
+    fun setOverlayLockButton(on: Boolean) {
+        _overlayLockButton.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_OVERLAY_LOCK_BUTTON, on).apply()
+    }
+
+    fun setShowHistoryShelf(on: Boolean) {
+        _showHistoryShelf.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_SHELF_HISTORY, on).apply()
+    }
+
+    fun setShowPlaylistsShelf(on: Boolean) {
+        _showPlaylistsShelf.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_SHELF_PLAYLISTS, on).apply()
+    }
+
+    fun setShowLikedMusicShelf(on: Boolean) {
+        _showLikedMusicShelf.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_SHELF_LIKED_MUSIC, on).apply()
+    }
+
+    fun setShowDownloadsShelf(on: Boolean) {
+        _showDownloadsShelf.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_SHELF_DOWNLOADS, on).apply()
+    }
+
+    fun setShowSavedShortsShelf(on: Boolean) {
+        _showSavedShortsShelf.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_SHELF_SAVED_SHORTS, on).apply()
     }
 
     fun setLastDownloadSubtitleLanguage(language: String) {
@@ -479,6 +564,15 @@ object TubeSettingsStore {
     private const val K_LAST_DOWNLOAD_SUBTITLE = "last_download_subtitle_language"
     private const val K_SEARCH_GRID_MODE = "search_grid_mode"
     private const val K_SEARCH_AUTO_KEYBOARD = "search_auto_keyboard"
+    private const val K_MINI_SKIP_CONTROLS = "mini_skip_controls"
+    private const val K_OVERLAY_CAPTIONS_BUTTON = "overlay_captions_button"
+    private const val K_OVERLAY_PIP_BUTTON = "overlay_pip_button"
+    private const val K_OVERLAY_LOCK_BUTTON = "overlay_lock_button"
+    private const val K_SHELF_HISTORY = "shelf_history"
+    private const val K_SHELF_PLAYLISTS = "shelf_playlists"
+    private const val K_SHELF_LIKED_MUSIC = "shelf_liked_music"
+    private const val K_SHELF_DOWNLOADS = "shelf_downloads"
+    private const val K_SHELF_SAVED_SHORTS = "shelf_saved_shorts"
     private const val K_PLAYBACK_SPEED = "playback_speed"
     private const val K_BACKGROUND_PLAY = "background_play"
     private const val K_PICTURE_IN_PICTURE = "picture_in_picture"

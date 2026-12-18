@@ -58,6 +58,7 @@ import dev.sourovstore.moviehouse.data.TubeNoteStore
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubeRecapPeriod
 import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.data.TubeWatchStats
@@ -205,7 +206,7 @@ fun TubeLibraryScreen(
             }
 
             // History shelf.
-            item {
+            if (TubeSettingsStore.showHistoryShelf) item {
                 TubeLibraryShelfHeader(
                     icon = Icons.Outlined.History,
                     title = "History",
@@ -233,7 +234,7 @@ fun TubeLibraryScreen(
             }
 
             // Playlists shelf: local lists first, then saved albums/playlists.
-            item {
+            if (TubeSettingsStore.showPlaylistsShelf) item {
                 TubeLibraryShelfHeader(
                     icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
                     title = "Playlists",
@@ -293,7 +294,7 @@ fun TubeLibraryScreen(
             }
 
             // Liked music shelf: square album cards, a tap plays audio only.
-            item {
+            if (TubeSettingsStore.showLikedMusicShelf) item {
                 TubeLibraryShelfHeader(
                     icon = Icons.Outlined.FavoriteBorder,
                     title = "Liked music",
@@ -329,7 +330,7 @@ fun TubeLibraryScreen(
             }
 
             // Downloads: the engine's own rows (progress, pause/resume/delete).
-            item {
+            if (TubeSettingsStore.showDownloadsShelf) item {
                 TubeLibraryShelfHeader(
                     icon = Icons.Outlined.Download,
                     title = "Downloads",
@@ -338,7 +339,7 @@ fun TubeLibraryScreen(
             }
 
             // Saved Shorts shelf: portrait cards.
-            item {
+            if (TubeSettingsStore.showSavedShortsShelf) item {
                 TubeLibraryShelfHeader(
                     icon = Icons.Outlined.VideoLibrary,
                     title = "Saved Shorts",
