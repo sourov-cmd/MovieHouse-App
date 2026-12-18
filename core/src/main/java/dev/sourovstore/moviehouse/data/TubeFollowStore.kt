@@ -37,6 +37,10 @@ object TubeFollowStore {
     var groups: Map<String, Set<String>> by mutableStateOf(emptyMap())
         private set
 
+    /** Pinned channels, pin order first (Flow's quick-access pins). */
+    var pinnedIds: List<String> by mutableStateOf(emptyList())
+        private set
+
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
         followedIds = sp.getStringSet(K_IDS, emptySet())?.toSet().orEmpty()
@@ -57,6 +61,27 @@ object TubeFollowStore {
                 }
             }
             ?.toMap()?.toSortedMap().orEmpty()
+        pinnedIds = sp.getString(K_PINNED, null)
+            ?.split(SEP)?.filter { it.isNotBlank() }.orEmpty()
+    }
+
+    /** Pins a channel to the front of quick access, or unpins it. */
+    fun togglePin(channelId: String) {
+        pinnedIds = if (channelId in pinnedIds) {
+            pinnedIds - channelId
+        } else {
+            pinnedIds + channelId
+        }
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_PINNED, pinnedIds.joinToString(SEP)).apply()
+        }
+    }
+
+    /** Deletes a group; its channels stay followed, just ungrouped. */
+    fun deleteGroup(name: String) {
+        if (name !in groups) return
+        groups = (groups - name).toSortedMap()
+        persistGroups()
     }
 
     /** Turns one channel's bell on or off and persists it. */
@@ -116,11 +141,15 @@ object TubeFollowStore {
         if (channelId !in ids && channelId in notifyIds) {
             notifyIds = notifyIds - channelId
         }
+        if (channelId !in ids && channelId in pinnedIds) {
+            pinnedIds = pinnedIds - channelId
+        }
         if (::sp.isInitialized) {
             sp.edit()
                 .putStringSet(K_IDS, ids)
                 .putStringSet(K_NAMES, map.entries.map { "${it.key}$SEP${it.value}" }.toSet())
                 .putStringSet(K_NOTIFY, notifyIds)
+                .putString(K_PINNED, pinnedIds.joinToString(SEP))
                 .apply()
         }
     }
@@ -189,6 +218,7 @@ object TubeFollowStore {
     private const val K_NAMES = "followed_names"
     private const val K_NOTIFY = "notify_ids"
     private const val K_GROUPS = "channel_groups"
+    private const val K_PINNED = "pinned_ids"
     /** A separator no channel name carries, between the id and the name in one stored entry. */
     private const val SEP = "\u0001"
 }

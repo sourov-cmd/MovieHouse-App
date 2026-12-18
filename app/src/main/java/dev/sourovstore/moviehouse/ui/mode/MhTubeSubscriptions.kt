@@ -1,7 +1,13 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,11 +22,36 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PersonRemove
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Subscriptions
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,44 +74,47 @@ import dev.sourovstore.moviehouse.data.TubeChannel
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeFollowStore
+import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeNotificationStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
+import dev.sourovstore.moviehouse.ui.theme.MhSurface
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * MH TUBE — SUBSCRIPTIONS TAB (owner, 2026-12-10 — queue step 5, seventh screen)
+ * MH TUBE — SUBSCRIPTIONS TAB, shaped like Flow's (2026-12-18 round).
  * =============================================================================
- * The followed channels ([TubeFollowStore] — a local follow, since MH Tube
- * signs into no YouTube account) and their latest videos.
+ * Flow's screen (read first: SubscriptionsScreen, SubscriptionsFeedHeader,
+ * SubscriptionsQuickAccessRow, SubscriptionAvatars, SubscriptionsManageContent,
+ * SubscriptionManagerItem, SubscriptionChannelMenu, SubscriptionsEmptyState,
+ * SubscriptionsSorting): a "Quick access" row of channel avatars (pinned
+ * first, a divider after them, an "All" arrow item at the end opening manage
+ * mode, long-press to pin/unpin or open), a divider, then group chips
+ * (All, each group, Ungrouped) with an edit button for managing groups, then
+ * the feed. Manage mode is a search bar ("Search subscriptions ...") with a
+ * Sort channels menu (Default, Name (A–Z), Recently updated, Most watched),
+ * a channels count, and one row per channel with its bell and unsubscribe;
+ * unsubscribing offers Undo. The empty state is Flow's: big Subscriptions
+ * mark, "No Subscriptions Yet", "Subscribe to channels to see their latest
+ * videos here".
  *
- * There is no subscriptions feed for a visitor: YouTube's FEsubscriptions
- * feed needs a signed-in account, so this tab builds its feed itself — one
- * [TubeClient.channel] call per followed channel, grouped by channel, with
- * each channel's own "Show more" paging ([TubeClient.channelMore]). The
- * videos are NOT merged into one chronological list: the rows carry only a
- * relative published time ("2 days ago"), which cannot be ordered reliably,
- * so grouping is the honest shape — a merged list would pretend at an order
- * it does not have.
+ * Honest differences that stay: the feed is grouped by channel, not merged
+ * chronologically — our rows carry only a relative published time, so a
+ * merged order would pretend at a precision it does not have (the Recently
+ * updated sort reads that same relative text, which is enough to rank
+ * channels, not to interleave videos). No Posts chip, no music pill, no
+ * Shorts shelf and no grid/list toggle yet: no posts/music-subscription/
+ * shorts-shelf data layer behind them. The shell's own top bar stands above
+ * this screen, so Flow's "Subscriptions" title bar is not duplicated here.
  *
- * The top strip lists the followed channels (avatar + name, a tap opens the
- * channel screen); avatars fill in as each channel answers, since the store
- * keeps ids and names only. A channel that does not answer keeps its section
- * with a plain error and a Retry for that channel alone; the other sections
- * still show. Unfollowing a channel on its page removes it here the next
- * time the tab opens (the follow set is Compose state, so the tab notices).
- *
- * Loading a channel's first page also notes its new uploads into
- * [TubeNotificationStore] (queue step 5, notifications screen) — the first
- * check of a channel seeds silently, later checks notify what is new.
- *
- * The tab is kept in [TubeSubscriptionsMemory] so switching tabs — or
- * leaving the mode and coming back — does not reload it or lose the scroll
- * place; a changed follow set reloads.
+ * Data: one [TubeClient.channel] call per followed channel, each section
+ * paging with [TubeClient.channelMore]; new uploads are noted into
+ * [TubeNotificationStore]; the tab is kept in [TubeSubscriptionsMemory].
  */
 @Composable
 fun TubeSubscriptionsScreen(
@@ -99,6 +133,26 @@ fun TubeSubscriptionsScreen(
     }
     val scope = rememberCoroutineScope()
 
+    // Flow's screen state: manage mode, its search and sort, the picked
+    // group chip (null = All, UNGROUPED = no group), the groups dialog,
+    // and the undo offer after an unsubscribe.
+    var managing by remember { mutableStateOf(false) }
+    var manageQuery by remember { mutableStateOf("") }
+    var sortMode by remember { mutableStateOf(TubeSubSort.DEFAULT) }
+    var selectedGroup by remember { mutableStateOf<String?>(null) }
+    var groupsDialog by remember { mutableStateOf(false) }
+    var undo by remember { mutableStateOf<TubeSubUndo?>(null) }
+    LaunchedEffect(undo) {
+        if (undo != null) {
+            delay(5000)
+            undo = null
+        }
+    }
+    BackHandler(enabled = managing) {
+        managing = false
+        manageQuery = ""
+    }
+
     suspend fun loadAll(ids: List<String>) {
         if (loading) return
         loading = true
@@ -109,19 +163,11 @@ fun TubeSubscriptionsScreen(
             val page = TubeClient.channel(id)
             if (page != null) {
                 fresh += TubeSubSection(page.channel, page.videos, page.continuation, failed = false)
-                // A first page is also the moment new uploads are noticed:
-                // the store seeds a channel on its first check and notifies
-                // only the videos that appear after it (queue step 5,
-                // notifications screen). Paging (channelMore) never notes —
-                // those are older videos, not new uploads.
                 if (TubeSettingsStore.notifyUploads) {
                     TubeNotificationStore.noteVideos(page.channel, page.videos)
                 }
             } else {
-                // The channel did not answer: keep its section, marked
-                // failed, with the stored name — the rest still shows.
-                val known = stored[id]
-                    ?: TubeChannel(id, "", null, null, null)
+                val known = stored[id] ?: TubeChannel(id, "", null, null, null)
                 fresh += TubeSubSection(known, emptyList(), null, failed = true)
             }
             sections = fresh.toList()
@@ -157,8 +203,6 @@ fun TubeSubscriptionsScreen(
         pagingChannelId = section.channel.channelId
         val feed = TubeClient.channelMore(token)
         if (feed != null) {
-            // The next page can repeat the last row of the page before it;
-            // drop rows already on screen by their id.
             val have = section.videos.map { it.videoId }.toSet()
             val fresh = feed.items.filterIsInstance<TubeFeedItem.Video>().map { it.video }
                 .filterNot { it.videoId in have }
@@ -187,7 +231,6 @@ fun TubeSubscriptionsScreen(
         }
     }
 
-    // Where the list stood, so a tab switch lands back on the same row.
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = if (idsMatch) TubeSubscriptionsMemory.scrollIndex else 0,
         initialFirstVisibleItemScrollOffset = if (idsMatch) TubeSubscriptionsMemory.scrollOffset else 0,
@@ -197,44 +240,84 @@ fun TubeSubscriptionsScreen(
         TubeSubscriptionsMemory.scrollOffset = listState.firstVisibleItemScrollOffset
     }
 
-    // The strip reads the store (ids + names, always there); the fetched
-    // sections supply the avatars once each channel has answered.
     val followedChannels = TubeFollowStore.followedChannels()
     val avatars = sections.associate { it.channel.channelId to it.channel.thumbnailUrl }
+    val groups = TubeFollowStore.groups
+    // A picked group that was deleted falls back to All.
+    val pickedGroup = selectedGroup?.takeIf { it == UNGROUPED || it in groups }
+    val visibleSections = when (pickedGroup) {
+        null -> sections
+        UNGROUPED -> sections.filter { sec ->
+            groups.values.none { sec.channel.channelId in it }
+        }
+        else -> sections.filter { it.channel.channelId in (groups[pickedGroup] ?: emptySet()) }
+    }
 
     Box(
         Modifier
             .fillMaxSize()
             .background(MhBg),
-        contentAlignment = Alignment.Center,
     ) {
         when {
-            followedSorted.isEmpty() -> TubeSubscriptionsEmpty()
-            loading && sections.isEmpty() -> CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
-            failedAll -> TubeSubscriptionsError(onRetry = { scope.launch { loadAll(followedSorted) } })
+            followedSorted.isEmpty() && !managing -> TubeSubscriptionsEmpty()
+            managing -> TubeSubscriptionsManage(
+                channels = followedChannels,
+                avatars = avatars,
+                sections = sections,
+                query = manageQuery,
+                onQuery = { manageQuery = it },
+                sortMode = sortMode,
+                onSortMode = { sortMode = it },
+                onClose = {
+                    managing = false
+                    manageQuery = ""
+                },
+                onOpenChannel = onOpenChannel,
+                onUnsubscribe = { channel ->
+                    undo = TubeSubUndo(
+                        channel = channel,
+                        bellWasOn = channel.channelId in TubeFollowStore.notifyIds,
+                        wasPinned = channel.channelId in TubeFollowStore.pinnedIds,
+                    )
+                    TubeFollowStore.toggle(channel.channelId, channel.name)
+                },
+            )
+            loading && sections.isEmpty() -> Box(
+                Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+            }
+            failedAll -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                TubeSubscriptionsError(onRetry = { scope.launch { loadAll(followedSorted) } })
+            }
             else -> LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
             ) {
-                // The followed channels: avatar + name, a tap opens the channel.
-                item(key = "strip") {
-                    LazyRow(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(top = 12.dp, bottom = 4.dp),
-                    ) {
-                        item { Spacer(Modifier.width(12.dp)) }
-                        items(followedChannels, key = { it.channelId }) { channel ->
-                            TubeSubStripItem(
-                                channel = channel,
-                                avatarUrl = avatars[channel.channelId],
-                                onOpen = { onOpenChannel(channel) },
-                            )
-                        }
-                        item { Spacer(Modifier.width(12.dp)) }
+                item(key = "header") {
+                    TubeSubsFeedHeader(
+                        channels = followedChannels,
+                        avatars = avatars,
+                        groups = groups,
+                        pickedGroup = pickedGroup,
+                        onPickGroup = { selectedGroup = it },
+                        onOpenChannel = onOpenChannel,
+                        onViewAll = { managing = true },
+                        onManageGroups = { groupsDialog = true },
+                    )
+                }
+                if (visibleSections.isEmpty() && sections.isNotEmpty()) {
+                    item(key = "group-empty") {
+                        Text(
+                            text = "No channels in this group yet.",
+                            color = MhTextSecondary,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+                        )
                     }
                 }
-                sections.forEach { section ->
+                visibleSections.forEach { section ->
                     val id = section.channel.channelId
                     item(key = "h:$id") {
                         TubeSubSectionHeader(section.channel) { onOpenChannel(section.channel) }
@@ -313,39 +396,611 @@ fun TubeSubscriptionsScreen(
                 item { Spacer(Modifier.height(8.dp)) }
             }
         }
+
+        // Flow's unsubscribe snackbar: "Unsubscribed from X" with Undo.
+        val offer = undo
+        if (offer != null) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MhCard)
+                    .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Unsubscribed from ${offer.channel.name.ifBlank { "channel" }}",
+                    color = MhTextPrimary,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = {
+                    TubeFollowStore.toggle(offer.channel.channelId, offer.channel.name)
+                    if (offer.bellWasOn) {
+                        TubeFollowStore.setNotify(offer.channel.channelId, true)
+                    }
+                    if (offer.wasPinned &&
+                        offer.channel.channelId !in TubeFollowStore.pinnedIds
+                    ) {
+                        TubeFollowStore.togglePin(offer.channel.channelId)
+                    }
+                    undo = null
+                }) {
+                    Text("Undo", color = MhTubeAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    if (groupsDialog) {
+        TubeSubsGroupsDialog(onDismiss = { groupsDialog = false })
     }
 }
 
-/** One followed channel in the top strip: round avatar (or its initial), name below. */
+private const val UNGROUPED = "__ungrouped__"
+
+private data class TubeSubUndo(
+    val channel: TubeChannel,
+    val bellWasOn: Boolean,
+    val wasPinned: Boolean,
+)
+
+/** Flow's Sort channels menu, in Flow's order. */
+private enum class TubeSubSort(val label: String) {
+    DEFAULT("Default"),
+    NAME_ASC("Name (A–Z)"),
+    RECENTLY_UPDATED("Recently updated"),
+    MOST_WATCHED("Most watched"),
+}
+
+/**
+ * Flow's feed header: "Quick access" avatar row (pinned first, divider,
+ * "All" arrow at the end), a divider, then the group chip row with the
+ * edit button that manages groups.
+ */
 @Composable
-private fun TubeSubStripItem(channel: TubeChannel, avatarUrl: String?, onOpen: () -> Unit) {
+private fun TubeSubsFeedHeader(
+    channels: List<TubeChannel>,
+    avatars: Map<String, String?>,
+    groups: Map<String, Set<String>>,
+    pickedGroup: String?,
+    onPickGroup: (String?) -> Unit,
+    onOpenChannel: (TubeChannel) -> Unit,
+    onViewAll: () -> Unit,
+    onManageGroups: () -> Unit,
+) {
+    val pinnedIds = TubeFollowStore.pinnedIds.filter { id -> channels.any { it.channelId == id } }
+    val byId = channels.associateBy { it.channelId }
+    val pinned = pinnedIds.mapNotNull { byId[it] }
+    val rest = channels.filter { it.channelId !in pinnedIds }
+
+    Column(Modifier.padding(top = 8.dp, bottom = 12.dp)) {
+        Text(
+            text = "Quick access",
+            color = MhTextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+        LazyRow(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item { Spacer(Modifier.width(0.dp)) }
+            items(pinned, key = { "pin:${it.channelId}" }) { channel ->
+                TubeSubStripItem(
+                    channel = channel,
+                    avatarUrl = avatars[channel.channelId],
+                    isPinned = true,
+                    onOpen = { onOpenChannel(channel) },
+                )
+            }
+            if (pinned.isNotEmpty() && rest.isNotEmpty()) {
+                item(key = "pin-divider") {
+                    VerticalDivider(
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .height(40.dp),
+                        color = MhCard,
+                    )
+                }
+            }
+            items(rest, key = { it.channelId }) { channel ->
+                TubeSubStripItem(
+                    channel = channel,
+                    avatarUrl = avatars[channel.channelId],
+                    isPinned = false,
+                    onOpen = { onOpenChannel(channel) },
+                )
+            }
+            item(key = "view-all") {
+                Column(
+                    Modifier
+                        .width(64.dp)
+                        .clickable { onViewAll() },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(MhCard),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "All",
+                            tint = MhTextSecondary,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "All",
+                        color = MhTextPrimary,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+            item { Spacer(Modifier.width(0.dp)) }
+        }
+    }
+    HorizontalDivider(color = MhCard)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TubeSubsChip("All", picked = pickedGroup == null) { onPickGroup(null) }
+        groups.keys.forEach { name ->
+            TubeSubsChip(name, picked = pickedGroup == name) { onPickGroup(name) }
+        }
+        val anyUngrouped = channels.any { ch -> groups.values.none { ch.channelId in it } }
+        if (groups.isNotEmpty() && anyUngrouped) {
+            TubeSubsChip("Ungrouped", picked = pickedGroup == UNGROUPED) {
+                onPickGroup(UNGROUPED)
+            }
+        }
+        IconButton(onClick = onManageGroups, modifier = Modifier.size(32.dp)) {
+            Icon(
+                Icons.Filled.Edit,
+                contentDescription = "Manage Groups",
+                tint = MhTextSecondary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+/** One group chip, the Home chip shape: picked grey-filled, else outlined. */
+@Composable
+private fun TubeSubsChip(label: String, picked: Boolean, onPick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (picked) Color(0xFF3D3D3D) else Color.Transparent)
+            .border(
+                width = 1.dp,
+                color = if (picked) Color(0xFF3D3D3D) else Color(0xFF3A3A3A),
+                shape = RoundedCornerShape(8.dp),
+            )
+            .clickable { onPick() }
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = MhTextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Manage groups: create a group, see each group's size, delete one. */
+@Composable
+private fun TubeSubsGroupsDialog(onDismiss: () -> Unit) {
+    var newName by remember { mutableStateOf("") }
+    val groups = TubeFollowStore.groups
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MhSurface,
+        title = { Text("Manage Groups", color = MhTextPrimary, fontSize = 17.sp) },
+        text = {
+            Column {
+                if (groups.isEmpty()) {
+                    Text(
+                        "No groups yet",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                groups.forEach { (name, ids) ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = name,
+                            color = MhTextPrimary,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "${ids.size}",
+                            color = MhTextSecondary,
+                            fontSize = 13.sp,
+                        )
+                        IconButton(onClick = { TubeFollowStore.deleteGroup(name) }) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = "Delete group $name",
+                                tint = MhTextSecondary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    placeholder = { Text("New Group", color = MhTextSecondary) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    TubeFollowStore.createGroup(newName)
+                    newName = ""
+                },
+                enabled = newName.isNotBlank(),
+            ) {
+                Text("Create", color = MhTubeAccent, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = MhTextPrimary)
+            }
+        },
+    )
+}
+
+/**
+ * Flow's manage mode: search bar with the Sort channels menu, the channels
+ * count, then one row per channel (48dp avatar, name, bell, unsubscribe).
+ */
+@Composable
+private fun TubeSubscriptionsManage(
+    channels: List<TubeChannel>,
+    avatars: Map<String, String?>,
+    sections: List<TubeSubSection>,
+    query: String,
+    onQuery: (String) -> Unit,
+    sortMode: TubeSubSort,
+    onSortMode: (TubeSubSort) -> Unit,
+    onClose: () -> Unit,
+    onOpenChannel: (TubeChannel) -> Unit,
+    onUnsubscribe: (TubeChannel) -> Unit,
+) {
+    var sortMenu by remember { mutableStateOf(false) }
+    val sorted = remember(channels, sortMode, sections) {
+        when (sortMode) {
+            TubeSubSort.DEFAULT -> channels
+            TubeSubSort.NAME_ASC -> channels.sortedBy { it.name.lowercase() }
+            TubeSubSort.RECENTLY_UPDATED -> {
+                val ageById = sections.associate { sec ->
+                    sec.channel.channelId to
+                        (sec.videos.firstOrNull()?.publishedText?.let(::tubePublishedAgeMinutes)
+                            ?: Long.MAX_VALUE)
+                }
+                channels.sortedBy { ageById[it.channelId] ?: Long.MAX_VALUE }
+            }
+            TubeSubSort.MOST_WATCHED -> {
+                val counts = TubeHistoryStore.history.groupingBy { it.channelName }.eachCount()
+                channels.sortedByDescending { counts[it.name] ?: 0 }
+            }
+        }
+    }
+    val filtered = if (query.isBlank()) {
+        sorted
+    } else {
+        sorted.filter { it.name.contains(query, ignoreCase = true) }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onClose) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = MhTextPrimary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Row(
+                Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MhCard)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Filled.Search,
+                    contentDescription = null,
+                    tint = MhTextSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) {
+                        Text(
+                            "Search subscriptions ...",
+                            color = MhTextSecondary,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                        )
+                    }
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = query,
+                        onValueChange = onQuery,
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            color = MhTextPrimary,
+                            fontSize = 14.sp,
+                        ),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(MhTubeAccent),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onQuery("") }, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = "Clear",
+                            tint = MhTextSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+            Box {
+                IconButton(onClick = { sortMenu = true }) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Sort,
+                        contentDescription = "Sort channels",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = sortMenu,
+                    onDismissRequest = { sortMenu = false },
+                    modifier = Modifier.background(MhSurface),
+                ) {
+                    Text(
+                        text = "Sort channels",
+                        color = MhTextSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    TubeSubSort.entries.forEach { mode ->
+                        DropdownMenuItem(
+                            text = { Text(mode.label, color = MhTextPrimary, fontSize = 14.sp) },
+                            onClick = {
+                                onSortMode(mode)
+                                sortMenu = false
+                            },
+                            trailingIcon = if (sortMode == mode) {
+                                {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = MhTextPrimary,
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 4.dp,
+                bottom = 16.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "count") {
+                Text(
+                    text = if (filtered.size == 1) "1 channel" else "${filtered.size} channels",
+                    color = MhTextSecondary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
+            items(filtered, key = { it.channelId }) { channel ->
+                TubeSubManageRow(
+                    channel = channel,
+                    avatarUrl = avatars[channel.channelId],
+                    onOpen = { onOpenChannel(channel) },
+                    onUnsubscribe = { onUnsubscribe(channel) },
+                )
+            }
+            if (filtered.isEmpty()) {
+                item(key = "none") {
+                    Text(
+                        text = "No subscriptions found",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One manage row: 48dp avatar, semibold name, bell toggle, unsubscribe. */
+@Composable
+private fun TubeSubManageRow(
+    channel: TubeChannel,
+    avatarUrl: String?,
+    onOpen: () -> Unit,
+    onUnsubscribe: () -> Unit,
+) {
+    val bellOn = channel.channelId in TubeFollowStore.notifyIds
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MhSurface)
+            .clickable { onOpen() }
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TubeSubAvatar(channel.name, avatarUrl, 48)
+        Spacer(Modifier.width(16.dp))
+        Text(
+            text = channel.name.ifBlank { "Channel" },
+            color = MhTextPrimary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        IconButton(onClick = { TubeFollowStore.setNotify(channel.channelId, !bellOn) }) {
+            Icon(
+                if (bellOn) Icons.Filled.Notifications else Icons.Outlined.NotificationsOff,
+                contentDescription = if (bellOn) "Notifications on" else "Notifications off",
+                tint = if (bellOn) MhTextPrimary else MhTextSecondary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        IconButton(onClick = onUnsubscribe) {
+            Icon(
+                Icons.Filled.PersonRemove,
+                contentDescription = "Unsubscribe",
+                tint = MhTextSecondary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+/** Round avatar, or the channel's initial while no picture is known. */
+@Composable
+private fun TubeSubAvatar(name: String, avatarUrl: String?, sizeDp: Int) {
+    Box(
+        Modifier
+            .size(sizeDp.dp)
+            .clip(CircleShape)
+            .background(MhCard),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!avatarUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = avatarUrl,
+                contentDescription = name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Text(
+                text = name.firstOrNull()?.uppercase() ?: "?",
+                color = MhTextPrimary,
+                fontSize = (sizeDp / 3).sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+/**
+ * One quick-access channel: 56dp avatar, name below. A long press opens
+ * Flow's channel menu (Pin/Unpin, Open channel).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TubeSubStripItem(
+    channel: TubeChannel,
+    avatarUrl: String?,
+    isPinned: Boolean,
+    onOpen: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
     Column(
         Modifier
             .width(64.dp)
-            .clickable { onOpen() }
-            .padding(horizontal = 4.dp),
+            .combinedClickable(onClick = onOpen, onLongClick = { menuOpen = true }),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier
-                .size(56.dp)
-                .clip(CircleShape)
-                .background(MhCard),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (!avatarUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = avatarUrl,
-                    contentDescription = channel.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+        Box {
+            TubeSubAvatar(channel.name, avatarUrl, 56)
+            DropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                modifier = Modifier.background(MhSurface),
+            ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (isPinned) "Unpin channel" else "Pin channel",
+                            color = MhTextPrimary,
+                            fontSize = 14.sp,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Outlined.PushPin,
+                            contentDescription = null,
+                            tint = MhTextPrimary,
+                        )
+                    },
+                    onClick = {
+                        menuOpen = false
+                        TubeFollowStore.togglePin(channel.channelId)
+                    },
                 )
-            } else {
-                Text(
-                    text = channel.name.firstOrNull()?.uppercase() ?: "?",
-                    color = MhTextPrimary,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
+                DropdownMenuItem(
+                    text = { Text("Open channel", color = MhTextPrimary, fontSize = 14.sp) },
+                    onClick = {
+                        menuOpen = false
+                        onOpen()
+                    },
                 )
             }
         }
@@ -371,29 +1026,7 @@ private fun TubeSubSectionHeader(channel: TubeChannel, onOpen: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(MhCard),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (!channel.thumbnailUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = channel.thumbnailUrl,
-                    contentDescription = channel.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Text(
-                    text = channel.name.firstOrNull()?.uppercase() ?: "?",
-                    color = MhTextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
+        TubeSubAvatar(channel.name, channel.thumbnailUrl, 40)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -413,24 +1046,36 @@ private fun TubeSubSectionHeader(channel: TubeChannel, onOpen: () -> Unit) {
     }
 }
 
-/** No followed channels yet: plain words, and where to follow one. */
+/** Flow's empty state: the Subscriptions mark, then its two lines. */
 @Composable
 private fun TubeSubscriptionsEmpty() {
     Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(horizontal = 32.dp),
+        verticalArrangement = Arrangement.Center,
     ) {
+        Icon(
+            Icons.Filled.Subscriptions,
+            contentDescription = null,
+            tint = MhTubeAccent.copy(alpha = 0.5f),
+            modifier = Modifier
+                .size(80.dp)
+                .padding(bottom = 16.dp),
+        )
         Text(
-            text = "No subscriptions yet",
+            text = "No Subscriptions Yet",
             color = MhTextPrimary,
-            fontSize = 17.sp,
+            fontSize = 24.sp,
             fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Channels you follow will appear here. Open a channel and tap Subscribe to follow it.",
+            text = "Subscribe to channels to see their latest videos here",
             color = MhTextSecondary,
-            fontSize = 14.sp,
+            fontSize = 16.sp,
             textAlign = TextAlign.Center,
         )
     }
@@ -465,6 +1110,26 @@ private fun TubeSubscriptionsError(onRetry: () -> Unit) {
     }
 }
 
+/**
+ * A relative published time ("3 days ago", "Streamed 2 hours ago") as an
+ * age in minutes, for ranking channels by their newest upload. Unknown
+ * shapes rank last.
+ */
+private fun tubePublishedAgeMinutes(text: String): Long {
+    val match = Regex("""(\d+)\s+(minute|hour|day|week|month|year)""").find(text.lowercase())
+        ?: return Long.MAX_VALUE
+    val amount = match.groupValues[1].toLongOrNull() ?: return Long.MAX_VALUE
+    val unitMinutes = when (match.groupValues[2]) {
+        "minute" -> 1L
+        "hour" -> 60L
+        "day" -> 60L * 24
+        "week" -> 60L * 24 * 7
+        "month" -> 60L * 24 * 30
+        else -> 60L * 24 * 365
+    }
+    return amount * unitMinutes
+}
+
 /** One followed channel's latest videos, with its next-page token and its own failed flag. */
 internal data class TubeSubSection(
     val channel: TubeChannel,
@@ -475,9 +1140,8 @@ internal data class TubeSubSection(
 
 /**
  * What the Subscriptions tab keeps across a tab switch or a trip out of the
- * mode — the same screen-level-memory shape as the Home feed, because this
- * app has no DI graph. A changed follow set is a different list, so it
- * reloads; the same set restores its sections and scroll place.
+ * mode. A changed follow set reloads; the same set restores its sections
+ * and scroll place.
  */
 internal object TubeSubscriptionsMemory {
     var followedIds: List<String> = emptyList()
