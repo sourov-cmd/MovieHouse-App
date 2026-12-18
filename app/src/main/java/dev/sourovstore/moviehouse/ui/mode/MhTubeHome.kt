@@ -5,7 +5,10 @@ import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,10 +19,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -383,7 +389,7 @@ fun TubeHomeFeed(
     }
 
     // Where the list stood, so a tab switch lands back on the same row.
-    val listState = rememberLazyListState(
+    val listState = rememberLazyGridState(
         initialFirstVisibleItemIndex = TubeHomeMemory.scrollIndex,
         initialFirstVisibleItemScrollOffset = TubeHomeMemory.scrollOffset,
     )
@@ -505,12 +511,12 @@ fun TubeHomeFeed(
             contentAlignment = Alignment.Center,
         ) {
             when {
-                activeTopic != null && topicLoading -> TubeFeedSkeleton()
+                activeTopic != null && topicLoading -> TubeHomeSkeleton()
                 activeTopic != null && topicFailed -> TubeFeedError(
                     onRetry = { scope.launch { loadTopic(activeTopic) } },
                 )
                 activeTopic != null && displayed.isEmpty() && beforeHidden.isEmpty() -> TubeTopicEmpty(activeTopic)
-                activeMix != null && mixLoading -> TubeFeedSkeleton()
+                activeMix != null && mixLoading -> TubeHomeSkeleton()
                 activeMix != null && mixFailed -> TubeFeedError(
                     onRetry = { scope.launch { loadMix(activeMix) } },
                 )
@@ -520,7 +526,7 @@ fun TubeHomeFeed(
                     paging = mixPaging,
                     onLoadMore = { scope.launch { loadMixMore(activeMix) } },
                 )
-                loading && activeTopic == null && activeMix == null -> TubeFeedSkeleton()
+                loading && activeTopic == null && activeMix == null -> TubeHomeSkeleton()
                 failed && activeTopic == null && activeMix == null ->
                     TubeFeedError(onRetry = { scope.launch { loadFirst() } })
                 items.isEmpty() && activeTopic == null && activeMix == null -> TubeFeedEmpty()
@@ -549,63 +555,158 @@ fun TubeHomeFeed(
                     paging = paging,
                     onLoadMore = { scope.launch { loadMore() } },
                 )
-                else -> LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(
-                        homeRows,
-                        key = { row ->
-                            when (row) {
-                                is TubeHomeRow.Item -> row.item.key()
-                                is TubeHomeRow.Shorts -> "shorts:" + row.videos.first().videoId
-                            }
+                else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                    // The feed stands by the same plan Flow gives every
+                    // feed: Grid fills as many columns as the width and
+                    // the Feed columns setting say (one on a phone),
+                    // List is thumbnail-left rows; a Shorts shelf and a
+                    // channel row span their row, and a grid row that
+                    // cannot be filled gives its trailing cards a full
+                    // thumbnail-left row each.
+                    val plan = tubeFeedGridPlan(
+                        widthDp = maxWidth.value,
+                        listMode = TubeSettingsStore.homeViewMode ==
+                            TubeSettingsStore.HOME_VIEW_LIST,
+                        spansOwnRow = homeRows.map { row ->
+                            row is TubeHomeRow.Shorts ||
+                                (row is TubeHomeRow.Item &&
+                                    (row.item is TubeFeedItem.Channel ||
+                                        row.item is TubeFeedItem.Shelf))
                         },
-                    ) { row ->
-                        when (row) {
-                            is TubeHomeRow.Shorts -> TubeShortsShelf(
-                                videos = row.videos,
-                                onHideNotice = { hiddenNotice = it },
-                                onOpen = onOpenVideo,
-                            )
-                            is TubeHomeRow.Item -> when (val item = row.item) {
-                                is TubeFeedItem.Video -> TubeVideoRow(
-                                    item.video,
-                                    onOpenChannel = onOpenChannel,
-                                    onHideNotice = { hiddenNotice = it },
-                                ) { onOpenVideo(item.video) }
-                                is TubeFeedItem.Channel -> TubeChannelRow(
-                                    item.channel,
-                                    onHideNotice = { hiddenNotice = it },
-                                ) { onOpenChannel(item.channel) }
-                                is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) { onOpenPlaylist(item.playlist) }
-                                // Search strips never stand on Home.
-                                is TubeFeedItem.Shelf -> Unit
-                            }
-                        }
+                        includeLastRun = (activeTopic?.let { topicContinuation }
+                            ?: activeMix?.let { mixContinuation }
+                            ?: continuation) == null,
+                    )
+                    val sidePadding = when {
+                        plan.dense -> 4.dp
+                        plan.columns == 1 && plan.isCompact && !plan.listMode -> 0.dp
+                        else -> 12.dp
                     }
-                    if (paging || topicPaging || mixPaging) {
-                        item {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 14.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                CircularProgressIndicator(
-                                    color = MhTubeAccent,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(18.dp),
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(plan.columns),
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = sidePadding,
+                            end = sidePadding,
+                            top = 4.dp,
+                            bottom = 8.dp,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(
+                            if (plan.dense) 8.dp else 12.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(
+                            plan.rowSpacingDp.dp,
+                        ),
+                    ) {
+                        gridItemsIndexed(
+                            homeRows,
+                            key = { _, row ->
+                                when (row) {
+                                    is TubeHomeRow.Item -> row.item.key()
+                                    is TubeHomeRow.Shorts ->
+                                        "shorts:" + row.videos.first().videoId
+                                }
+                            },
+                            span = { index, row ->
+                                if (
+                                    row is TubeHomeRow.Shorts ||
+                                    index in plan.partialRows ||
+                                    (row is TubeHomeRow.Item &&
+                                        (row.item is TubeFeedItem.Channel ||
+                                            row.item is TubeFeedItem.Shelf))
+                                ) {
+                                    GridItemSpan(maxLineSpan)
+                                } else {
+                                    GridItemSpan(1)
+                                }
+                            },
+                        ) { index, row ->
+                            when (row) {
+                                is TubeHomeRow.Shorts -> TubeShortsShelf(
+                                    videos = row.videos,
+                                    onHideNotice = { hiddenNotice = it },
+                                    onOpen = onOpenVideo,
                                 )
+                                is TubeHomeRow.Item -> when (val item = row.item) {
+                                    is TubeFeedItem.Video -> when {
+                                        plan.isListCard(index) -> TubeSearchListRow(
+                                            video = item.video,
+                                            thumbnailWidthDp =
+                                                plan.listThumbnailWidthDp,
+                                        ) { onOpenVideo(item.video) }
+                                        plan.columns == 1 -> TubeVideoRow(
+                                            item.video,
+                                            onOpenChannel = onOpenChannel,
+                                            onHideNotice = { hiddenNotice = it },
+                                        ) { onOpenVideo(item.video) }
+                                        else -> TubeSearchGridCard(item.video) {
+                                            onOpenVideo(item.video)
+                                        }
+                                    }
+                                    is TubeFeedItem.Channel -> TubeChannelRow(
+                                        item.channel,
+                                        onHideNotice = { hiddenNotice = it },
+                                    ) { onOpenChannel(item.channel) }
+                                    is TubeFeedItem.Playlist ->
+                                        if (plan.isListCard(index) ||
+                                            plan.columns == 1
+                                        ) {
+                                            TubePlaylistRow(item.playlist) {
+                                                onOpenPlaylist(item.playlist)
+                                            }
+                                        } else {
+                                            TubeSearchPlaylistCard(item.playlist) {
+                                                onOpenPlaylist(item.playlist)
+                                            }
+                                        }
+                                    // Search strips never stand on Home.
+                                    is TubeFeedItem.Shelf -> Unit
+                                }
+                            }
+                        }
+                        if (paging || topicPaging || mixPaging) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 14.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = MhTubeAccent,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         }
                     }
-                    item { Spacer(Modifier.height(8.dp)) }
                 }
             }
         }
         hiddenNotice?.let { notice ->
             TubeHiddenNoticeBar(notice) { hiddenNotice = null }
+        }
+    }
+}
+
+/** First-load placeholders in the same plan the Home feed will land in. */
+@Composable
+private fun TubeHomeSkeleton() {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val plan = tubeFeedGridPlan(
+            widthDp = maxWidth.value,
+            listMode = TubeSettingsStore.homeViewMode ==
+                TubeSettingsStore.HOME_VIEW_LIST,
+            spansOwnRow = emptyList(),
+            includeLastRun = true,
+        )
+        when {
+            plan.listMode || (plan.columns == 1 && !plan.isCompact) ->
+                TubeListRowSkeleton()
+            plan.columns > 1 -> TubeGridSkeleton(columns = plan.columns)
+            else -> TubeFeedSkeleton()
         }
     }
 }

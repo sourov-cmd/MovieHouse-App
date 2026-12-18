@@ -1509,7 +1509,7 @@ private fun TubeSearchResultsSkeleton() {
  * title and the channel/views/date line beside it.
  */
 @Composable
-private fun TubeSearchListRow(
+internal fun TubeSearchListRow(
     video: TubeVideo,
     thumbnailWidthDp: Int,
     onOpen: () -> Unit,
@@ -1592,7 +1592,7 @@ private fun TubeSearchListRow(
 
 /** A playlist standing in a grid cell: stacked poster, title, channel. */
 @Composable
-private fun TubeSearchPlaylistCard(playlist: TubePlaylist, onOpen: () -> Unit) {
+internal fun TubeSearchPlaylistCard(playlist: TubePlaylist, onOpen: () -> Unit) {
     Column(Modifier.clickable { onOpen() }) {
         Box(
             Modifier
@@ -2292,7 +2292,7 @@ private fun TubeSearchPostCard(
 
 /** One video in the grid: picture with its length, title, channel and views. */
 @Composable
-private fun TubeSearchGridCard(video: TubeVideo, onOpen: () -> Unit) {
+internal fun TubeSearchGridCard(video: TubeVideo, onOpen: () -> Unit) {
     Column(Modifier.clickable { onOpen() }) {
         Box(
             Modifier

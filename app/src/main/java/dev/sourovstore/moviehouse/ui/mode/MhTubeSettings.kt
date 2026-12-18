@@ -413,6 +413,16 @@ fun TubeSettingsScreen(
                     enabled = TubeSettingsStore.shortsContent,
                 )
                 TubeSettingsChoiceRow(
+                    title = "Home view",
+                    body = "How the Home feed stands: a grid of cards, " +
+                        "or a list of thumbnail-left rows.",
+                    options = TubeSettingsStore.HOME_VIEW_OPTIONS,
+                    selected = TubeSettingsStore.homeViewMode,
+                    onPick = { TubeSettingsStore.setHomeViewMode(it) },
+                )
+                if (TubeSettingsStore.homeViewMode ==
+                    TubeSettingsStore.HOME_VIEW_GRID
+                ) TubeSettingsChoiceRow(
                     title = "Feed columns",
                     body = "How many cards stand on a feed row. Auto " +
                         "follows the screen width — one column on a " +

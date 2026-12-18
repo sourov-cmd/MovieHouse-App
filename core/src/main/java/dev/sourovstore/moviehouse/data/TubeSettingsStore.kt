@@ -83,6 +83,7 @@ object TubeSettingsStore {
     private val _lastDownloadSubtitleLanguage = mutableStateOf("")
     private val _searchGridMode = mutableStateOf(false)
     private val _feedColumns = mutableStateOf(FEED_COLUMNS_AUTO)
+    private val _homeViewMode = mutableStateOf(HOME_VIEW_GRID)
     private val _searchAutoKeyboard = mutableStateOf(true)
     private val _refreshHomeOnReselect = mutableStateOf(true)
     private val _loadingAnimation = mutableStateOf(LOADING_ANIMATION_PULSE)
@@ -163,6 +164,9 @@ object TubeSettingsStore {
 
     /** How many cards a feed row holds: Auto, or a pinned 1, 2 or 3 (Flow). */
     val feedColumns: String get() = _feedColumns.value
+
+    /** Home stands as a grid of cards or a list of rows (Flow, grid first). */
+    val homeViewMode: String get() = _homeViewMode.value
 
     /** Opening Search raises the keyboard by itself (Flow's default: on). */
     val searchAutoKeyboard: Boolean get() = _searchAutoKeyboard.value
@@ -366,6 +370,8 @@ object TubeSettingsStore {
         _searchGridMode.value = sp.getBoolean(K_SEARCH_GRID_MODE, false)
         _feedColumns.value = sp.getString(K_FEED_COLUMNS, FEED_COLUMNS_AUTO)
             ?.takeIf { it in FEED_COLUMNS_OPTIONS } ?: FEED_COLUMNS_AUTO
+        _homeViewMode.value = sp.getString(K_HOME_VIEW_MODE, HOME_VIEW_GRID)
+            ?.takeIf { it in HOME_VIEW_OPTIONS } ?: HOME_VIEW_GRID
         _searchAutoKeyboard.value = sp.getBoolean(K_SEARCH_AUTO_KEYBOARD, true)
         _refreshHomeOnReselect.value =
             sp.getBoolean(K_REFRESH_HOME_ON_RESELECT, true)
@@ -485,6 +491,12 @@ object TubeSettingsStore {
         if (option !in FEED_COLUMNS_OPTIONS) return
         _feedColumns.value = option
         if (::sp.isInitialized) sp.edit().putString(K_FEED_COLUMNS, option).apply()
+    }
+
+    fun setHomeViewMode(option: String) {
+        if (option !in HOME_VIEW_OPTIONS) return
+        _homeViewMode.value = option
+        if (::sp.isInitialized) sp.edit().putString(K_HOME_VIEW_MODE, option).apply()
     }
 
     fun setSearchAutoKeyboard(on: Boolean) {
@@ -807,6 +819,7 @@ object TubeSettingsStore {
     private const val K_LAST_DOWNLOAD_SUBTITLE = "last_download_subtitle_language"
     private const val K_SEARCH_GRID_MODE = "search_grid_mode"
     private const val K_FEED_COLUMNS = "feed_columns"
+    private const val K_HOME_VIEW_MODE = "home_view_mode"
     private const val K_SEARCH_AUTO_KEYBOARD = "search_auto_keyboard"
     private const val K_REFRESH_HOME_ON_RESELECT = "refresh_home_on_reselect"
     private const val K_LOADING_ANIMATION = "loading_animation"
@@ -850,6 +863,10 @@ object TubeSettingsStore {
 
     const val FEED_COLUMNS_AUTO = "Auto"
     val FEED_COLUMNS_OPTIONS: List<String> = listOf(FEED_COLUMNS_AUTO, "1", "2", "3")
+
+    const val HOME_VIEW_GRID = "Grid"
+    const val HOME_VIEW_LIST = "List"
+    val HOME_VIEW_OPTIONS: List<String> = listOf(HOME_VIEW_GRID, HOME_VIEW_LIST)
 
     const val LOADING_ANIMATION_PULSE = "Pulse"
     const val LOADING_ANIMATION_SUBTLE = "Subtle pulse"
