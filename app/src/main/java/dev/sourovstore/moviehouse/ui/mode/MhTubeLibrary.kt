@@ -1,14 +1,11 @@
 package dev.sourovstore.moviehouse.ui.mode
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Icon
-import androidx.compose.foundation.layout.size
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -16,12 +13,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.StickyNote2
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,15 +53,15 @@ import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeLikeStore
 import dev.sourovstore.moviehouse.data.TubeMusicSaveStore
-import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
-import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.data.TubeNoteKind
 import dev.sourovstore.moviehouse.data.TubeNoteStore
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubeRecapPeriod
+import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
+import dev.sourovstore.moviehouse.data.TubeSong
+import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.data.TubeWatchStats
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
-import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
@@ -58,45 +69,25 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 
 /**
- * MH TUBE — LIBRARY TAB (owner, 2026-12-10 — queue step 5, eighth screen)
+ * MH TUBE — LIBRARY TAB, Flow-shaped (2026-12-18 round)
  * =============================================================================
- * What the viewer has kept, all of it local — MH Tube signs into no YouTube
- * account, so nothing here comes from YouTube's side:
+ * Flow's Library (LibraryScreen / LibraryShelf / LibraryShelfCards /
+ * LibraryNavigationRow, read first; own code, no GPL copy) is not a stack of
+ * full lists: a Recap entry card on top, then one horizontal shelf per
+ * section — 20dp accent icon + bold title + chevron header, 220dp video
+ * cards (16:9 art, duration badge, one-line semibold title, channel under
+ * it), square album cards for music, an empty shelf as a surface card with
+ * the message inside — and a "Settings & Data" block of navigation rows
+ * (48dp circle icon, semibold title, subtitle, chevron).
  *
- * - History ([TubeHistoryStore]): the videos opened on the watch page,
- *   newest first, capped at 100. A row opens the video again; the X removes
- *   that one video, "Clear all" empties the list. Shorts are NOT in here:
- *   the reel never opens the watch page, and recording every swipe would
- *   flood the list (see the store's header).
- * - Liked Shorts ([TubeLikeStore]): the Shorts liked on the reel, as real
- *   rows with the title and poster kept when they were liked. A tap opens
- *   the short on the watch page — Home's Shorts rows do the same. The X
- *   unlikes it. In id order: the store keeps no liked-at time, so no
- *   recency order is pretended.
- * - Liked songs + Saved ([TubeMusicSaveStore], Music save): the songs
- *   liked in the full music player, newest first — a tap plays audio
- *   only in this tab's own mini player, the liked list as the queue,
- *   and unliking is the full player's Like again — and the albums /
- *   playlists saved from their own pages, a tap reopening them.
- * - Your playlists ([TubePlaylistStore]): the viewer's own local lists,
- *   newest first — created on the watch page's Save action or from here
- *   ("New playlist"), a tap opens the list's own detail screen. There is
- *   no YouTube-side list to create while signed out, and no list to show
- *   until a video can be saved into one.
- * - Notes ([TubeNoteStore]): the viewer's own notes about a video or a
- *   channel, written on the watch page or a channel page — a tap opens the
- *   Notes screen, where the full text and its moments live.
- * - Recap ([TubeWatchStatsStore]): what was actually watched and
- *   listened to, folded from the local watch-time ledger — a tap opens
- *   the Recap screen; the line shows this month so far.
- * - Downloads ([TubeDownloadsSection], night queue 1): videos saved for
- *   offline through the app's own download engine, with the engine's own
- *   progress and Pause / Resume / Delete; a finished one opens on the
- *   watch page and plays from the saved copy without the network.
- *
- * The scroll place survives a tab switch ([TubeLibraryMemory], the Home
- * feed's shape); the rows themselves come from the stores' Compose state,
- * so watching, liking or removing shows here without a reload.
+ * Our sections in Flow's order, from the stores we have: History,
+ * Playlists (the viewer's local lists plus saved albums/playlists),
+ * Liked music, Downloads, Saved Shorts (the Shorts liked on the reel),
+ * then Settings & Data with Notes. Flow also has Watch Later, Liked
+ * videos and Local media shelves; we have no such stores yet, so those
+ * shelves are a named gap, not faked. Shelf headers carry no chevron
+ * where we have no section page to open (History/Playlists keep their
+ * Clear all / New playlist actions instead).
  */
 internal object TubeLibraryMemory {
     var scrollIndex: Int = 0
@@ -119,12 +110,10 @@ fun TubeLibraryScreen(
     val savedCollections = TubeMusicSaveStore.collections
     val playlists = TubePlaylistStore.playlists
     val notes = TubeNoteStore.notes
-    // This month's recap, folded here so the row recomposes with the ledger.
     val monthRecap = TubeWatchStats.summarize(
         TubeWatchStatsStore.sessions, TubeRecapPeriod.MONTH,
     )
     var createOpen by remember { mutableStateOf(false) }
-    // The liked song now playing in this tab's mini player, if any.
     var currentSong by remember { mutableStateOf<TubeSong?>(null) }
     var queueSongs by remember { mutableStateOf<List<TubeSong>>(emptyList()) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -134,7 +123,6 @@ fun TubeLibraryScreen(
         TubeCreatePlaylistDialog(onDismiss = { createOpen = false })
     }
 
-    // Where the list stood, so a tab switch lands back on the same row.
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = TubeLibraryMemory.scrollIndex,
         initialFirstVisibleItemScrollOffset = TubeLibraryMemory.scrollOffset,
@@ -149,232 +137,278 @@ fun TubeLibraryScreen(
             .fillMaxSize()
             .background(MhBg),
     ) {
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .weight(1f)
-            .fillMaxWidth(),
-    ) {
-        item { Spacer(Modifier.height(8.dp)) }
-
-        // History, newest first.
-        item {
-            TubeLibrarySectionHeader(
-                title = "History",
-                actionLabel = if (history.isNotEmpty()) "Clear all" else null,
-                onAction = { TubeHistoryStore.clear() },
-            )
-        }
-        if (history.isEmpty()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            // Recap entry card, Flow's top card.
             item {
-                TubeLibraryEmptyLine("No history yet — videos you watch will appear here.")
+                val recapLine = if (monthRecap.sessions == 0) {
+                    "Your watch and listening recap"
+                } else {
+                    "This month: ${TubeWatchStats.formatWatchTime(monthRecap.totalSeconds)} watched • " +
+                        "${monthRecap.distinctVideos} ${if (monthRecap.distinctVideos == 1) "video" else "videos"}" +
+                        if (monthRecap.distinctSongs > 0) " • ${monthRecap.distinctSongs} songs" else ""
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(MhCard)
+                        .clickable { onOpenRecap() }
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MhTubeAccent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Insights,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "MH Tube Recap",
+                            color = MhTextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = recapLine,
+                            color = MhTextSecondary,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MhTextSecondary,
+                    )
+                }
             }
-        } else {
-            items(history, key = { it.videoId }) { entry ->
-                val video = entry.toVideo(formatWatchedAt(entry.watchedAt))
-                TubeLibraryVideoRow(
-                    video = video,
-                    onOpen = { onOpenVideo(video) },
-                    onRemove = { TubeHistoryStore.remove(entry.videoId) },
+
+            // History shelf.
+            item {
+                TubeLibraryShelfHeader(
+                    icon = Icons.Outlined.History,
+                    title = "History",
+                    actionLabel = if (history.isNotEmpty()) "Clear all" else null,
+                    onAction = { TubeHistoryStore.clear() },
                 )
-            }
-        }
-
-        // Liked Shorts, from the reel.
-        item {
-            Spacer(Modifier.height(24.dp))
-            TubeLibrarySectionHeader(title = "Liked Shorts")
-        }
-        if (liked.isEmpty()) {
-            item {
-                TubeLibraryEmptyLine("No liked Shorts yet — tap Like on a Short to keep it here.")
-            }
-        } else {
-            items(liked, key = { it.videoId }) { video ->
-                TubeLibraryVideoRow(
-                    video = video,
-                    onOpen = { onOpenVideo(video) },
-                    onRemove = { TubeLikeStore.toggle(video.videoId) },
-                )
-            }
-        }
-
-        // Liked songs (Music save): newest first, a tap plays audio
-        // only with the liked list as the queue.
-        item {
-            Spacer(Modifier.height(24.dp))
-            TubeLibrarySectionHeader(title = "Liked songs")
-        }
-        if (likedSongs.isEmpty()) {
-            item {
-                TubeLibraryEmptyLine("No liked songs yet — tap Like in the music player to keep a song here.")
-            }
-        } else {
-            items(likedSongs, key = { "likedsong:" + it.videoId }) { song ->
-                TubeMusicSongRow(
-                    song = song,
-                    playing = currentSong?.videoId == song.videoId && isPlaying,
-                    onOpen = {
-                        if (currentSong?.videoId == song.videoId) {
-                            audioControl.togglePlay?.invoke()
-                        } else {
-                            queueSongs = likedSongs
-                            currentSong = song
+                if (history.isEmpty()) {
+                    TubeLibraryEmptyShelf("Videos you watch will collect here.")
+                } else {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(history, key = { it.videoId }) { entry ->
+                            val video = entry.toVideo(formatWatchedAt(entry.watchedAt))
+                            TubeLibraryVideoCard(
+                                video = video,
+                                subtitle = video.channelName.ifBlank { formatWatchedAt(entry.watchedAt) },
+                                onOpen = { onOpenVideo(video) },
+                                onRemove = { TubeHistoryStore.remove(entry.videoId) },
+                            )
                         }
-                    },
-                    onOpenArtist = { id -> onOpenMusicArtist(id, song.artist) },
-                    onOpenAlbum = { id -> onOpenMusicAlbum(id, song.album ?: "") },
-                )
+                    }
+                }
             }
-        }
 
-        // Saved albums and playlists (Music save): a tap reopens the page.
-        item {
-            Spacer(Modifier.height(24.dp))
-            TubeLibrarySectionHeader(title = "Saved")
-        }
-        if (savedCollections.isEmpty()) {
+            // Playlists shelf: local lists first, then saved albums/playlists.
             item {
-                TubeLibraryEmptyLine("Nothing saved yet — tap Save on an album or playlist page to keep it here.")
-            }
-        } else {
-            items(
-                savedCollections,
-                key = { "saved:" + it.kind.name + ":" + it.id },
-            ) { collection ->
-                TubeSavedCollectionRow(
-                    collection = collection,
-                    onOpen = {
-                        if (collection.kind == TubeSavedCollectionKind.ALBUM) {
-                            onOpenMusicAlbum(collection.id, collection.title)
-                        } else {
-                            onOpenPlaylist(collection.id, collection.title)
+                TubeLibraryShelfHeader(
+                    icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
+                    title = "Playlists",
+                    actionLabel = "New playlist",
+                    onAction = { createOpen = true },
+                )
+                if (playlists.isEmpty() && savedCollections.isEmpty()) {
+                    TubeLibraryEmptyShelf("Playlists you create or save will collect here.")
+                } else {
+                    val firstArt = remember(playlists) {
+                        TubePlaylistStore.allItems()
+                            .groupBy { it.playlistId }
+                            .mapValues { (_, items) -> items.firstOrNull()?.thumbnailUrl }
+                    }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(playlists, key = { "list:" + it.playlistId }) { list ->
+                            val count = TubePlaylistStore.videoCount(list.playlistId)
+                            TubeLibraryArtCard(
+                                title = list.name,
+                                subtitle = "$count ${if (count == 1) "video" else "videos"}",
+                                thumbnailUrl = firstArt[list.playlistId],
+                                width = 220.dp,
+                                aspect = 16f / 9f,
+                                badge = count.toString(),
+                                onOpen = { onOpenLocalPlaylist(list.playlistId, list.name) },
+                            )
                         }
-                    },
-                )
+                        items(
+                            savedCollections,
+                            key = { "saved:" + it.kind.name + ":" + it.id },
+                        ) { collection ->
+                            TubeLibraryArtCard(
+                                title = collection.title,
+                                subtitle = if (collection.kind == TubeSavedCollectionKind.ALBUM) {
+                                    "Album"
+                                } else {
+                                    "Playlist"
+                                },
+                                thumbnailUrl = collection.thumbnailUrl,
+                                width = 124.dp,
+                                aspect = 1f,
+                                badge = null,
+                                onOpen = {
+                                    if (collection.kind == TubeSavedCollectionKind.ALBUM) {
+                                        onOpenMusicAlbum(collection.id, collection.title)
+                                    } else {
+                                        onOpenPlaylist(collection.id, collection.title)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
             }
-        }
 
-        // The viewer's own local lists (queue step 5, playlist screen):
-        // newest first, a tap opens the list's own detail screen.
-        item {
-            Spacer(Modifier.height(24.dp))
-            TubeLibrarySectionHeader(
-                title = "Your playlists",
-                actionLabel = "New playlist",
-                onAction = { createOpen = true },
-            )
-        }
-        if (playlists.isEmpty()) {
+            // Liked music shelf: square album cards, a tap plays audio only.
             item {
-                TubeLibraryEmptyLine("No playlists yet — save a video from the watch page, or create one here.")
-            }
-        } else {
-            items(playlists, key = { it.playlistId }) { list ->
-                TubeLibraryPlaylistRow(
-                    name = list.name,
-                    count = TubePlaylistStore.videoCount(list.playlistId),
-                    onOpen = { onOpenLocalPlaylist(list.playlistId, list.name) },
+                TubeLibraryShelfHeader(
+                    icon = Icons.Outlined.FavoriteBorder,
+                    title = "Liked music",
                 )
+                if (likedSongs.isEmpty()) {
+                    TubeLibraryEmptyShelf("Songs you like in the music player will collect here.")
+                } else {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(likedSongs, key = { "likedsong:" + it.videoId }) { song ->
+                            TubeLibraryArtCard(
+                                title = song.title,
+                                subtitle = song.artist,
+                                thumbnailUrl = song.thumbnailUrl,
+                                width = 124.dp,
+                                aspect = 1f,
+                                badge = song.durationText,
+                                playing = currentSong?.videoId == song.videoId && isPlaying,
+                                onOpen = {
+                                    if (currentSong?.videoId == song.videoId) {
+                                        audioControl.togglePlay?.invoke()
+                                    } else {
+                                        queueSongs = likedSongs
+                                        currentSong = song
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
             }
-        }
 
-        // The viewer's own notes (queue step 5, notes screen): written on
-        // the watch page or a channel page — a tap opens the Notes screen.
-        item {
-            Spacer(Modifier.height(24.dp))
-            TubeLibrarySectionHeader(
-                title = "Notes",
-                actionLabel = if (notes.isNotEmpty()) "Open" else null,
-                onAction = onOpenNotes,
-            )
-        }
-        if (notes.isEmpty()) {
+            // Downloads: the engine's own rows (progress, pause/resume/delete).
             item {
-                TubeLibraryEmptyLine("No notes yet — tap Note on a video or a channel page to write one.")
-            }
-        } else {
-            item {
-                TubeLibraryNotesRow(
-                    total = notes.size,
-                    videoCount = notes.count { it.kind == TubeNoteKind.VIDEO },
-                    channelCount = notes.count { it.kind == TubeNoteKind.CHANNEL },
-                    onOpen = onOpenNotes,
+                TubeLibraryShelfHeader(
+                    icon = Icons.Outlined.Download,
+                    title = "Downloads",
                 )
+                TubeDownloadsSection(onOpenVideo = onOpenVideo)
             }
-        }
 
-        // The viewer's own recap (queue step 5, recap screen): what was
-        // actually watched and listened to, folded from the local
-        // watch-time ledger — a tap opens the Recap screen. The line shows
-        // this month so far; with no sessions yet it says so plainly.
-        item {
-            Spacer(Modifier.height(24.dp))
-            TubeLibrarySectionHeader(
-                title = "Recap",
-                actionLabel = "Open",
-                onAction = onOpenRecap,
-            )
-        }
-        item {
-            val recapLine = if (monthRecap.sessions == 0) {
-                "No watch time yet — your recap builds as you watch."
-            } else {
-                "This month: ${TubeWatchStats.formatWatchTime(monthRecap.totalSeconds)} watched • " +
-                    "${monthRecap.distinctVideos} ${if (monthRecap.distinctVideos == 1) "video" else "videos"}" +
-                    if (monthRecap.distinctSongs > 0) " • ${monthRecap.distinctSongs} songs" else ""
+            // Saved Shorts shelf: portrait cards.
+            item {
+                TubeLibraryShelfHeader(
+                    icon = Icons.Outlined.VideoLibrary,
+                    title = "Saved Shorts",
+                )
+                if (liked.isEmpty()) {
+                    TubeLibraryEmptyShelf("Shorts you like on the reel will collect here.")
+                } else {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(liked, key = { it.videoId }) { video ->
+                            TubeLibraryArtCard(
+                                title = video.title,
+                                subtitle = video.channelName,
+                                thumbnailUrl = video.thumbnailUrl,
+                                width = 128.dp,
+                                aspect = 9f / 16f,
+                                badge = null,
+                                titleLines = 2,
+                                onOpen = { onOpenVideo(video) },
+                                onRemove = { TubeLikeStore.toggle(video.videoId) },
+                            )
+                        }
+                    }
+                }
             }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenRecap() }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
+
+            // Settings & Data: navigation rows, Flow's bottom block.
+            item {
+                Column(Modifier.padding(horizontal = 16.dp)) {
                     Text(
-                        text = "Your recap",
+                        text = "Settings & Data",
                         color = MhTextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(vertical = 8.dp),
                     )
-                    Text(
-                        text = recapLine,
-                        color = MhTextSecondary,
-                        fontSize = 12.sp,
+                    TubeLibraryNavRow(
+                        icon = Icons.Outlined.StickyNote2,
+                        title = "Notes",
+                        subtitle = if (notes.isEmpty()) {
+                            "Notes on videos and channels"
+                        } else {
+                            "${notes.size} ${if (notes.size == 1) "note" else "notes"} • " +
+                                "${notes.count { it.kind == TubeNoteKind.VIDEO }} on videos, " +
+                                "${notes.count { it.kind == TubeNoteKind.CHANNEL }} on channels"
+                        },
+                        onClick = onOpenNotes,
                     )
+                    Spacer(Modifier.height(8.dp))
                 }
             }
         }
 
-        // Downloads (night queue 1): the Tube's own shelf on the app's
-        // download engine — progress, pause/resume/delete, offline play.
-        item {
-            Spacer(Modifier.height(24.dp))
-            TubeLibrarySectionHeader(title = "Downloads")
-            TubeDownloadsSection(onOpenVideo = onOpenVideo)
-            Spacer(Modifier.height(24.dp))
-        }
-    }
-
-    // The mini player bar for a liked song, pinned under the list;
-    // leaving the tab stops it, like every music surface.
-    TubeAudioMiniPlayer(
-        song = currentSong,
-        onClose = { currentSong = null },
-        onPlayingChanged = { isPlaying = it },
-        control = audioControl,
-        queueSongs = queueSongs,
-        onSongChange = { currentSong = it },
-    )
+        TubeAudioMiniPlayer(
+            song = currentSong,
+            onClose = { currentSong = null },
+            onPlayingChanged = { isPlaying = it },
+            control = audioControl,
+            queueSongs = queueSongs,
+            onSongChange = { currentSong = it },
+        )
     }
 }
 
-/** A section title, with an optional small action at its right end. */
+/** Flow's shelf header: 20dp accent icon, bold title, action or chevron at the end. */
 @Composable
-private fun TubeLibrarySectionHeader(
+private fun TubeLibraryShelfHeader(
+    icon: ImageVector,
     title: String,
     actionLabel: String? = null,
     onAction: () -> Unit = {},
@@ -384,7 +418,14 @@ private fun TubeLibrarySectionHeader(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = MhTubeAccent,
+            modifier = Modifier.size(20.dp),
+        )
         Text(
             text = title,
             color = MhTextPrimary,
@@ -404,155 +445,149 @@ private fun TubeLibrarySectionHeader(
     }
 }
 
-/** The viewer's notes: how many, split by what they are about — a tap opens the Notes screen. */
+/** An empty shelf: Flow's surface card with the message inside. */
 @Composable
-private fun TubeLibraryNotesRow(
-    total: Int,
-    videoCount: Int,
-    channelCount: Int,
-    onOpen: () -> Unit,
-) {
-    Row(
+private fun TubeLibraryEmptyShelf(message: String) {
+    Box(
         Modifier
             .fillMaxWidth()
-            .clickable { onOpen() }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MhCard),
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = "$total notes",
-                color = MhTextPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = listOfNotNull(
-                    "$videoCount on videos".takeIf { videoCount > 0 },
-                    "$channelCount on channels".takeIf { channelCount > 0 },
-                ).joinToString(" • "),
-                color = MhTextSecondary,
-                fontSize = 12.sp,
-            )
-        }
+        Text(
+            text = message,
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+            modifier = Modifier.padding(16.dp),
+        )
     }
 }
 
-/** One local playlist: its name and how many videos it holds — a tap opens it. */
+/** Flow's 220dp shelf video card: 16:9 art, badge, one-line title, channel. */
 @Composable
-private fun TubeLibraryPlaylistRow(
-    name: String,
-    count: Int,
-    onOpen: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable { onOpen() }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = name,
-                color = MhTextPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "$count videos",
-                color = MhTextSecondary,
-                fontSize = 12.sp,
-            )
-        }
-    }
-}
-
-/** One honest line under a section that has nothing to show yet. */
-@Composable
-private fun TubeLibraryEmptyLine(body: String) {
-    Text(
-        text = body,
-        color = MhTextSecondary,
-        fontSize = 14.sp,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-    )
-}
-
-/**
- * One kept video: small thumbnail, title, channel and watched time — a tap
- * opens it, the X removes it from the list it sits in. The watch page's
- * related row in miniature, so the Library reads like the rest of the mode.
- */
-@Composable
-private fun TubeLibraryVideoRow(
+private fun TubeLibraryVideoCard(
     video: TubeVideo,
+    subtitle: String,
     onOpen: () -> Unit,
     onRemove: (() -> Unit)? = null,
 ) {
-    Row(
+    TubeLibraryArtCard(
+        title = video.title,
+        subtitle = subtitle,
+        thumbnailUrl = video.thumbnailUrl,
+        width = 220.dp,
+        aspect = 16f / 9f,
+        badge = if (video.isLive) "LIVE" else video.durationText,
+        badgeRed = video.isLive,
+        onOpen = onOpen,
+        onRemove = onRemove,
+    )
+}
+
+@Composable
+private fun TubeLibraryArtCard(
+    title: String,
+    subtitle: String,
+    thumbnailUrl: String?,
+    width: androidx.compose.ui.unit.Dp,
+    aspect: Float,
+    badge: String?,
+    badgeRed: Boolean = false,
+    titleLines: Int = 1,
+    playing: Boolean = false,
+    onOpen: () -> Unit,
+    onRemove: (() -> Unit)? = null,
+) {
+    Column(
         Modifier
-            .fillMaxWidth()
+            .width(width)
             .clickable { onOpen() }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
             Modifier
-                .width(120.dp)
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(8.dp))
+                .fillMaxWidth()
+                .aspectRatio(aspect)
+                .clip(RoundedCornerShape(12.dp))
                 .background(MhCard),
         ) {
-            if (!video.thumbnailUrl.isNullOrBlank()) {
+            if (!thumbnailUrl.isNullOrBlank()) {
                 AsyncImage(
-                    model = video.thumbnailUrl,
-                    contentDescription = video.title,
+                    model = thumbnailUrl,
+                    contentDescription = title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            val badge = if (video.isLive) "LIVE" else video.durationText
+            if (playing) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        listOf(10.dp, 18.dp, 14.dp, 8.dp).forEach { bar ->
+                            Box(
+                                Modifier
+                                    .width(3.dp)
+                                    .height(bar)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(Color.White),
+                            )
+                        }
+                    }
+                }
+            }
             if (!badge.isNullOrBlank()) {
                 Text(
                     text = badge,
                     color = Color.White,
                     fontSize = 11.sp,
-                    fontWeight = if (video.isLive) FontWeight.Bold else FontWeight.Normal,
+                    fontWeight = if (badgeRed) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(6.dp)
+                        .padding(8.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(if (video.isLive) MhRed else Color.Black.copy(alpha = 0.8f))
+                        .background(if (badgeRed) MhRed else Color.Black.copy(alpha = 0.8f))
                         .padding(horizontal = 5.dp, vertical = 2.dp),
                 )
             }
+            if (onRemove != null) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .clickable { onRemove() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = video.title,
+                text = title,
                 color = MhTextPrimary,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = titleLines,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(3.dp))
-            val sub = listOfNotNull(
-                video.channelName.takeIf { it.isNotBlank() },
-                video.viewCountText,
-                video.publishedText,
-            ).joinToString(" • ")
-                .ifBlank { if (video.isShort) "Short" else "" }
-            if (sub.isNotBlank()) {
+            if (subtitle.isNotBlank()) {
                 Text(
-                    text = sub,
+                    text = subtitle,
                     color = MhTextSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -560,11 +595,61 @@ private fun TubeLibraryVideoRow(
                 )
             }
         }
-        if (onRemove != null) {
-            IconButton(onClick = onRemove) {
-                Icon(Icons.Filled.Close, contentDescription = null, tint = MhTextSecondary, modifier = Modifier.size(20.dp))
-            }
+    }
+}
+
+/** Flow's navigation row: 48dp circle icon, semibold title, subtitle, chevron. */
+@Composable
+private fun TubeLibraryNavRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(MhCard),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MhTextPrimary,
+                modifier = Modifier.size(24.dp),
+            )
         }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = MhTextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                color = MhTextSecondary,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MhTextSecondary,
+        )
     }
 }
 
