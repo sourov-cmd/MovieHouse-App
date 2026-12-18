@@ -696,7 +696,7 @@ fun TubeWatchScreen(
             // switched history off in the Tube's settings. Recorded on the
             // player answer, not on play — a live video with no playable
             // stream was still opened, and a Retry re-records it at the front.
-            if (TubeSettingsStore.saveHistory) {
+            if (TubeSettingsStore.allowsWatchHistory()) {
                 TubeHistoryStore.record(videoId, got.title, got.channelName, got.thumbnailUrl)
             }
         } else {
@@ -902,7 +902,7 @@ fun TubeWatchScreen(
             // settings, which stops the recording as well as the History list.
             val pb = playbackRef.value
             if (pb != null && playedRef.value >= TubeWatchStatsStore.MIN_SECONDS &&
-                TubeSettingsStore.saveHistory
+                TubeSettingsStore.allowsLearning()
             ) {
                 TubeWatchStatsStore.record(
                     videoId, pb.title, pb.channelName, pb.thumbnailUrl,

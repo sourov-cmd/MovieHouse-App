@@ -93,6 +93,11 @@ object TubeSettingsStore {
     private val _downloadLocationTree = mutableStateOf("")
     private val _downloadLocationName = mutableStateOf("")
     private val _shortsCaptionChoice = mutableStateOf("")
+    private val _deepFlowOn = mutableStateOf(false)
+    private val _deepFlowActivatedAt = mutableStateOf(0L)
+    private val _deepFlowExpireHours = mutableStateOf(4)
+    private val _deepFlowSaveHistory = mutableStateOf(false)
+    private val _deepFlowOnSearch = mutableStateOf(false)
 
     /** The video quality a watch page opens with ("Auto" = best available). */
     val preferredQuality: String get() = _preferredQuality.value
@@ -176,6 +181,41 @@ object TubeSettingsStore {
 
     /** The picked folder's display name, for when its path cannot be read. */
     val downloadLocationName: String get() = _downloadLocationName.value
+
+    /** Deep Flow is running and its timer has not run out (Flow's mode). */
+    val deepFlowActive: Boolean
+        get() = TubeDeepFlow.isActive(
+            _deepFlowOn.value, _deepFlowActivatedAt.value,
+            _deepFlowExpireHours.value, System.currentTimeMillis(),
+        )
+
+    /** How long Deep Flow runs before it turns itself off; 0 is never. */
+    val deepFlowExpireHours: Int get() = _deepFlowExpireHours.value
+
+    /** Watch history is kept during Deep Flow too (Flow's default: off). */
+    val deepFlowSaveHistory: Boolean get() = _deepFlowSaveHistory.value
+
+    /** A Deep Flow switch leads the Search panel (Flow's default: off). */
+    val deepFlowOnSearch: Boolean get() = _deepFlowOnSearch.value
+
+    /** The Deep Flow row's supporting line while it runs, or null. */
+    fun deepFlowStatusLine(): String? = TubeDeepFlow.statusLine(
+        _deepFlowOn.value, _deepFlowActivatedAt.value,
+        _deepFlowExpireHours.value, System.currentTimeMillis(),
+    )
+
+    /** A submitted search may join recent searches right now. */
+    fun allowsSearchHistory(): Boolean =
+        TubeDeepFlow.allowsSearchHistory(saveHistory, deepFlowActive)
+
+    /** An opened video or song may join watch history right now. */
+    fun allowsWatchHistory(): Boolean = TubeDeepFlow.allowsWatchHistory(
+        saveHistory, deepFlowActive, _deepFlowSaveHistory.value,
+    )
+
+    /** Played seconds may teach the recap ledger right now. */
+    fun allowsLearning(): Boolean =
+        TubeDeepFlow.allowsLearning(saveHistory, deepFlowActive)
 
     /** The speed a watch page opens at; a pick on the page is kept here. */
     val playbackSpeed: Float get() = _playbackSpeed.value
@@ -280,6 +320,12 @@ object TubeSettingsStore {
         _showSavedShortsShelf.value = sp.getBoolean(K_SHELF_SAVED_SHORTS, true)
         _downloadLocationTree.value = sp.getString(K_DOWNLOAD_LOCATION_TREE, "") ?: ""
         _downloadLocationName.value = sp.getString(K_DOWNLOAD_LOCATION_NAME, "") ?: ""
+        _deepFlowOn.value = sp.getBoolean(K_DEEP_FLOW_ON, false)
+        _deepFlowActivatedAt.value = sp.getLong(K_DEEP_FLOW_ACTIVATED_AT, 0L)
+        _deepFlowExpireHours.value = sp.getInt(K_DEEP_FLOW_EXPIRE_HOURS, 4)
+            .takeIf { it in TubeDeepFlow.DURATIONS } ?: 4
+        _deepFlowSaveHistory.value = sp.getBoolean(K_DEEP_FLOW_SAVE_HISTORY, false)
+        _deepFlowOnSearch.value = sp.getBoolean(K_DEEP_FLOW_ON_SEARCH, false)
     }
 
     fun setPreferredQuality(quality: String) {
@@ -441,6 +487,34 @@ object TubeSettingsStore {
                 .putString(K_DOWNLOAD_LOCATION_NAME, name)
                 .apply()
         }
+    }
+
+    /** Deep Flow on stamps the start its timer counts from; off clears it. */
+    fun setDeepFlow(on: Boolean) {
+        _deepFlowOn.value = on
+        _deepFlowActivatedAt.value = if (on) System.currentTimeMillis() else 0L
+        if (::sp.isInitialized) {
+            sp.edit()
+                .putBoolean(K_DEEP_FLOW_ON, on)
+                .putLong(K_DEEP_FLOW_ACTIVATED_AT, _deepFlowActivatedAt.value)
+                .apply()
+        }
+    }
+
+    fun setDeepFlowExpireHours(hours: Int) {
+        if (hours !in TubeDeepFlow.DURATIONS) return
+        _deepFlowExpireHours.value = hours
+        if (::sp.isInitialized) sp.edit().putInt(K_DEEP_FLOW_EXPIRE_HOURS, hours).apply()
+    }
+
+    fun setDeepFlowSaveHistory(on: Boolean) {
+        _deepFlowSaveHistory.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_DEEP_FLOW_SAVE_HISTORY, on).apply()
+    }
+
+    fun setDeepFlowOnSearch(on: Boolean) {
+        _deepFlowOnSearch.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_DEEP_FLOW_ON_SEARCH, on).apply()
     }
 
     fun setLastDownloadSubtitleLanguage(language: String) {
@@ -629,6 +703,11 @@ object TubeSettingsStore {
     private const val K_SHELF_SAVED_SHORTS = "shelf_saved_shorts"
     private const val K_DOWNLOAD_LOCATION_TREE = "download_location_tree"
     private const val K_DOWNLOAD_LOCATION_NAME = "download_location_name"
+    private const val K_DEEP_FLOW_ON = "deep_flow_on"
+    private const val K_DEEP_FLOW_ACTIVATED_AT = "deep_flow_activated_at"
+    private const val K_DEEP_FLOW_EXPIRE_HOURS = "deep_flow_expire_hours"
+    private const val K_DEEP_FLOW_SAVE_HISTORY = "deep_flow_save_history"
+    private const val K_DEEP_FLOW_ON_SEARCH = "deep_flow_on_search"
     private const val K_PLAYBACK_SPEED = "playback_speed"
     private const val K_BACKGROUND_PLAY = "background_play"
     private const val K_PICTURE_IN_PICTURE = "picture_in_picture"

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.CrashTrap
+import dev.sourovstore.moviehouse.data.TubeDeepFlow
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeEqStore
 import dev.sourovstore.moviehouse.data.TubeFollowStore
@@ -646,6 +647,45 @@ fun TubeSettingsScreen(
             }
 
             TubeSettingsPage.HISTORY -> {
+                TubeSettingsSwitchRow(
+                    title = "Deep Flow Mode",
+                    body = TubeSettingsStore.deepFlowStatusLine()
+                        ?: "Pause learning and search history",
+                    checked = TubeSettingsStore.deepFlowActive,
+                    onChange = { TubeSettingsStore.setDeepFlow(it) },
+                )
+                TubeSettingsChoiceRow(
+                    title = "Auto-disable after",
+                    body = "Learning resumes automatically after " +
+                        TubeDeepFlow.durationLabel(
+                            TubeSettingsStore.deepFlowExpireHours,
+                        ).lowercase() + ".",
+                    options = TubeDeepFlow.DURATIONS
+                        .map { TubeDeepFlow.durationLabel(it) },
+                    selected = TubeDeepFlow.durationLabel(
+                        TubeSettingsStore.deepFlowExpireHours,
+                    ),
+                    onPick = { label ->
+                        TubeDeepFlow.DURATIONS
+                            .firstOrNull {
+                                TubeDeepFlow
+                                    .durationLabel(it) == label
+                            }
+                            ?.let { TubeSettingsStore.setDeepFlowExpireHours(it) }
+                    },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Save to watch history",
+                    body = "Keep watch history without teaching recommendations.",
+                    checked = TubeSettingsStore.deepFlowSaveHistory,
+                    onChange = { TubeSettingsStore.setDeepFlowSaveHistory(it) },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Show on search",
+                    body = "A Deep Flow switch above recent searches.",
+                    checked = TubeSettingsStore.deepFlowOnSearch,
+                    onChange = { TubeSettingsStore.setDeepFlowOnSearch(it) },
+                )
                 TubeSettingsSwitchRow(
                     title = "Save watch history",
                     body = "Videos and songs you open appear in the Library tab, " +

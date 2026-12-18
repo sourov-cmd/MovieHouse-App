@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.NorthWest
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ExpandLess
@@ -70,6 +71,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -344,7 +347,8 @@ fun TubeSearchScreen(
         showAllRecent = false
         exactQuery = false
         focusManager.clearFocus()
-        if (TubeSettingsStore.saveHistory) {
+        // Deep Flow keeps the search out of recent searches (Flow).
+        if (TubeSettingsStore.allowsSearchHistory()) {
             TubeRecentSearchStore.record(q, voice = voice, filters = used)
         }
         scope.launch { runSearch(q, used, exact = false) }
@@ -810,10 +814,60 @@ private fun TubeSearchPanel(
     val shownRecent = if (showAllRecent) recent else recent.take(TubeRecentSearches.SHOWN)
     val shownKeys = shownRecent.map { it.query.trim().lowercase() }.toSet()
     val shownSuggestions = suggestions.filterNot { it.text.trim().lowercase() in shownKeys }
+    // Flow's Deep Flow switch leads the panel until typing starts, when
+    // the viewer turned it on in Settings.
+    val deepFlowRow = TubeSettingsStore.deepFlowOnSearch && query.isBlank()
     // Nothing to suggest yet: the panel stands empty on the page's own
     // background, the way Flow's does — no idle card.
-    if (shownRecent.isEmpty() && shownSuggestions.isEmpty()) return
+    if (!deepFlowRow && shownRecent.isEmpty() && shownSuggestions.isEmpty()) return
     LazyColumn(Modifier.fillMaxSize()) {
+        if (deepFlowRow) {
+            item(key = "deepflow") {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MhCard)
+                        .clickable {
+                            TubeSettingsStore.setDeepFlow(!TubeSettingsStore.deepFlowActive)
+                        }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Filled.VisibilityOff,
+                        contentDescription = null,
+                        tint = MhTextSecondary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Deep Flow Mode",
+                            color = MhTextPrimary,
+                            fontSize = 16.sp,
+                        )
+                        Text(
+                            text = TubeSettingsStore.deepFlowStatusLine()
+                                ?: "Pause learning and search history",
+                            color = MhTextSecondary,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = TubeSettingsStore.deepFlowActive,
+                        onCheckedChange = { TubeSettingsStore.setDeepFlow(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedTrackColor = MhTubeAccent,
+                            checkedThumbColor = Color.White,
+                        ),
+                    )
+                }
+            }
+        }
         if (shownRecent.isNotEmpty()) {
             item(key = "recent-header") {
                 Row(

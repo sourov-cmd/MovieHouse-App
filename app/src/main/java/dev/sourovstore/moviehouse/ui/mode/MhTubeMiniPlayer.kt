@@ -116,7 +116,7 @@ object TubeVideoMiniSession {
         val s = session ?: return
         session = null
         if (s.playedSeconds >= TubeWatchStatsStore.MIN_SECONDS &&
-            TubeSettingsStore.saveHistory
+            TubeSettingsStore.allowsLearning()
         ) {
             TubeWatchStatsStore.record(
                 s.videoId, s.title, s.channelName, s.thumbnailUrl,

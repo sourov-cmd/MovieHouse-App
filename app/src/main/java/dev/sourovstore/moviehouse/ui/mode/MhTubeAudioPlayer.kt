@@ -311,7 +311,9 @@ fun TubeAudioMiniPlayer(
     fun flushSession() {
         val s = songRef.value
         val secs = playedRef.value
-        if (s != null && secs >= TubeWatchStatsStore.MIN_SECONDS && TubeSettingsStore.saveHistory) {
+        if (s != null && secs >= TubeWatchStatsStore.MIN_SECONDS &&
+            TubeSettingsStore.allowsLearning()
+        ) {
             TubeWatchStatsStore.record(s.videoId, s.title, s.artist, s.thumbnailUrl, secs, isSong = true)
         }
         playedSeconds = 0
@@ -370,7 +372,7 @@ fun TubeAudioMiniPlayer(
         outgoing.stop()
         outgoing.volume = 1f
         incoming.volume = 1f
-        if (TubeSettingsStore.saveHistory) {
+        if (TubeSettingsStore.allowsWatchHistory()) {
             TubeHistoryStore.record(target.videoId, target.title, target.artist, target.thumbnailUrl)
         }
         loadedSong = target
@@ -751,7 +753,7 @@ fun TubeAudioMiniPlayer(
         val audio = pb?.let { TubeSettingsStore.preferredAudio(it) }
         val audioUrl = audio?.url
         if (pb != null && audioUrl != null) {
-            if (TubeSettingsStore.saveHistory) {
+            if (TubeSettingsStore.allowsWatchHistory()) {
                 TubeHistoryStore.record(s.videoId, s.title, s.artist, s.thumbnailUrl)
             }
             val source = ProgressiveMediaSource.Factory(DefaultHttpDataSource.Factory())
