@@ -226,7 +226,7 @@ class TubeClientParseTest {
              "postId":"Ugkx1","authorText":{"runs":[{"text":"Hero"}]},
              "contentText":{"runs":[{"text":"Hello"}]},
              "publishedTimeText":{"simpleText":"2 days ago"}}}}}]}}}}
-            ]}}]}}}}}}""",
+            ]}}]}}}}}""",
         )
         val items = TubeClient.parseSearch(page)?.items.orEmpty()
         assertEquals(4, items.size)
