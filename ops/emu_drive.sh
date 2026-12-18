@@ -11,7 +11,13 @@ mkdir -p shots
 
 shot() {
   adb exec-out screencap -p > "shots/$1.png" 2>/dev/null
-  if [ ! -s "shots/$1.png" ]; then sleep 1; adb exec-out screencap -p > "shots/$1.png" 2>/dev/null; fi
+  # 0-byte shots kept appearing (00-*, 01d2, 01e0, 01e6 on a971b178) even
+  # with one retry; try up to four times with growing pauses.
+  local i
+  for i in 1 2 3; do
+    [ -s "shots/$1.png" ] && break
+    sleep $i; adb exec-out screencap -p > "shots/$1.png" 2>/dev/null
+  done
   echo "shot: $1 ($(stat -c%s "shots/$1.png" 2>/dev/null || echo 0) bytes)"
 }
 dump() { adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1; adb pull /sdcard/window_dump.xml "shots/$1.xml" >/dev/null 2>&1; }
@@ -374,17 +380,22 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
     if infront; then tap_text "Search" || true; fi
     sleep 3
     shot 01e6b-mhtube-search; dump 01e6b-mhtube-search
-    if grep -q 'Search videos' shots/01e6b-mhtube-search.xml 2>/dev/null; then
-      # First Back only hides the keyboard (a8235487 tour stayed on
-      # Search and the Settings shots repeated it); second Back closes
-      # Search itself. Verify by dump before the Settings tap.
-      adb shell input keyevent 4; sleep 1
-      adb shell input keyevent 4; sleep 2
-      dump 01e6c-after-search-back
-      if grep -q 'Search videos' shots/01e6c-after-search-back.xml 2>/dev/null; then
-        echo "tour: still on Search after two Backs"
+    # Search stands alone (no shell bars), so its dump has a Back mark
+    # and NO "Subs" tab. The placeholder words never reach the dump
+    # (a971b178: grep 'Search videos' failed, no Back ran, and the
+    # Settings shots repeated Search). Back until the shell tabs are
+    # back in the dump: first Back hides the keyboard, next closes
+    # Search. At most three, so a missed Search tap cannot strand us.
+    if ! grep -q 'text="Subs"' shots/01e6b-mhtube-search.xml 2>/dev/null; then
+      for i in 1 2 3; do
         adb shell input keyevent 4; sleep 2
-      fi
+        dump 01e6c-after-search-back
+        if grep -q 'text="Subs"' shots/01e6c-after-search-back.xml 2>/dev/null; then
+          echo "tour: back on shell after $i Back(s) from Search"
+          break
+        fi
+        echo "tour: still off shell after $i Back(s) from Search"
+      done
     fi
     tap_text "Settings" || true
     sleep 3
