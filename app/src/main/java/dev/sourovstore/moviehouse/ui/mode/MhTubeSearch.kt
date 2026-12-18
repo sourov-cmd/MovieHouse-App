@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NorthWest
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
@@ -63,6 +64,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -886,62 +889,72 @@ private fun TubeSearchFilterDialog(
     onDismiss: () -> Unit,
     onApply: (TubeSearchFilters) -> Unit,
 ) {
+    // Flow's dialog shape: one dropdown row per single-choice group in
+    // Flow's order (Type, Duration, Upload date, Watched, Sort by),
+    // then the multi-choice features as chips. Choices stay in the
+    // draft until Apply, so a half-made pick never restarts the list.
     var draft by remember { mutableStateOf(initial) }
     val videoish = draft.type != TubeSearchType.CHANNELS && draft.type != TubeSearchType.PLAYLISTS
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MhCard,
-        title = { Text("Search filters", color = MhTextPrimary, fontWeight = FontWeight.Bold) },
+        title = { Text("Filters", color = MhTextPrimary, fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                TubeFilterSection("Type") {
-                    TubeSearchType.entries.forEach { type ->
-                        TubeFilterChip(type.label, draft.type == type) {
-                            draft = draft.copy(type = type).normalized()
-                        }
-                    }
-                }
-                TubeFilterSection("Sort by") {
-                    TubeSearchSort.entries.forEach { sort ->
-                        TubeFilterChip(sort.label, draft.sort == sort) {
-                            draft = draft.copy(sort = sort)
-                        }
-                    }
-                }
+                TubeFilterRow(
+                    label = "Type",
+                    value = draft.type.label,
+                    options = TubeSearchType.entries,
+                    optionLabel = { it.label },
+                    onSelect = { draft = draft.copy(type = it).normalized() },
+                )
                 if (videoish) {
-                    TubeFilterSection("Upload date") {
-                        TubeSearchUpload.entries.forEach { upload ->
-                            TubeFilterChip(upload.label, draft.upload == upload) {
-                                draft = draft.copy(upload = upload)
-                            }
-                        }
-                    }
-                    TubeFilterSection("Duration") {
-                        TubeSearchDuration.entries.forEach { duration ->
-                            TubeFilterChip(duration.label, draft.duration == duration) {
-                                draft = draft.copy(duration = duration)
-                            }
-                        }
-                    }
-                    TubeFilterSection("Watch state") {
-                        TubeSearchWatchState.entries.forEach { state ->
-                            TubeFilterChip(state.label, draft.watchState == state) {
-                                draft = draft.copy(watchState = state)
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Watched and unwatched read your MH Tube history " +
-                            "on this device.",
-                        color = MhTextSecondary,
-                        fontSize = 13.sp,
+                    TubeFilterRow(
+                        label = "Duration",
+                        value = draft.duration.label,
+                        options = TubeSearchDuration.entries,
+                        optionLabel = { it.label },
+                        onSelect = { draft = draft.copy(duration = it) },
                     )
-                    TubeFilterSection("Features") {
+                    TubeFilterRow(
+                        label = "Upload date",
+                        value = draft.upload.label,
+                        options = TubeSearchUpload.entries,
+                        optionLabel = { it.label },
+                        onSelect = { draft = draft.copy(upload = it) },
+                    )
+                    TubeFilterRow(
+                        label = "Watched",
+                        value = draft.watchState.label,
+                        options = TubeSearchWatchState.entries,
+                        optionLabel = { it.label },
+                        onSelect = { draft = draft.copy(watchState = it) },
+                    )
+                }
+                TubeFilterRow(
+                    label = "Sort by",
+                    value = draft.sort.label,
+                    options = TubeSearchSort.entries,
+                    optionLabel = { it.label },
+                    onSelect = { draft = draft.copy(sort = it) },
+                )
+                if (videoish) {
+                    HorizontalDivider(color = MhTextSecondary.copy(alpha = 0.25f))
+                    Text(
+                        text = "Features",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         TubeSearchFeature.entries
                             .filterNot { it == TubeSearchFeature.LIVE }
                             .forEach { feature ->
@@ -956,15 +969,6 @@ private fun TubeSearchFilterDialog(
                                 }
                             }
                     }
-                } else {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Upload date, duration, watch state and features " +
-                            "narrow videos, so they do not apply to a " +
-                            "${draft.type.label.lowercase()} search.",
-                        color = MhTextSecondary,
-                        fontSize = 13.sp,
-                    )
                 }
             }
         },
@@ -974,33 +978,57 @@ private fun TubeSearchFilterDialog(
             }
         },
         dismissButton = {
-            Row {
-                TextButton(onClick = { draft = TubeSearchFilters.DEFAULT }) {
-                    Text("Clear all", color = MhTextPrimary)
-                }
-                TextButton(onClick = onDismiss) {
-                    Text("Cancel", color = MhTextPrimary)
-                }
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = MhTextPrimary)
             }
         },
     )
 }
 
+/** One single-choice group: name on the left, current value and a
+ *  drop arrow on the right; tapping opens the choices. */
 @Composable
-private fun TubeFilterSection(title: String, chips: @Composable () -> Unit) {
-    Spacer(Modifier.height(14.dp))
-    Text(
-        text = title.uppercase(),
-        color = MhTextSecondary,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Bold,
-    )
-    Spacer(Modifier.height(8.dp))
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        chips()
+private fun <T> TubeFilterRow(
+    label: String,
+    value: String,
+    options: List<T>,
+    optionLabel: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { expanded = true }
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                color = MhTextSecondary,
+                fontSize = 14.sp,
+                modifier = Modifier.weight(1f),
+            )
+            Text(text = value, color = MhTextPrimary, fontSize = 16.sp)
+            Icon(
+                imageVector = Icons.Filled.ArrowDropDown,
+                contentDescription = null,
+                tint = MhTextSecondary,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(optionLabel(option)) },
+                    onClick = {
+                        expanded = false
+                        onSelect(option)
+                    },
+                )
+            }
+        }
     }
 }
 

@@ -135,6 +135,7 @@ class TubeHiddenStoreTest {
                     is TubeFeedItem.Video -> it.video.videoId
                     is TubeFeedItem.Channel -> it.channel.channelId
                     is TubeFeedItem.Playlist -> it.playlist.playlistId
+                    is TubeFeedItem.Shelf -> it.id
                 }
             },
         )
