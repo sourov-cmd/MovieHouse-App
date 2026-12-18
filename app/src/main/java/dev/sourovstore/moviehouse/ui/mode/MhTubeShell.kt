@@ -278,8 +278,12 @@ fun MhTubeShellScreen(
         // this button is the only way back to MovieHouse besides Back.)
         // Search carries its own top bar (Flow's SearchTopBar); the
         // shell identity bar stands aside while it is open - the
-        // 8dc65731 tour shot showed both bars stacked.
-        if (!inPip && !searchOpen) {
+        // 8dc65731 tour shot showed both bars stacked. Shorts is the
+        // same in Flow: only the "Shorts" title rests on the reel
+        // (ShortsTopBar), no app bar above it. Music carries its own
+        // header with its own search mark, so the shell bar only
+        // duplicated it (b54a9b19 tour photos).
+        if (!inPip && !searchOpen && tab != TubeTab.SHORTS && tab != TubeTab.MUSIC) {
             Row(
                 Modifier
                     .fillMaxWidth()

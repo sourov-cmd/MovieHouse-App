@@ -1287,7 +1287,7 @@ private fun TubeShortRailAction(
             Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.45f))
+                .background(Color.Black.copy(alpha = 0.56f))
                 .clickable { onClick() },
             contentAlignment = Alignment.Center,
         ) {
@@ -1324,7 +1324,7 @@ private fun TubeShortDisc(
         Modifier
             .size(36.dp)
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.45f))
+            .background(Color.Black.copy(alpha = 0.56f))
             .padding(3.dp),
         contentAlignment = Alignment.Center,
     ) {

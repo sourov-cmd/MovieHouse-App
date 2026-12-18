@@ -11,13 +11,18 @@ mkdir -p shots
 
 shot() {
   adb exec-out screencap -p > "shots/$1.png" 2>/dev/null
-  # 0-byte shots kept appearing (00-*, 01d2, 01e0, 01e6 on a971b178) even
-  # with one retry; try up to four times with growing pauses.
+  # 0-byte shots kept appearing (00-*, 01d2, 01e0, 01e6 on b54a9b19)
+  # even with four exec-out tries. Retry exec-out twice, then fall
+  # back to screencap-to-file + pull - a different transport path.
   local i
-  for i in 1 2 3; do
+  for i in 1 2; do
     [ -s "shots/$1.png" ] && break
     sleep $i; adb exec-out screencap -p > "shots/$1.png" 2>/dev/null
   done
+  if [ ! -s "shots/$1.png" ]; then
+    adb shell screencap -p /sdcard/shot_tmp.png >/dev/null 2>&1
+    adb pull /sdcard/shot_tmp.png "shots/$1.png" >/dev/null 2>&1
+  fi
   echo "shot: $1 ($(stat -c%s "shots/$1.png" 2>/dev/null || echo 0) bytes)"
 }
 dump() { adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1; adb pull /sdcard/window_dump.xml "shots/$1.xml" >/dev/null 2>&1; }

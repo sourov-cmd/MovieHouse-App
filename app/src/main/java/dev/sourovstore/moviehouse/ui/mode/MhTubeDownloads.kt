@@ -682,12 +682,23 @@ fun TubeDownloadsSection(
     }
 
     if (downloads.isEmpty()) {
-        Text(
-            text = "No downloads yet — tap Download on a video to save it for offline.",
-            color = MhTextSecondary,
-            fontSize = 14.sp,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        )
+        // The empty shelf card every other Library shelf uses, so
+        // Downloads does not stand as bare text among cards
+        // (b54a9b19 Library photo).
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MhCard),
+        ) {
+            Text(
+                text = "No downloads yet — tap Download on a video to save it for offline.",
+                color = MhTextSecondary,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(16.dp),
+            )
+        }
         return
     }
     downloads.forEach { download ->
