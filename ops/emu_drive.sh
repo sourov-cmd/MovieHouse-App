@@ -285,18 +285,33 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
   tap_text "Email address" || tap_editable || true
   sleep 1
   if infront; then adb shell input text "$MH_EMU_EMAIL"; else echo "login: NOT typing email - app not in front"; fi
-  adb shell input keyevent 111
+  # Hide the keyboard first: it covers the Continue button, and a tap
+  # through it lands on keys instead (a544d74f shots: the walk never left
+  # the email page and the password was typed into the email field).
+  # Then verify the password page really stands before typing anything
+  # more; retry Continue, and never type the password into the email page.
+  adb shell input keyevent 4
   sleep 1
-  tap_text "Continue" || true
-  sleep 5
+  LOGIN_PAGE=0
+  for i in 1 2 3; do
+    tap_text "Continue" || true
+    sleep 5
+    if infront && has_text "Forgot your password?"; then LOGIN_PAGE=1; break; fi
+    echo "login: password page not reached yet (try $i)"
+    adb shell input keyevent 4; sleep 1
+  done
   # The password field FIRST by its editable node: tap_text "Password"
   # substring-matches the clickable "Forgot your password?" link and taps
   # that instead, which emails a reset code and strands the walk on the
   # code page (proven by the 2026-12-10 runs' 01a/01b shots and dumps).
-  tap_editable || tap_text "Password" || true
-  sleep 1
-  if infront; then adb shell input text "$MH_EMU_PASSWORD"; else echo "login: NOT typing password - app not in front"; fi
-  adb shell input keyevent 111
+  if [ "$LOGIN_PAGE" = "1" ]; then
+    tap_editable || tap_text "Password" || true
+    sleep 1
+    if infront; then adb shell input text "$MH_EMU_PASSWORD"; else echo "login: NOT typing password - app not in front"; fi
+  else
+    echo "login: ABORT password typing - still on the email page"
+  fi
+  adb shell input keyevent 4
   sleep 1
   shot 01a-login-filled; dump 01a-login-filled
   tap_text "Sign in" || true

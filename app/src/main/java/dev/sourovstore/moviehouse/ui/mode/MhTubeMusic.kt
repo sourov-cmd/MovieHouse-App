@@ -481,7 +481,7 @@ fun TubeMusicScreen(
                     onOpenArtist = onOpenArtist,
                     onOpenAlbum = onOpenAlbum,
                 )
-                loading -> CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+                loading -> TubeRowSkeleton(Modifier.fillMaxSize())
                 failed -> TubeMusicError(onRetry = { scope.launch { loadMusic() } })
                 home == null || home?.shelves.isNullOrEmpty() -> {
                     Text(

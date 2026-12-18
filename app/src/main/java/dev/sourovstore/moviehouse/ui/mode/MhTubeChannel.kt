@@ -457,10 +457,8 @@ fun TubeChannelScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 when {
-                    searchLoading && searchItems.isEmpty() -> CircularProgressIndicator(
-                        color = MhTubeAccent,
-                        strokeWidth = 2.dp,
-                    )
+                    searchLoading && searchItems.isEmpty() ->
+                        TubeFeedSkeleton(Modifier.fillMaxSize())
                     searchFailed -> TubeChannelSearchError(
                         onRetry = { scope.launch { runChannelSearch(searchSubmitted) } },
                     )
@@ -507,14 +505,11 @@ fun TubeChannelScreen(
                     }
                 }
             }
-            loading && page == null -> Box(
+            loading && page == null -> TubeFeedSkeleton(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
-            }
+            )
             failed && page == null -> Box(
                 Modifier
                     .weight(1f)

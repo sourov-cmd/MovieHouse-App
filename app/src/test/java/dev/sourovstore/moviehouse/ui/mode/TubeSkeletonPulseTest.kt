@@ -15,6 +15,13 @@ class TubeSkeletonPulseTest {
     }
 
     @Test
+    fun `shimmer band sweeps once per 1500ms`() {
+        assertEquals(0f, tubeShimmerPhase(0f), 0.001f)
+        assertEquals(0.5f, tubeShimmerPhase(750f), 0.001f)
+        assertEquals(0f, tubeShimmerPhase(1500f), 0.001f)
+    }
+
+    @Test
     fun `pulse repeats every two durations`() {
         assertEquals(
             tubeSkeletonPulse(600f),

@@ -412,6 +412,22 @@ fun TubeSettingsScreen(
                     onChange = { TubeSettingsStore.setShowShortsTab(it) },
                     enabled = TubeSettingsStore.shortsContent,
                 )
+                TubeSettingsChoiceRow(
+                    title = "Loading animation",
+                    body = "How the grey placeholders move while a feed " +
+                        "loads: a pulse, a subtler pulse, or a band of " +
+                        "light sweeping across.",
+                    options = TubeSettingsStore.LOADING_ANIMATION_OPTIONS,
+                    selected = TubeSettingsStore.loadingAnimation,
+                    onPick = { TubeSettingsStore.setLoadingAnimation(it) },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Gradient loading placeholders",
+                    body = "Tint the loading placeholders with a gradient " +
+                        "instead of one flat tone.",
+                    checked = TubeSettingsStore.skeletonGradient,
+                    onChange = { TubeSettingsStore.setSkeletonGradient(it) },
+                )
                 TubeSettingsSwitchRow(
                     title = "Show Music tab",
                     body = "YouTube Music in the bottom bar. Hiding it leaves " +

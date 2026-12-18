@@ -84,6 +84,8 @@ object TubeSettingsStore {
     private val _searchGridMode = mutableStateOf(false)
     private val _searchAutoKeyboard = mutableStateOf(true)
     private val _refreshHomeOnReselect = mutableStateOf(true)
+    private val _loadingAnimation = mutableStateOf(LOADING_ANIMATION_PULSE)
+    private val _skeletonGradient = mutableStateOf(false)
     private val _miniSkipControls = mutableStateOf(false)
     private val _overlayCaptionsButton = mutableStateOf(false)
     private val _overlayPipButton = mutableStateOf(true)
@@ -160,6 +162,12 @@ object TubeSettingsStore {
 
     /** Tapping Home at its top refreshes the feed (Flow's default: on). */
     val refreshHomeOnReselect: Boolean get() = _refreshHomeOnReselect.value
+
+    /** How loading placeholders move (Flow's default: Pulse). */
+    val loadingAnimation: String get() = _loadingAnimation.value
+
+    /** Loading placeholders wear a gradient tint (Flow's default: off). */
+    val skeletonGradient: Boolean get() = _skeletonGradient.value
 
     /** The video mini shows skip back/forward 10s (Flow's default: off). */
     val miniSkipControls: Boolean get() = _miniSkipControls.value
@@ -352,6 +360,11 @@ object TubeSettingsStore {
         _searchAutoKeyboard.value = sp.getBoolean(K_SEARCH_AUTO_KEYBOARD, true)
         _refreshHomeOnReselect.value =
             sp.getBoolean(K_REFRESH_HOME_ON_RESELECT, true)
+        _loadingAnimation.value =
+            sp.getString(K_LOADING_ANIMATION, LOADING_ANIMATION_PULSE)
+                ?.takeIf { it in LOADING_ANIMATION_OPTIONS }
+                ?: LOADING_ANIMATION_PULSE
+        _skeletonGradient.value = sp.getBoolean(K_SKELETON_GRADIENT, false)
         _miniSkipControls.value = sp.getBoolean(K_MINI_SKIP_CONTROLS, false)
         _overlayCaptionsButton.value =
             sp.getBoolean(K_OVERLAY_CAPTIONS_BUTTON, false)
@@ -468,6 +481,21 @@ object TubeSettingsStore {
         _refreshHomeOnReselect.value = on
         if (::sp.isInitialized) {
             sp.edit().putBoolean(K_REFRESH_HOME_ON_RESELECT, on).apply()
+        }
+    }
+
+    fun setLoadingAnimation(option: String) {
+        if (option !in LOADING_ANIMATION_OPTIONS) return
+        _loadingAnimation.value = option
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_LOADING_ANIMATION, option).apply()
+        }
+    }
+
+    fun setSkeletonGradient(on: Boolean) {
+        _skeletonGradient.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_SKELETON_GRADIENT, on).apply()
         }
     }
 
@@ -765,6 +793,8 @@ object TubeSettingsStore {
     private const val K_SEARCH_GRID_MODE = "search_grid_mode"
     private const val K_SEARCH_AUTO_KEYBOARD = "search_auto_keyboard"
     private const val K_REFRESH_HOME_ON_RESELECT = "refresh_home_on_reselect"
+    private const val K_LOADING_ANIMATION = "loading_animation"
+    private const val K_SKELETON_GRADIENT = "skeleton_gradient"
     private const val K_MINI_SKIP_CONTROLS = "mini_skip_controls"
     private const val K_OVERLAY_CAPTIONS_BUTTON = "overlay_captions_button"
     private const val K_SHORTS_CAPTION_CHOICE = "shorts_caption_choice"
@@ -801,6 +831,15 @@ object TubeSettingsStore {
     private const val K_CAPTION_BACKGROUND = "caption_background"
     private const val K_CONTROLS_AUTO_HIDE = "controls_auto_hide"
     private const val K_FULLSCREEN_LANDSCAPE = "fullscreen_landscape"
+
+    const val LOADING_ANIMATION_PULSE = "Pulse"
+    const val LOADING_ANIMATION_SUBTLE = "Subtle pulse"
+    const val LOADING_ANIMATION_SHIMMER = "Shimmer"
+    val LOADING_ANIMATION_OPTIONS: List<String> = listOf(
+        LOADING_ANIMATION_PULSE,
+        LOADING_ANIMATION_SUBTLE,
+        LOADING_ANIMATION_SHIMMER,
+    )
 
     const val NAV_LABELS_ALWAYS = "Always"
     const val NAV_LABELS_SELECTED = "Selected only"

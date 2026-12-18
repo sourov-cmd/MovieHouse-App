@@ -292,12 +292,7 @@ fun TubeSubscriptionsScreen(
                     TubeFollowStore.toggle(channel.channelId, channel.name)
                 },
             )
-            loading && sections.isEmpty() -> Box(
-                Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
-            }
+            loading && sections.isEmpty() -> TubeFeedSkeleton()
             failedAll -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 TubeSubscriptionsError(onRetry = { scope.launch { loadAll(followedSorted) } })
             }

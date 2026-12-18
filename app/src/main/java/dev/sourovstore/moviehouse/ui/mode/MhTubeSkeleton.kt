@@ -30,10 +30,12 @@ import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 
 /**
@@ -76,7 +78,22 @@ private fun rememberSkeletonElapsed(): State<Float> {
 }
 
 private val BoneDim = MhCard
-private val BoneBright = Color(0xFF34363E)
+private val BoneDimEnd = Color(0xFF2B2D35)
+private val BoneBrightSubtle = Color(0xFF34363E)
+private val BoneBrightPulse = Color(0xFF454853)
+private val BoneBrightShimmer = Color(0xFF4C4F59)
+private val BoneBrightEnd = Color(0xFF3E414B)
+
+/** How far past the subtle tone each animation swings (Flow's gains). */
+internal fun tubeSkeletonBright(animation: String): Color = when (animation) {
+    TubeSettingsStore.LOADING_ANIMATION_SUBTLE -> BoneBrightSubtle
+    TubeSettingsStore.LOADING_ANIMATION_SHIMMER -> BoneBrightShimmer
+    else -> BoneBrightPulse
+}
+
+/** Where the shimmer band stands, 0 to 1 across its 1500ms sweep. */
+internal fun tubeShimmerPhase(elapsedMillis: Float): Float =
+    (elapsedMillis % 1500f) / 1500f
 
 @Composable
 private fun TubeBone(
@@ -85,11 +102,52 @@ private fun TubeBone(
     shape: Shape = RoundedCornerShape(4.dp),
     delayMillis: Int = 0,
 ) {
+    val animation = TubeSettingsStore.loadingAnimation
+    val gradient = TubeSettingsStore.skeletonGradient
+    val bright = tubeSkeletonBright(animation)
     Box(
         modifier
             .clip(shape)
             .drawBehind {
-                drawRect(lerp(BoneDim, BoneBright, tubeSkeletonPulse(elapsed.value, delayMillis = delayMillis)))
+                if (gradient) {
+                    drawRect(
+                        Brush.horizontalGradient(listOf(BoneDim, BoneDimEnd)),
+                    )
+                } else {
+                    drawRect(BoneDim)
+                }
+                when (animation) {
+                    TubeSettingsStore.LOADING_ANIMATION_SHIMMER -> {
+                        // A band of light sweeping across the bone.
+                        val phase = tubeShimmerPhase(elapsed.value)
+                        val band = size.width * 0.6f + 96.dp.toPx()
+                        val centre = -band + phase * (size.width + 2f * band)
+                        drawRect(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent, bright, Color.Transparent,
+                                ),
+                                startX = centre - band,
+                                endX = centre + band,
+                            ),
+                        )
+                    }
+                    else -> {
+                        val pulse = tubeSkeletonPulse(
+                            elapsed.value, delayMillis = delayMillis,
+                        )
+                        if (gradient) {
+                            drawRect(
+                                Brush.horizontalGradient(
+                                    listOf(bright, BoneBrightEnd),
+                                ),
+                                alpha = pulse,
+                            )
+                        } else {
+                            drawRect(lerp(BoneDim, bright, pulse))
+                        }
+                    }
+                }
             },
     )
 }
@@ -131,6 +189,46 @@ internal fun TubeFeedSkeleton(modifier: Modifier = Modifier) {
     val elapsed = rememberSkeletonElapsed()
     LazyColumn(modifier.fillMaxSize(), userScrollEnabled = false) {
         items(8) { TubeStackedCardSkeleton(elapsed) }
+    }
+}
+
+/** First-page loading for song-like rows: artwork square plus text lines. */
+@Composable
+internal fun TubeRowSkeleton(modifier: Modifier = Modifier) {
+    val elapsed = rememberSkeletonElapsed()
+    LazyColumn(modifier.fillMaxSize(), userScrollEnabled = false) {
+        items(8) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(72.dp)
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                TubeBone(
+                    elapsed,
+                    Modifier.size(56.dp),
+                    shape = RoundedCornerShape(8.dp),
+                )
+                Spacer(Modifier.width(16.dp))
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TubeBone(
+                        elapsed,
+                        Modifier.fillMaxWidth(0.8f).height(16.dp),
+                        delayMillis = 80,
+                    )
+                    TubeBone(
+                        elapsed,
+                        Modifier.fillMaxWidth(0.5f).height(12.dp),
+                        shape = RoundedCornerShape(2.dp),
+                        delayMillis = 120,
+                    )
+                }
+            }
+        }
     }
 }
 
