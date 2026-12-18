@@ -2527,19 +2527,6 @@ fun TubeWatchScreen(
                                 )
                             }
                         }
-                        if (pb != null || displayedRelated.isNotEmpty()) {
-                            item {
-                                Text(
-                                    text = "Up next",
-                                    color = MhTextPrimary,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(
-                                        horizontal = 16.dp, vertical = 12.dp,
-                                    ),
-                                )
-                            }
-                        }
                         items(displayedRelated, key = { it.videoId }) { video ->
                             TubeRelatedRow(
                                 video,
@@ -3402,7 +3389,7 @@ private fun TubeRelatedRow(
     ) {
         Box(
             Modifier
-                .width(120.dp)
+                .width(168.dp)
                 .aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(8.dp))
                 .background(MhCard),
