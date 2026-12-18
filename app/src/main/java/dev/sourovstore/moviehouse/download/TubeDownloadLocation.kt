@@ -121,12 +121,21 @@ object TubeDownloadLocation {
     fun exportFinished(context: Context, download: Download) {
         if (treeUri().isBlank()) return
         if (TubeDownloadRules.videoIdOf(download.request.id) == null) return
+        // An adaptive pair is two cache files; copying the picture alone
+        // into the folder would hand the viewer a silent file. It stays
+        // in the app until a remux joins the pair into one file.
+        if (TubeDownloadRules.isCompanion(download.request.id)) return
+        val videoId = TubeDownloadRules.videoIdOf(download.request.id)!!
+        if (TubeDownloads.companionFor(context, videoId) != null) return
         Thread { runCatching { export(context, download) } }.start()
     }
 
     private fun export(context: Context, download: Download) {
         val tree = treeUri()
         if (tree.isBlank()) return
+        if (TubeDownloadRules.isCompanion(download.request.id)) return
+        val vid = TubeDownloadRules.videoIdOf(download.request.id)
+        if (vid != null && TubeDownloads.companionFor(context, vid) != null) return
         val mark = "${download.request.id}@${tree.hashCode()}"
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val done = prefs.getStringSet(K_EXPORTED, emptySet()).orEmpty()

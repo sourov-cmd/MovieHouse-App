@@ -76,12 +76,28 @@ class TubeDownloadRulesTest {
     }
 
     @Test
-    fun `a refresh never takes a silent or ciphered stream`() {
+    fun `the companion sound id names its video and track`() {
+        assertEquals("tube:abc123:140:a", TubeDownloadRules.companionIdFor("abc123", 140))
+        assertEquals("abc123", TubeDownloadRules.videoIdOf("tube:abc123:140:a"))
+        assertEquals(140, TubeDownloadRules.itagOf("tube:abc123:140:a"))
+        assertEquals(true, TubeDownloadRules.isCompanion("tube:abc123:140:a"))
+        assertEquals(false, TubeDownloadRules.isCompanion("tube:abc123:140"))
+        assertNull(TubeDownloadRules.videoIdOf("tube:abc123:140:b"))
+    }
+
+    @Test
+    fun `an adaptive picture refreshes with its own itag, never a substitute`() {
         val streams = listOf(
             stream(137, 1080, muxed = false),
+            stream(248, 1080, muxed = false),
             stream(22, 720, url = null),
         )
+        // The picture half of the pair revives with itself; its companion
+        // sound is a separate download.
+        assertEquals(137, TubeDownloadRules.refreshPick(streams, 137, 1080)?.itag)
+        // A vanished muxed quality is not replaced by a silent picture at
+        // another height, and a ciphered stream is never taken.
         assertNull(TubeDownloadRules.refreshPick(streams, 22, 720))
-        assertNull(TubeDownloadRules.refreshPick(streams, 137, 1080))
+        assertNull(TubeDownloadRules.refreshPick(listOf(stream(248, 1080, muxed = false)), 137, 1080))
     }
 }

@@ -91,11 +91,10 @@ import kotlinx.coroutines.delay
  * - [TubeDownloadSheet]: the watch page's Download action, arranged as
  *   Flow's download sheet is (header card with folder and free space,
  *   Video tiles, codec row, Subtitles dropdown, Audio Only tiles, one
- *   red Download button). The qualities offered are the muxed ones
- *   (picture + sound in one file) plus the audio-only tracks, with
- *   their estimated sizes; the taller adaptive streams are picture-only
- *   and saving one alone would be a silent file, so they are not
- *   listed. One file per video: a new download replaces the saved copy.
+ *   red Download button). Every quality is offered with its estimated
+ *   size — muxed files, the taller adaptive pictures (saved with their
+ *   companion sound), and the audio-only tracks. One copy per video: a
+ *   new download replaces the saved copy.
  * - [TubeDownloadsSection]: the Library tab's Downloads section — every
  *   saved or saving video with the engine's own progress, Pause / Resume /
  *   Delete, and a tap on a finished one opens it on the watch page, which
@@ -114,11 +113,10 @@ import kotlinx.coroutines.delay
  * the Audio Only tracks as tiles two across, and one full-width red
  * Download button naming the choice.
  *
- * What can honestly be offered is what the engine can save: muxed files
- * (picture + sound together) and audio-only tracks. The taller adaptive
- * streams are picture-only; saving one alone would be a silent file and
- * merging two files offline is not built yet, so those heights are not
- * listed rather than promised. The folder line names where the file
+ * Every height the answer offers is listed, Flow's way: a muxed file
+ * stands alone, a taller adaptive picture is saved with its companion
+ * sound (the size on its tile counts both), and offline play merges
+ * the pair. The folder line names where the file
  * goes — the app's own folder, or the folder picked in Settings >
  * Downloads — with the space left there and Flow's Change button,
  * which opens the system folder picker right here.
@@ -135,19 +133,34 @@ fun TubeDownloadSheet(
     val existing = remember(revision, playback.videoId) {
         TubeDownloads.forVideo(context, playback.videoId)
     }
-    // One tile per height, best first; a height may come in more than
-    // one codec, which the codec row under the tiles then chooses.
+    // One tile per height, tallest first — muxed and adaptive alike; a
+    // height may come in more than one codec, which the codec row under
+    // the tiles then chooses. An adaptive tile's size counts its
+    // companion sound too.
     val byHeight = remember(playback.videoId) {
-        playback.muxedStreams
+        playback.videoStreams
             .groupBy { it.height }
             .mapValues { (_, same) -> same.sortedByDescending { it.bitrate } }
             .entries.sortedByDescending { it.key }
     }
+    val companionBytes = remember(playback.videoId) {
+        playback.bestAudio?.let {
+            TubeDownloadRules.estimateBytes(it.bitrate, playback.lengthSeconds)
+        } ?: 0L
+    }
+    fun tileBytes(stream: TubeStream): Long? =
+        TubeDownloadRules.estimateBytes(stream.bitrate, playback.lengthSeconds)
+            ?.plus(if (stream.isMuxed) 0L else companionBytes)
     val audioStreams = remember(playback.videoId) {
         playback.audioStreams.sortedByDescending { it.bitrate }
     }
+    // Opens on the tallest height up to 720p, as the muxed-only sheet
+    // did — the tall heights are one tap away, not a surprise download.
     var chosenHeight by remember(playback.videoId) {
-        mutableStateOf(byHeight.firstOrNull()?.key)
+        mutableStateOf(
+            byHeight.firstOrNull { it.key <= 720 }?.key
+                ?: byHeight.lastOrNull()?.key,
+        )
     }
     var chosenCodec by remember(playback.videoId) { mutableStateOf<String?>(null) }
     var chosenAudio by remember(playback.videoId) { mutableStateOf<TubeStream?>(null) }
@@ -179,9 +192,7 @@ fun TubeDownloadSheet(
         audioOnly != null -> tubeAudioTitle(audioOnly)
         videoStream != null -> listOfNotNull(
             tubeQualityLabel(videoStream),
-            sizeText(
-                TubeDownloadRules.estimateBytes(videoStream.bitrate, playback.lengthSeconds),
-            )?.let { "~$it" },
+            sizeText(tileBytes(videoStream))?.let { "~$it" },
         ).joinToString(" · ")
         else -> ""
     }
@@ -323,11 +334,7 @@ fun TubeDownloadSheet(
                     TubeDownloadSectionHeader("Video")
                     TubeDownloadTileGrid(byHeight, columns = 3) { (height, streams), modifier ->
                         val stream = streams.first()
-                        val size = sizeText(
-                            TubeDownloadRules.estimateBytes(
-                                stream.bitrate, playback.lengthSeconds,
-                            ),
-                        )
+                        val size = sizeText(tileBytes(stream))
                         TubeDownloadTile(
                             title = tubeQualityLabel(stream),
                             detail = size?.let { "~$it" },
@@ -661,8 +668,7 @@ fun TubeDownloadsSection(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    Downloads.remove(context, target.request.id)
-                    PosterStore.forget(context, target.request.id)
+                    TubeDownloads.remove(context, target)
                     deleteTarget = null
                 }) { Text("Delete", color = MhTubeAccent) }
             },
@@ -706,8 +712,8 @@ fun TubeDownloadsSection(
                     )
                 }
             },
-            onPause = { Downloads.pause(context, download.request.id) },
-            onResume = { Downloads.resumeWithFreshUrl(context, download.request.id) },
+            onPause = { TubeDownloads.pause(context, download) },
+            onResume = { TubeDownloads.resume(context, download) },
             onDelete = { deleteTarget = download },
         )
     }

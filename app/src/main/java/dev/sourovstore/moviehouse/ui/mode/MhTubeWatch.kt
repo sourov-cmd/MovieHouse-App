@@ -2369,13 +2369,17 @@ fun TubeWatchScreen(
                                         val dlRevision = Downloads.revision
                                         val dlState = remember(dlRevision, videoId) {
                                             TubeDownloads.forVideo(context, videoId)
-                                                .firstOrNull()
+                                                .firstOrNull {
+                                                    !dev.sourovstore.moviehouse.data
+                                                        .TubeDownloadRules
+                                                        .isCompanion(it.request.id)
+                                                }
                                         }
-                                        if (pb.muxedStreams.isNotEmpty() || dlState != null) {
+                                        if (pb.videoStreams.isNotEmpty() || dlState != null) {
                                             Spacer(Modifier.width(8.dp))
                                             Button(
                                                 onClick = { downloadOpen = true },
-                                                enabled = pb.muxedStreams.isNotEmpty(),
+                                                enabled = pb.videoStreams.isNotEmpty(),
                                                 colors = ButtonDefaults.buttonColors(containerColor = MhCard),
                                             ) {
                                                 Icon(

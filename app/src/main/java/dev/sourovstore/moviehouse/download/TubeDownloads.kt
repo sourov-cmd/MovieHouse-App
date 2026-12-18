@@ -31,8 +31,10 @@ import java.net.URL
  * [DownloadShelf.mine]) and the Tube Library is its only shelf. The active
  * profile owns it, exactly like a film download.
  *
- * Only a muxed stream (picture + sound in one file) can be taken — see
- * [TubeDownloadRules]. The request carries a stable custom cache key (its
+ * A muxed stream or an audio-only track stands alone; an adaptive
+ * picture-only stream is taken with a companion audio download and the
+ * pair merges at offline play — see [TubeDownloadRules]. The request
+ * carries a stable custom cache key (its
  * own id), because the googlevideo URL is signed and dies within hours:
  * when a transfer fails on a dead URL, [DownloadRefresher] asks the player
  * door again and re-adds the same id with the fresh URL, and the bytes
@@ -50,67 +52,147 @@ object TubeDownloads {
         TubeDownloadRules.videoIdOf(download.request.id) != null
 
     /**
-     * Queues one stream of this video: a muxed file (picture + sound) or
-     * an audio-only track — never a picture-only stream, which would
-     * arrive silent. One file per video, as Flow keeps it: starting a
-     * download removes the copy already saved for this video, so the
-     * sheet's "Replaces the copy you already downloaded" is the truth.
-     * Returns the download id, or null when the stream cannot be taken —
-     * the caller says so plainly instead of closing as if it had started.
+     * Queues one stream of this video: a muxed file (picture + sound), an
+     * audio-only track, or an adaptive picture-only stream together with
+     * its companion sound (the best audio track, as its own download the
+     * shelf hides and offline play merges in) — never a picture alone,
+     * which would arrive silent. One copy per video, as Flow keeps it:
+     * starting a download removes the copy already saved for this video,
+     * companion included, so the sheet's "Replaces the copy you already
+     * downloaded" is the truth. Returns the download id, or null when the
+     * stream cannot be taken — the caller says so plainly instead of
+     * closing as if it had started.
      */
     fun start(context: Context, playback: TubePlayback, stream: TubeStream): String? {
-        if ((!stream.isMuxed && !stream.isAudioOnly) || !stream.playable) return null
+        if (!stream.playable) return null
         val url = stream.url ?: return null
+        val companion = if (!stream.isMuxed && !stream.isAudioOnly) {
+            playback.bestAudio?.takeIf { it.playable } ?: return null
+        } else {
+            null
+        }
         return runCatching {
             Downloads.init(context)
             val id = TubeDownloadRules.idFor(playback.videoId, stream.itag)
+            val companionId = companion?.let {
+                TubeDownloadRules.companionIdFor(playback.videoId, it.itag)
+            }
             forVideo(context, playback.videoId)
-                .filter { it.request.id != id }
+                .filter { it.request.id != id && it.request.id != companionId }
                 .forEach {
                     Downloads.remove(context, it.request.id)
                     PosterStore.forget(context, it.request.id)
                 }
-            val meta = DownloadMeta(
-                title = playback.title,
-                poster = playback.thumbnailUrl,
-                type = "tube",
-                chosenHeight = if (stream.isAudioOnly) 0 else stream.height,
-                estimatedBytes = TubeDownloadRules.estimateBytes(
-                    stream.bitrate, playback.lengthSeconds,
-                ) ?: 0L,
-                durationSec = playback.lengthSeconds.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
-                createdAt = System.currentTimeMillis(),
-                tubeVideoId = playback.videoId,
-                tubeChannel = playback.channelName,
+            fun queue(one: TubeStream, oneId: String, height: Int, bytes: Long) {
+                val meta = DownloadMeta(
+                    title = playback.title,
+                    poster = playback.thumbnailUrl,
+                    type = "tube",
+                    chosenHeight = height,
+                    estimatedBytes = bytes,
+                    durationSec = playback.lengthSeconds
+                        .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                    createdAt = System.currentTimeMillis(),
+                    tubeVideoId = playback.videoId,
+                    tubeChannel = playback.channelName,
+                )
+                val request = DownloadRequest.Builder(
+                    oneId, android.net.Uri.parse(one.url!!),
+                )
+                    .setMimeType(one.mimeType.substringBefore(";").trim()
+                        .ifBlank {
+                            if (one.isAudioOnly) MimeTypes.AUDIO_MP4
+                            else MimeTypes.VIDEO_MP4
+                        })
+                    .setData(meta.toBytes())
+                    .setCustomCacheKey(oneId)
+                    .build()
+                DownloadShelf.claim(context, oneId)
+                Downloads.add(context, request)
+            }
+            val ownBytes = TubeDownloadRules.estimateBytes(
+                stream.bitrate, playback.lengthSeconds,
+            ) ?: 0L
+            val companionBytes = companion?.let {
+                TubeDownloadRules.estimateBytes(it.bitrate, playback.lengthSeconds)
+            } ?: 0L
+            queue(
+                stream, id,
+                height = if (stream.isAudioOnly) 0 else stream.height,
+                bytes = ownBytes + companionBytes,
             )
-            val request = DownloadRequest.Builder(id, android.net.Uri.parse(url))
-                .setMimeType(stream.mimeType.substringBefore(";").trim()
-                    .ifBlank {
-                        if (stream.isAudioOnly) MimeTypes.AUDIO_MP4 else MimeTypes.VIDEO_MP4
-                    })
-                .setData(meta.toBytes())
-                .setCustomCacheKey(id)
-                .build()
-            DownloadShelf.claim(context, id)
-            PosterStore.keep(context, id, meta.poster)
-            Downloads.add(context, request)
+            PosterStore.keep(context, id, playback.thumbnailUrl)
+            if (companion != null && companionId != null) {
+                queue(companion, companionId, height = 0, bytes = companionBytes)
+            }
             id
         }.getOrNull()
     }
 
-    /** The active profile's Tube downloads, newest first — the Library section. */
+    /**
+     * The active profile's Tube downloads, newest first — the Library
+     * section. A companion sound never stands as its own row: the pair
+     * is one download to the viewer.
+     */
     fun all(context: Context): List<Download> {
         Downloads.init(context)
-        return Downloads.forActiveProfile().filter { isTube(it) }
+        return Downloads.forActiveProfile().filter {
+            isTube(it) && !TubeDownloadRules.isCompanion(it.request.id)
+        }
     }
 
-    /** Every download of one video on this profile, any quality. */
-    fun forVideo(context: Context, videoId: String): List<Download> =
-        all(context).filter { TubeDownloadRules.videoIdOf(it.request.id) == videoId }
+    /** Every download of one video on this profile, companion included. */
+    fun forVideo(context: Context, videoId: String): List<Download> {
+        Downloads.init(context)
+        return Downloads.forActiveProfile().filter {
+            TubeDownloadRules.videoIdOf(it.request.id) == videoId
+        }
+    }
 
-    /** The finished copy of a video, if one is saved — what offline play opens. */
-    fun completedFor(context: Context, videoId: String): Download? =
-        forVideo(context, videoId).firstOrNull { it.state == Download.STATE_COMPLETED }
+    /** The companion sound saved beside this video's picture, if any. */
+    fun companionFor(context: Context, videoId: String): Download? =
+        forVideo(context, videoId)
+            .firstOrNull { TubeDownloadRules.isCompanion(it.request.id) }
+
+    /**
+     * The finished copy of a video, if one is saved — what offline play
+     * opens. An adaptive pair counts finished only when both halves are
+     * in; a picture whose sound is still coming is not yet a copy.
+     */
+    fun completedFor(context: Context, videoId: String): Download? {
+        val main = forVideo(context, videoId).firstOrNull {
+            !TubeDownloadRules.isCompanion(it.request.id) &&
+                it.state == Download.STATE_COMPLETED
+        } ?: return null
+        val companion = companionFor(context, videoId)
+        if (companion != null && companion.state != Download.STATE_COMPLETED) {
+            return null
+        }
+        return main
+    }
+
+    /** Pause, resume and delete act on the pair together, never one half. */
+    fun pause(context: Context, download: Download) {
+        Downloads.pause(context, download.request.id)
+        companionOf(context, download)?.let { Downloads.pause(context, it.request.id) }
+    }
+
+    fun resume(context: Context, download: Download) {
+        Downloads.resumeWithFreshUrl(context, download.request.id)
+        companionOf(context, download)?.let {
+            Downloads.resumeWithFreshUrl(context, it.request.id)
+        }
+    }
+
+    fun remove(context: Context, download: Download) {
+        Downloads.remove(context, download.request.id)
+        PosterStore.forget(context, download.request.id)
+        companionOf(context, download)?.let { Downloads.remove(context, it.request.id) }
+    }
+
+    private fun companionOf(context: Context, download: Download): Download? =
+        TubeDownloadRules.videoIdOf(download.request.id)
+            ?.let { companionFor(context, it) }
 
     /**
      * Playing the saved copy: straight out of the download cache with the
@@ -124,8 +206,18 @@ object TubeDownloads {
         download: Download,
         subtitle: Pair<File, String>? = null,
     ): MediaSource {
-        val picture = DefaultMediaSourceFactory(Downloads.readFactory(offlineOnly = true))
-            .createMediaSource(download.request.toMediaItem())
+        val factory = DefaultMediaSourceFactory(Downloads.readFactory(offlineOnly = true))
+        var picture = factory.createMediaSource(download.request.toMediaItem())
+        // An adaptive pair: the companion sound merges over the picture,
+        // exactly as the two streams merge when they play online.
+        val companion = TubeDownloadRules.videoIdOf(download.request.id)
+            ?.let { companionFor(context, it) }
+            ?.takeIf { it.state == Download.STATE_COMPLETED }
+        if (companion != null) {
+            picture = MergingMediaSource(
+                picture, factory.createMediaSource(companion.request.toMediaItem()),
+            )
+        }
         val (file, language) = subtitle ?: return picture
         if (!file.isFile) return picture
         val config = MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(file))
