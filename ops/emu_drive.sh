@@ -12,11 +12,40 @@ mkdir -p shots
 shot() { adb exec-out screencap -p > "shots/$1.png" 2>/dev/null; echo "shot: $1"; }
 dump() { adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1; adb pull /sdcard/window_dump.xml "shots/$1.xml" >/dev/null 2>&1; }
 
+# Is OUR package the one in front? (2026-12-19 fix: the walk used to launch
+# with monkey, never verify, then blindly type the emulator credentials and
+# fixed-coordinate taps into whatever was focused - the launcher Google
+# search box and WebView Browser Tester shots proved it. Nothing is typed
+# or fixed-tapped now unless this passes.)
+infront() {
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
+  adb pull /sdcard/window_dump.xml /tmp/front.xml >/dev/null 2>&1
+  grep -q "package=\"$PKG\"" /tmp/front.xml
+}
+# Does the current dump carry this exact text?
+has_text() { grep -q "text=\"$1\"" /tmp/front.xml 2>/dev/null; }
+# Start MainActivity by name and verify we are in front, retrying.
+launch_app() {
+  local i
+  for i in 1 2 3; do
+    adb shell am start -n "$PKG/dev.sourovstore.moviehouse.MainActivity" >/dev/null 2>&1
+    sleep 6
+    if infront; then echo "launch: app in front (try $i)"; return 0; fi
+    echo "launch: app NOT in front (try $i)"
+    adb shell input keyevent 4; sleep 1
+  done
+  return 1
+}
+
 # Tap the centre of the first node whose text or content-desc contains $1
 # (case-insensitive). Returns 1 when nothing matches.
 tap_text() {
   adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
   adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
+  case "$1" in
+    "Don't allow"|"DON'T ALLOW"|"Install"|"Allow from this source") ;;
+    *) grep -q "package=\"$PKG\"" /tmp/dump.xml || { echo "tap_text '$1' SKIPPED - app not in front"; return 1; } ;;
+  esac
   local pt
   pt=$(python3 - "$1" <<'PY'
 import re, sys
@@ -56,7 +85,10 @@ PY
   return 0
 }
 
-tap_xy() { echo "tap_xy $1 $2"; adb shell input tap "$1" "$2"; }
+tap_xy() {
+  if infront; then echo "tap_xy $1 $2"; adb shell input tap "$1" "$2";
+  else echo "tap_xy $1 $2 SKIPPED - app not in front"; return 1; fi
+}
 
 # Tap a tile whose LABEL text sits BELOW it (the mode picker's tiles: the
 # clickable tile is above its name label, so tapping the label's centre
@@ -206,9 +238,14 @@ esac
 echo "installing: $APK (package $PKG)"
 adb install -r "$APK" || adb install -r -d "$APK"
 adb shell input keyevent 82
-adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
-sleep 12
-tap_text "Don't allow" || tap_text "Not now" || tap_text "Skip" || true
+sleep 1
+shot 00-before-launch; dump 00-before-launch
+if launch_app; then APP_FRONT=1; else APP_FRONT=0; echo "WALK-ABORT: app never came to front; no typing, no fixed taps"; fi
+sleep 6
+shot 00-launched; dump 00-launched
+if [ "$APP_FRONT" = "1" ] && infront; then
+  tap_text "Don't allow" || tap_text "Not now" || tap_text "Skip" || true
+fi
 sleep 2
 
 # Sign in when the run carries the owner's emulator credentials (repo
@@ -217,8 +254,9 @@ sleep 2
 # there and Home / Live were never verified in the emulator). The flow is
 # the app's own: email first, Continue, then the password, then Sign in.
 # Without the secrets this block is skipped and the walk behaves as before.
-if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
+if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   echo "emu login: signing in"
+  infront || launch_app || true
   # A fresh install lands on the onboarding carousel first ("Get Started" /
   # a "Sign In" link at the top right) — the auth form is one tap behind it.
   # The first wired run typed into the carousel and only reached the form,
@@ -227,7 +265,7 @@ if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   sleep 3
   tap_text "Email address" || tap_editable || true
   sleep 1
-  adb shell input text "$MH_EMU_EMAIL"
+  if infront; then adb shell input text "$MH_EMU_EMAIL"; else echo "login: NOT typing email - app not in front"; fi
   adb shell input keyevent 111
   sleep 1
   tap_text "Continue" || true
@@ -238,7 +276,7 @@ if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   # code page (proven by the 2026-12-10 runs' 01a/01b shots and dumps).
   tap_editable || tap_text "Password" || true
   sleep 1
-  adb shell input text "$MH_EMU_PASSWORD"
+  if infront; then adb shell input text "$MH_EMU_PASSWORD"; else echo "login: NOT typing password - app not in front"; fi
   adb shell input keyevent 111
   sleep 1
   shot 01a-login-filled; dump 01a-login-filled
@@ -250,7 +288,8 @@ if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   # MH Tube for its intro and home feed, Back to the door, then MovieHouse
   # raises the profiles; entering Main plays the profile intro in full and
   # lands in the shell, so the rest of the walk runs exactly as before.
-  tap_tile_above "MH Tube" || true
+  infront && has_text "MH Tube" && echo "door: MH Tube label verified" || echo "door: MH Tube label NOT verified"
+  if infront; then tap_tile_above "MH Tube" || true; else echo "door: skipped MH Tube tap - app not in front"; fi
   sleep 1
   shot 01c-mhtube-intro; dump 01c-mhtube-intro
   sleep 6
@@ -261,15 +300,15 @@ if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   tap_text "Skip" || true
   sleep 4
   shot 01d2-mhtube-home; dump 01d2-mhtube-home
-  tap_xy 540 700
+  if infront; then tap_xy 540 700; else echo "watch: skipped video tap - app not in front"; fi
   sleep 8
   shot 01d3-mhtube-watch; dump 01d3-mhtube-watch
-  tap_xy 540 350
+  if infront; then tap_xy 540 350; fi
   sleep 1
   shot 01d4-mhtube-small-controls; dump 01d4-mhtube-small-controls
   tap_text "Fullscreen" || true
   sleep 3
-  tap_xy 1200 540
+  if infront; then tap_xy 1200 540; fi
   sleep 1
   shot 01d5-mhtube-fullscreen-controls; dump 01d5-mhtube-fullscreen-controls
   sleep 6
@@ -316,6 +355,14 @@ if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
     tap_bottom_text "Home" || true
     sleep 4
     shot 01e6-mhtube-home-again; dump 01e6-mhtube-home-again
+    # Search screen (2026-12-19: never photographed before). The header
+    # search mark carries a Search description; tap it only in front.
+    if infront; then tap_text "Search" || true; fi
+    sleep 3
+    shot 01e6b-mhtube-search; dump 01e6b-mhtube-search
+    if grep -q 'Search videos' shots/01e6b-mhtube-search.xml 2>/dev/null; then
+      adb shell input keyevent 4; sleep 2
+    fi
     tap_text "Settings" || true
     sleep 3
     shot 01e7-mhtube-settings; dump 01e7-mhtube-settings
@@ -354,8 +401,8 @@ if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
     # relaunch - a signed-in cold start lands in the shell and the walk
     # carries on.
     echo "my space door not on screen - relaunching the app"
-    adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
-    sleep 8
+    launch_app || true
+    sleep 2
   fi
   sleep 3
 fi
@@ -422,8 +469,7 @@ shot 07d-home-pip; dump 07d-home-pip
 alive || crashdump 07d-crash
 adb logcat -d -s MHPERF 2>/dev/null | tail -60 > shots/07d-perf.txt
 # Bring the app back and leave the player for the grid.
-adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
-sleep 4
+launch_app || true
 shot 07e-back-in-app; dump 07e-back-in-app
 alive || crashdump 07e-crash
 adb shell input keyevent 4
@@ -453,8 +499,7 @@ adb shell input keyevent 3; sleep 3
 shot 11c-home-pip-sports; dump 11c-home-pip-sports
 alive || crashdump 11c-crash
 adb logcat -d -s MHPERF 2>/dev/null | tail -80 > shots/11c-perf.txt
-adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
-sleep 4
+launch_app || true
 adb shell input keyevent 4
 # ── Film play probe (owner's phone crash, 2026-12-02) ────────────
 # His phone dies within a second of pressing Play on ANY movie/series
