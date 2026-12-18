@@ -118,6 +118,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun TubeSubscriptionsScreen(
+    reselectTick: Int = 0,
     onOpenVideo: (TubeVideo) -> Unit = {},
     onOpenChannel: (TubeChannel) -> Unit = {},
 ) {
@@ -238,6 +239,15 @@ fun TubeSubscriptionsScreen(
     LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
         TubeSubscriptionsMemory.scrollIndex = listState.firstVisibleItemIndex
         TubeSubscriptionsMemory.scrollOffset = listState.firstVisibleItemScrollOffset
+    }
+    // Tab reselect (Flow): back to the top, then refresh the feed.
+    // Manage mode keeps its own place.
+    LaunchedEffect(reselectTick) {
+        if (reselectTick == 0 || managing || followedSorted.isEmpty()) {
+            return@LaunchedEffect
+        }
+        listState.animateScrollToItem(0)
+        loadAll(followedSorted)
     }
 
     val followedChannels = TubeFollowStore.followedChannels()

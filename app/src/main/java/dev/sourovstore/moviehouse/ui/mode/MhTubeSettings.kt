@@ -562,6 +562,14 @@ fun TubeSettingsScreen(
                     checked = TubeSettingsStore.searchAutoKeyboard,
                     onChange = { TubeSettingsStore.setSearchAutoKeyboard(it) },
                 )
+                TubeSettingsSwitchRow(
+                    title = "Refresh Home on reselect",
+                    body = "Tapping Home again while already at the " +
+                        "top reloads the feed. Further down, the tap " +
+                        "only scrolls back up.",
+                    checked = TubeSettingsStore.refreshHomeOnReselect,
+                    onChange = { TubeSettingsStore.setRefreshHomeOnReselect(it) },
+                )
                 TubeSettingsSection("Shorts")
                 TubeSettingsSwitchRow(
                     title = "Show Shorts",

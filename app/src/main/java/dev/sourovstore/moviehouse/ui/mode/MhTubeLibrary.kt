@@ -97,6 +97,7 @@ internal object TubeLibraryMemory {
 
 @Composable
 fun TubeLibraryScreen(
+    reselectTick: Int = 0,
     onOpenVideo: (video: TubeVideo) -> Unit,
     onOpenLocalPlaylist: (playlistId: String, name: String) -> Unit = { _, _ -> },
     onOpenNotes: () -> Unit = {},
@@ -131,6 +132,11 @@ fun TubeLibraryScreen(
     LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
         TubeLibraryMemory.scrollIndex = listState.firstVisibleItemIndex
         TubeLibraryMemory.scrollOffset = listState.firstVisibleItemScrollOffset
+    }
+    // Tab reselect (Flow): Library only goes back to its top.
+    LaunchedEffect(reselectTick) {
+        if (reselectTick == 0) return@LaunchedEffect
+        listState.animateScrollToItem(0)
     }
 
     Column(

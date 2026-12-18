@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -144,6 +145,7 @@ internal object TubeMusicMemory {
 
 @Composable
 fun TubeMusicScreen(
+    reselectTick: Int = 0,
     onOpenArtist: (browseId: String, name: String) -> Unit = { _, _ -> },
     onOpenAlbum: (browseId: String, title: String) -> Unit = { _, _ -> },
     onOpenRecognition: () -> Unit = {},
@@ -306,11 +308,22 @@ fun TubeMusicScreen(
         TubeMusicMemory.scrollIndex = listState.firstVisibleItemIndex
         TubeMusicMemory.scrollOffset = listState.firstVisibleItemScrollOffset
     }
+    // Tab reselect (Flow): back to the top, then refresh the shelves.
+    // While Music search is open the reselect leaves it alone.
+    LaunchedEffect(reselectTick) {
+        if (reselectTick == 0 || searchOpen) return@LaunchedEffect
+        listState.animateScrollToItem(0)
+        if (!loading) loadMusic()
+    }
 
     Column(
         Modifier
             .fillMaxSize()
-            .background(MhBg),
+            .background(MhBg)
+            // No shell bar over Music, so the header itself steps
+            // below the status bar (the b21a2b62 photo showed the
+            // title riding over the clock).
+            .statusBarsPadding(),
     ) {
         // The tab's own header: search inside Music and the microphone
         // (Recognize music, night queue 1) sit on the Music screen, in

@@ -148,6 +148,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun TubeHomeFeed(
+    reselectTick: Int = 0,
     onOpenVideo: (TubeVideo) -> Unit = {},
     onOpenChannel: (TubeChannel) -> Unit = {},
     onOpenPlaylist: (TubePlaylist) -> Unit = {},
@@ -214,6 +215,23 @@ fun TubeHomeFeed(
             failed = true
         }
         TubeHomeMemory.put(items, continuation, failed, fallback)
+        loading = false
+    }
+
+    // Reselect refresh (Flow): a fresh first page replaces the feed;
+    // a failed refresh keeps what is already showing.
+    suspend fun refreshFirst() {
+        if (loading) return
+        loading = true
+        val feed = TubeClient.homeFeed()
+        if (feed != null) {
+            items = feed.items
+            continuation = feed.continuation
+            fallback = feed.fallback
+            failed = false
+            chipPages = 0
+            TubeHomeMemory.put(items, continuation, failed, fallback)
+        }
         loading = false
     }
 
@@ -390,6 +408,18 @@ fun TubeHomeFeed(
                     else -> loadMore()
                 }
             }
+        }
+    }
+    // Tab reselect (Flow): down the feed it only scrolls back up; at
+    // the top it refreshes, while the setting allows.
+    LaunchedEffect(reselectTick) {
+        if (reselectTick == 0) return@LaunchedEffect
+        val atTop = listState.firstVisibleItemIndex == 0 &&
+            listState.firstVisibleItemScrollOffset == 0
+        if (!atTop) {
+            listState.animateScrollToItem(0)
+        } else if (TubeSettingsStore.refreshHomeOnReselect) {
+            refreshFirst()
         }
     }
     // A new chip starts at the top — the list is shared, so the old scroll

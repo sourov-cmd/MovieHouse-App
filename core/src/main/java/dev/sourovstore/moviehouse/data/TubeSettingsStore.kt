@@ -83,6 +83,7 @@ object TubeSettingsStore {
     private val _lastDownloadSubtitleLanguage = mutableStateOf("")
     private val _searchGridMode = mutableStateOf(false)
     private val _searchAutoKeyboard = mutableStateOf(true)
+    private val _refreshHomeOnReselect = mutableStateOf(true)
     private val _miniSkipControls = mutableStateOf(false)
     private val _overlayCaptionsButton = mutableStateOf(false)
     private val _overlayPipButton = mutableStateOf(true)
@@ -156,6 +157,9 @@ object TubeSettingsStore {
 
     /** Opening Search raises the keyboard by itself (Flow's default: on). */
     val searchAutoKeyboard: Boolean get() = _searchAutoKeyboard.value
+
+    /** Tapping Home at its top refreshes the feed (Flow's default: on). */
+    val refreshHomeOnReselect: Boolean get() = _refreshHomeOnReselect.value
 
     /** The video mini shows skip back/forward 10s (Flow's default: off). */
     val miniSkipControls: Boolean get() = _miniSkipControls.value
@@ -346,6 +350,8 @@ object TubeSettingsStore {
             sp.getString(K_LAST_DOWNLOAD_SUBTITLE, "") ?: ""
         _searchGridMode.value = sp.getBoolean(K_SEARCH_GRID_MODE, false)
         _searchAutoKeyboard.value = sp.getBoolean(K_SEARCH_AUTO_KEYBOARD, true)
+        _refreshHomeOnReselect.value =
+            sp.getBoolean(K_REFRESH_HOME_ON_RESELECT, true)
         _miniSkipControls.value = sp.getBoolean(K_MINI_SKIP_CONTROLS, false)
         _overlayCaptionsButton.value =
             sp.getBoolean(K_OVERLAY_CAPTIONS_BUTTON, false)
@@ -456,6 +462,13 @@ object TubeSettingsStore {
     fun setSearchAutoKeyboard(on: Boolean) {
         _searchAutoKeyboard.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_SEARCH_AUTO_KEYBOARD, on).apply()
+    }
+
+    fun setRefreshHomeOnReselect(on: Boolean) {
+        _refreshHomeOnReselect.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_REFRESH_HOME_ON_RESELECT, on).apply()
+        }
     }
 
     fun setMiniSkipControls(on: Boolean) {
@@ -751,6 +764,7 @@ object TubeSettingsStore {
     private const val K_LAST_DOWNLOAD_SUBTITLE = "last_download_subtitle_language"
     private const val K_SEARCH_GRID_MODE = "search_grid_mode"
     private const val K_SEARCH_AUTO_KEYBOARD = "search_auto_keyboard"
+    private const val K_REFRESH_HOME_ON_RESELECT = "refresh_home_on_reselect"
     private const val K_MINI_SKIP_CONTROLS = "mini_skip_controls"
     private const val K_OVERLAY_CAPTIONS_BUTTON = "overlay_captions_button"
     private const val K_SHORTS_CAPTION_CHOICE = "shorts_caption_choice"

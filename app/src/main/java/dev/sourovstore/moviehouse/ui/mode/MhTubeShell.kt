@@ -180,6 +180,11 @@ fun MhTubeShellScreen(
     // The tab as an ordinal: a plain Int the saver handles for sure.
     var tabIndex by rememberSaveable { mutableIntStateOf(TubeTab.HOME.ordinal) }
     val tab = TubeTab.entries[tabIndex]
+    // Tapping the tab already showing is a reselect (Flow's rule): the
+    // tick tells that tab's screen to go back to its top (and refresh
+    // where Flow refreshes). Search is a page here, not a tab, so it
+    // has no reselect.
+    var reselectTick by remember { mutableIntStateOf(0) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
 
     // The bar the viewer shaped in Settings: Shorts and Music can be
@@ -408,6 +413,7 @@ fun MhTubeShellScreen(
                 // a Short opens the reel at that video), a tap on a channel
                 // row opens the channel screen (fourth).
                 TubeHomeFeed(
+                    reselectTick = reselectTick,
                     onOpenVideo = { video -> openHomeOrSearchVideo(video) },
                     onOpenChannel = { channel -> onOpenChannel(channel.channelId, channel.name) },
                     onOpenPlaylist = { playlist -> onOpenPlaylist(playlist.playlistId, playlist.title) },
@@ -426,6 +432,7 @@ fun MhTubeShellScreen(
                 // album name in a song row opens that page (eleventh
                 // screen). No tab shows an empty state any more.
                 TubeMusicScreen(
+                    reselectTick = reselectTick,
                     onOpenArtist = { id, name -> onOpenMusicArtist(id, name) },
                     onOpenAlbum = { id, title -> onOpenMusicAlbum(id, title) },
                     onOpenRecognition = onOpenRecognition,
@@ -439,6 +446,7 @@ fun MhTubeShellScreen(
                 // videos. A video tap opens the watch page; a channel tap
                 // opens the channel screen.
                 TubeSubscriptionsScreen(
+                    reselectTick = reselectTick,
                     onOpenVideo = { video ->
                         openVideoClosingMini(video.videoId, video.title)
                     },
@@ -453,6 +461,7 @@ fun MhTubeShellScreen(
                 // tap opens the local list's detail screen; a notes tap
                 // opens the Notes screen; a recap tap opens the Recap screen.
                 TubeLibraryScreen(
+                    reselectTick = reselectTick,
                     onOpenVideo = { video ->
                         openVideoClosingMini(video.videoId, video.title)
                     },
@@ -492,8 +501,12 @@ fun MhTubeShellScreen(
                     NavigationBarItem(
                         selected = selected,
                         onClick = {
-                            searchOpen = false
-                            tabIndex = entry.ordinal
+                            if (!searchOpen && tab == entry) {
+                                reselectTick++
+                            } else {
+                                searchOpen = false
+                                tabIndex = entry.ordinal
+                            }
                         },
                         icon = {
                             TubeTabIcon(entry, if (selected) Color.White else MhTextSecondary, selected, 24.dp)
