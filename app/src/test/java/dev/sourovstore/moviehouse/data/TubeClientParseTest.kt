@@ -202,6 +202,58 @@ class TubeClientParseTest {
     }
 
     @Test
+    fun `search folds the latest strip into the channel and keeps other strips`() {
+        fun video(id: String) =
+            """{"videoRenderer":{"videoId":"$id","title":{"simpleText":"V $id"}}}"""
+        val page = obj(
+            """{"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":
+            {"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[
+            {"channelRenderer":{"channelId":"UChero","title":{"simpleText":"Hero"},
+             "subscriberCountText":{"simpleText":"@hero"},
+             "videoCountText":{"simpleText":"1M subscribers"},
+             "ownerBadges":[{"metadataBadgeRenderer":{"style":"BADGE_STYLE_TYPE_VERIFIED"}}]}},
+            {"shelfRenderer":{"title":{"simpleText":"Latest from Hero"},
+             "content":{"horizontalListRenderer":{"items":[${video("l1")},${video("l2")}]}}}},
+            {"shelfRenderer":{"title":{"simpleText":"More uploads"},
+             "content":{"verticalListRenderer":{"collapsedItemCount":"2",
+             "items":[${video("m1")},${video("m2")},${video("m3")}]}}}},
+            {"reelShelfRenderer":{"title":{"simpleText":"Shorts"},
+             "items":[{"reelItemRenderer":{"videoId":"sh1",
+             "headline":{"simpleText":"A short"}}}]}},
+            {"shelfRenderer":{"title":{"simpleText":"Posts"},
+             "content":{"horizontalListRenderer":{"items":[
+             {"backstagePostThreadRenderer":{"post":{"backstagePostRenderer":{
+             "postId":"Ugkx1","authorText":{"runs":[{"text":"Hero"}]},
+             "contentText":{"runs":[{"text":"Hello"}]},
+             "publishedTimeText":{"simpleText":"2 days ago"}}}}}]}}}}
+            ]}}]}}}}}}""",
+        )
+        val items = TubeClient.parseSearch(page)?.items.orEmpty()
+        assertEquals(4, items.size)
+        val hero = items[0] as TubeFeedItem.Channel
+        assertEquals("@hero", hero.channel.handle)
+        assertEquals("1M subscribers", hero.channel.subscriberText)
+        assertNull(hero.channel.videoCountText)
+        assertTrue(hero.channel.isVerified)
+        assertEquals("Latest from Hero", hero.latestTitle)
+        assertEquals(listOf("l1", "l2"), hero.latestVideos.map { it.videoId })
+        val uploads = items[1] as TubeFeedItem.Shelf
+        assertEquals(TubeShelfKind.VIDEOS, uploads.kind)
+        assertEquals(2, uploads.collapsedItemCount)
+        assertEquals(3, uploads.videos.size)
+        val shorts = items[2] as TubeFeedItem.Shelf
+        assertEquals(TubeShelfKind.SHORTS, shorts.kind)
+        assertEquals("sh1", shorts.videos.single().videoId)
+        val posts = items[3] as TubeFeedItem.Shelf
+        assertEquals(TubeShelfKind.POSTS, posts.kind)
+        assertEquals("Ugkx1", posts.posts.single().id)
+        assertEquals("Hello", posts.posts.single().text)
+        // Every strip key is its own, even under one shared title.
+        assertEquals(3, items.filterIsInstance<TubeFeedItem.Shelf>()
+            .map { it.id }.toSet().size)
+    }
+
+    @Test
     fun `player parses formats, adaptive formats and ciphered streams`() {
         val playback = TubeClient.parsePlayer(obj(PLAYER_JSON))
         assertEquals("abc123", playback?.videoId)

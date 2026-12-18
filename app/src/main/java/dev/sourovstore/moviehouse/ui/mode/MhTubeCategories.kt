@@ -860,6 +860,8 @@ private fun TubeCategoryRow(
         is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) {
             onOpenPlaylist(item.playlist.playlistId, item.playlist.title)
         }
+        // Search strips never stand in a category shelf.
+        is TubeFeedItem.Shelf -> Unit
     }
 }
 

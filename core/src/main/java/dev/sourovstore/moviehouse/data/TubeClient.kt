@@ -916,13 +916,124 @@ object TubeClient {
         return null
     }
 
-    /** The search answer: the section list's rows, plus its next-page token. */
+    /**
+     * The search answer: the section list's rows in YouTube's order,
+     * plus its next-page token. Unlike the home feed, search keeps
+     * the strips YouTube interleaves (a creator's uploads, Shorts,
+     * community posts) as strips of their own, the way Flow does —
+     * flattening them into plain rows loses the heading, the divider
+     * fence and the collapsed count. The uploads strip directly
+     * after a channel card folds into that card as its latest strip.
+     */
     fun parseSearch(root: JsonObject): TubeSearchResult? {
         val primary = root.obj("contents")?.obj("twoColumnSearchResultsRenderer")
             ?.obj("primaryContents") ?: return null
         val sections = primary.obj("sectionListRenderer")?.arr("contents") ?: return null
-        val (items, token) = parseContents(sections)
+        val rows = mutableListOf<TubeFeedItem>()
+        var token: String? = null
+        var shelfIndex = 0
+        fun entry(el: JsonElement) {
+            val o = el as? JsonObject ?: return
+            when {
+                o.containsKey("itemSectionRenderer") ->
+                    o.obj("itemSectionRenderer")?.arr("contents")?.forEach(::entry)
+                o.containsKey("richSectionRenderer") ->
+                    o.obj("richSectionRenderer")?.obj("content")?.let { entry(it) }
+                o.containsKey("continuationItemRenderer") -> {
+                    if (token == null) token = o.obj("continuationItemRenderer")
+                        ?.obj("continuationEndpoint")?.obj("continuationCommand")?.str("token")
+                }
+                else -> parseSearchShelf(o, shelfIndex)?.let { shelf ->
+                    shelfIndex++
+                    rows += shelf
+                } ?: run { rows += parseRenderer(o) }
+            }
+        }
+        sections.forEach(::entry)
+        val items = mutableListOf<TubeFeedItem>()
+        var i = 0
+        while (i < rows.size) {
+            val row = rows[i]
+            val latest = (row as? TubeFeedItem.Channel)?.let {
+                (rows.getOrNull(i + 1) as? TubeFeedItem.Shelf)
+                    ?.takeIf { it.kind == TubeShelfKind.VIDEOS }
+            }
+            if (row is TubeFeedItem.Channel && latest != null) {
+                items += row.copy(
+                    latestTitle = latest.title,
+                    latestVideos = latest.videos,
+                )
+                i += 2
+            } else {
+                items += row
+                i++
+            }
+        }
         return TubeSearchResult(items, token, parseSearchCorrection(sections))
+    }
+
+    /**
+     * One search strip (`shelfRenderer`, `reelShelfRenderer`,
+     * `richShelfRenderer`, `gridShelfViewModel`), or null when the
+     * entry is not a strip or the strip parses to nothing. The rows
+     * sit wherever that container keeps them: a vertical list (which
+     * also says how many YouTube collapses it to), a horizontal or
+     * expanded list, a grid, or directly under items/contents.
+     * Community posts inside a strip stand as posts, never videos.
+     */
+    private fun parseSearchShelf(o: JsonObject, index: Int): TubeFeedItem.Shelf? {
+        val grid = o.obj("gridShelfViewModel")
+        val shelf = o.obj("shelfRenderer")
+            ?: o.obj("reelShelfRenderer")
+            ?: o.obj("richShelfRenderer")
+        if (grid == null && shelf == null) return null
+        val title = (shelf?.obj("title")?.text()
+            ?: grid?.obj("header")?.obj("sectionHeaderViewModel")
+                ?.obj("headline")?.text())?.takeIf { it.isNotBlank() }
+        val content = shelf?.obj("content")
+        val vertical = content?.obj("verticalListRenderer")
+        val entries = vertical?.arr("items")
+            ?: content?.obj("horizontalListRenderer")?.arr("items")
+            ?: content?.obj("expandedShelfContentsRenderer")?.arr("items")
+            ?: content?.obj("gridRenderer")?.arr("items")
+            ?: shelf?.arr("items")
+            ?: shelf?.arr("contents")
+            ?: grid?.arr("contents")
+            ?: return null
+        val videos = mutableListOf<TubeVideo>()
+        val posts = mutableListOf<TubeCommunityPost>()
+        for (el in entries) {
+            val entryObj = el as? JsonObject ?: continue
+            val postRenderer = entryObj.obj("backstagePostThreadRenderer")
+                ?.obj("post")?.obj("backstagePostRenderer")
+                ?: entryObj.obj("postRenderer")
+            if (postRenderer != null) {
+                parseCommunityPost(postRenderer, "", null)?.let { posts += it }
+                continue
+            }
+            val inner = entryObj.obj("richItemRenderer")?.obj("content") ?: entryObj
+            for (item in parseRenderer(inner)) {
+                if (item is TubeFeedItem.Video) videos += item.video
+            }
+        }
+        val distinctVideos = videos.distinctBy { it.videoId }
+        val distinctPosts = posts.distinctBy { it.id }
+        if (distinctVideos.isEmpty() && distinctPosts.isEmpty()) return null
+        val kind = when {
+            distinctPosts.isNotEmpty() -> TubeShelfKind.POSTS
+            grid != null || o.containsKey("reelShelfRenderer") ||
+                distinctVideos.all { it.isShort } -> TubeShelfKind.SHORTS
+            else -> TubeShelfKind.VIDEOS
+        }
+        return TubeFeedItem.Shelf(
+            id = "shelf:$index:${title.orEmpty()}",
+            title = title,
+            kind = kind,
+            videos = if (kind == TubeShelfKind.POSTS) emptyList() else distinctVideos,
+            posts = distinctPosts,
+            collapsedItemCount = vertical?.str("collapsedItemCount")?.toIntOrNull()
+                ?: grid?.str("minCollapsedItemCount")?.toIntOrNull(),
+        )
     }
 
     /**
@@ -1741,6 +1852,7 @@ object TubeClient {
         is TubeFeedItem.Video -> "v:" + item.video.videoId
         is TubeFeedItem.Channel -> "c:" + item.channel.channelId
         is TubeFeedItem.Playlist -> "p:" + item.playlist.playlistId
+        is TubeFeedItem.Shelf -> item.id
     }
 
     /**
@@ -3153,12 +3265,34 @@ object TubeClient {
     fun parseChannelRenderer(el: JsonElement): TubeChannel? {
         val r = (el as? JsonObject)?.obj("channelRenderer") ?: return null
         val id = r.str("channelId") ?: return null
+        // The two count labels are not reliably in the field their
+        // name implies: a live channelRenderer puts "@handle" under
+        // subscriberCountText and "16.9M subscribers" under
+        // videoCountText (Flow's finding). Only the handle can be
+        // told apart by what it says, so when one label is the handle
+        // the other is the subscriber count and there is no video
+        // count; without a handle each field holds what its name says.
+        val first = r.obj("subscriberCountText")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+        val second = r.obj("videoCountText")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+        val handle = listOfNotNull(first, second).firstOrNull { it.startsWith("@") }
+            ?: r.obj("navigationEndpoint")?.obj("browseEndpoint")
+                ?.str("canonicalBaseUrl")?.takeIf { it.startsWith("/@") }?.drop(1)
+        val (subscribers, videos) = when (handle) {
+            null -> first to second
+            first -> second to null
+            else -> first to null
+        }
         return TubeChannel(
             channelId = id,
             name = r.obj("title")?.text() ?: "",
             thumbnailUrl = r.obj("thumbnail")?.bestThumb(),
-            subscriberText = r.obj("subscriberCountText")?.text(),
-            videoCountText = r.obj("videoCountText")?.text(),
+            subscriberText = subscribers,
+            videoCountText = videos,
+            handle = handle,
+            isVerified = r.arr("ownerBadges")?.any { badge ->
+                (badge as? JsonObject)?.obj("metadataBadgeRenderer")
+                    ?.str("style")?.contains("VERIFIED") == true
+            } == true,
         )
     }
 

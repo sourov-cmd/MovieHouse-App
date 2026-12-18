@@ -396,6 +396,8 @@ fun TubeChannelScreen(
                                 is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) {
                                     onOpenPlaylist(item.playlist.playlistId, item.playlist.title)
                                 }
+                                // Search strips never stand on a channel page.
+                                is TubeFeedItem.Shelf -> Unit
                             }
                         }
                         if (searchPaging) {

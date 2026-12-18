@@ -3620,7 +3620,7 @@ private fun TubeViewsLine(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TubeSubscribeControl(channelId: String, name: String) {
+internal fun TubeSubscribeControl(channelId: String, name: String, wide: Boolean = false) {
     val context = LocalContext.current
     val followed = channelId in TubeFollowStore.followedIds
     val notifyOn = channelId in TubeFollowStore.notifyIds
@@ -3669,7 +3669,8 @@ internal fun TubeSubscribeControl(channelId: String, name: String) {
         } else {
             Box(
                 Modifier
-                    .height(32.dp)
+                    .then(if (wide) Modifier.fillMaxWidth() else Modifier)
+                    .height(if (wide) 40.dp else 32.dp)
                     .clip(RoundedCornerShape(50))
                     .background(MhTubeAccent)
                     .clickable {
@@ -3682,7 +3683,7 @@ internal fun TubeSubscribeControl(channelId: String, name: String) {
                 Text(
                     text = "Subscribe",
                     color = Color.White,
-                    fontSize = 12.sp,
+                    fontSize = if (wide) 14.sp else 12.sp,
                     fontWeight = FontWeight.Bold,
                 )
             }

@@ -552,6 +552,8 @@ fun TubeHomeFeed(
                                     onHideNotice = { hiddenNotice = it },
                                 ) { onOpenChannel(item.channel) }
                                 is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) { onOpenPlaylist(item.playlist) }
+                                // Search strips never stand on Home.
+                                is TubeFeedItem.Shelf -> Unit
                             }
                         }
                     }
@@ -668,6 +670,7 @@ internal fun TubeFeedItem.key(): String = when (this) {
     is TubeFeedItem.Video -> "v:${video.videoId}"
     is TubeFeedItem.Channel -> "c:${channel.channelId}"
     is TubeFeedItem.Playlist -> "p:${playlist.playlistId}"
+    is TubeFeedItem.Shelf -> id
 }
 
 /**

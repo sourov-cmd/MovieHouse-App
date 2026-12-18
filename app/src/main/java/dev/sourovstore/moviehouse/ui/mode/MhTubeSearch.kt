@@ -11,11 +11,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,11 +54,16 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NorthWest
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -65,6 +73,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -93,12 +102,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeChannel
+import dev.sourovstore.moviehouse.data.TubeCommunityPost
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeHiddenRows
 import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubePlaylist
+import dev.sourovstore.moviehouse.data.TubePostAttachment
 import dev.sourovstore.moviehouse.data.TubeRecentSearchStore
 import dev.sourovstore.moviehouse.data.TubeRecentSearches
 import dev.sourovstore.moviehouse.data.TubeSearchCorrection
@@ -111,6 +122,7 @@ import dev.sourovstore.moviehouse.data.TubeSearchUpload
 import dev.sourovstore.moviehouse.data.TubeSearchWatchFilter
 import dev.sourovstore.moviehouse.data.TubeSearchWatchState
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.TubeShelfKind
 import dev.sourovstore.moviehouse.data.TubeSuggestion
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.theme.MhBg
@@ -173,6 +185,7 @@ fun TubeSearchScreen(
     onOpenVideo: (TubeVideo) -> Unit = {},
     onOpenChannel: (TubeChannel) -> Unit = {},
     onOpenPlaylist: (TubePlaylist) -> Unit = {},
+    onOpenPost: (String) -> Unit = {},
     onBack: () -> Unit = {},
 ) {
     var query by remember { mutableStateOf(TubeSearchMemory.query) }
@@ -658,6 +671,7 @@ fun TubeSearchScreen(
                     onOpenVideo = onOpenVideo,
                     onOpenChannel = onOpenChannel,
                     onOpenPlaylist = onOpenPlaylist,
+                    onOpenPost = onOpenPost,
                     onHideNotice = { hiddenNotice = it },
                     onNearEnd = { scope.launch { loadMore() } },
                 )
@@ -672,11 +686,19 @@ fun TubeSearchScreen(
                                 onOpenChannel = onOpenChannel,
                                 onHideNotice = { hiddenNotice = it },
                             ) { onOpenVideo(item.video) }
-                            is TubeFeedItem.Channel -> TubeChannelRow(
-                                item.channel,
-                                onHideNotice = { hiddenNotice = it },
-                            ) { onOpenChannel(item.channel) }
+                            is TubeFeedItem.Channel -> TubeSearchChannelHero(
+                                item = item,
+                                onOpenChannel = { onOpenChannel(item.channel) },
+                                onOpenVideo = onOpenVideo,
+                            )
                             is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) { onOpenPlaylist(item.playlist) }
+                            is TubeFeedItem.Shelf -> TubeSearchShelf(
+                                shelf = item,
+                                onOpenVideo = onOpenVideo,
+                                onOpenChannel = onOpenChannel,
+                                onOpenPost = onOpenPost,
+                                onHideNotice = { hiddenNotice = it },
+                            )
                         }
                     }
                     if (paging) {
@@ -1224,6 +1246,7 @@ private fun TubeSearchGrid(
     onOpenVideo: (TubeVideo) -> Unit,
     onOpenChannel: (TubeChannel) -> Unit,
     onOpenPlaylist: (TubePlaylist) -> Unit,
+    onOpenPost: (String) -> Unit,
     onHideNotice: (TubeHiddenNotice) -> Unit,
     onNearEnd: () -> Unit,
 ) {
@@ -1254,13 +1277,21 @@ private fun TubeSearchGrid(
                 is TubeFeedItem.Video -> TubeSearchGridCard(item.video) {
                     onOpenVideo(item.video)
                 }
-                is TubeFeedItem.Channel -> TubeChannelRow(
-                    item.channel,
-                    onHideNotice = onHideNotice,
-                ) { onOpenChannel(item.channel) }
+                is TubeFeedItem.Channel -> TubeSearchChannelHero(
+                    item = item,
+                    onOpenChannel = { onOpenChannel(item.channel) },
+                    onOpenVideo = onOpenVideo,
+                )
                 is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) {
                     onOpenPlaylist(item.playlist)
                 }
+                is TubeFeedItem.Shelf -> TubeSearchShelf(
+                    shelf = item,
+                    onOpenVideo = onOpenVideo,
+                    onOpenChannel = onOpenChannel,
+                    onOpenPost = onOpenPost,
+                    onHideNotice = onHideNotice,
+                )
             }
         }
         if (paging) {
@@ -1277,6 +1308,473 @@ private fun TubeSearchGrid(
                         modifier = Modifier.size(18.dp),
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The creator block search puts above the results for a channel-name
+ * query, laid out as Flow lays its own out: a full-width card (8dp
+ * margin and gap, 14dp padding, large corners), 56dp avatar 14dp
+ * from the name, titleMedium name with a 15dp verified mark, one
+ * bodySmall metadata line (handle, subscribers, videos), then the
+ * wide Subscribe beside an outlined "Go to channel" — inline in a
+ * 360dp column once the card is 640dp or wider, and the subscribed
+ * control shrinks to bell + arrow so Go to channel takes the rest.
+ * The creator's latest uploads stand inside the card under their
+ * heading, 10dp apart. Flow tints the card from the avatar; we have
+ * no artwork-tint helper yet, so the card stands on the card colour
+ * (named gap).
+ */
+@Composable
+private fun TubeSearchChannelHero(
+    item: TubeFeedItem.Channel,
+    onOpenChannel: () -> Unit,
+    onOpenVideo: (TubeVideo) -> Unit,
+) {
+    val channel = item.channel
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MhCard),
+    ) {
+        val actionsInline = maxWidth >= 640.dp
+        val cardWidth = (maxWidth / if (maxWidth < 600.dp) 1.6f else 3.2f)
+            .coerceIn(160.dp, 320.dp)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenChannel() }
+                    .padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(MhBg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!channel.thumbnailUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = channel.thumbnailUrl,
+                            contentDescription = channel.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else if (channel.name.isNotBlank()) {
+                        Text(
+                            text = channel.name.trim().first().uppercase(),
+                            color = MhTextPrimary,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = channel.name,
+                            color = MhTextPrimary,
+                            fontSize = 16.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (channel.isVerified) {
+                            Icon(
+                                Icons.Filled.CheckCircle,
+                                contentDescription = "Verified",
+                                tint = MhTextSecondary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                    val meta = listOfNotNull(
+                        channel.handle,
+                        channel.subscriberText,
+                        channel.videoCountText,
+                    ).joinToString(" \u2022 ")
+                    if (meta.isNotBlank()) {
+                        Text(
+                            text = meta,
+                            color = MhTextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (actionsInline) {
+                    TubeSearchHeroActions(
+                        channel = channel,
+                        onOpenChannel = onOpenChannel,
+                        modifier = Modifier.width(360.dp),
+                    )
+                }
+            }
+            if (!actionsInline) {
+                TubeSearchHeroActions(
+                    channel = channel,
+                    onOpenChannel = onOpenChannel,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp),
+                )
+            }
+            if (item.latestVideos.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item.latestTitle?.let { title ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenChannel() }
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = title,
+                                color = MhTextPrimary,
+                                fontSize = 14.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MhTextPrimary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(item.latestVideos, key = { it.videoId }) { video ->
+                            Box(Modifier.width(cardWidth)) {
+                                TubeSearchGridCard(video) { onOpenVideo(video) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The hero's action row: wide Subscribe, then outlined Go to channel. */
+@Composable
+private fun TubeSearchHeroActions(
+    channel: TubeChannel,
+    onOpenChannel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val followed = channel.channelId in
+        dev.sourovstore.moviehouse.data.TubeFollowStore.followedIds
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(if (followed) Modifier else Modifier.weight(1f)) {
+            TubeSubscribeControl(channel.channelId, channel.name, wide = !followed)
+        }
+        Box(
+            Modifier
+                .weight(1f)
+                .heightIn(min = 40.dp)
+                .clip(RoundedCornerShape(50))
+                .border(1.dp, MhTextSecondary, RoundedCornerShape(50))
+                .clickable { onOpenChannel() }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "Go to channel",
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * One strip YouTube interleaves between search results, fenced by
+ * dividers the way Flow fences its own: the Shorts strip draws its
+ * own branded heading, the others take the answer's title
+ * (titleMedium, 12dp in, 10dp up and down). A videos strip opens at
+ * the count YouTube collapses it to, with Show more / Show less in
+ * the middle; posts scroll sideways as fixed cards.
+ */
+@Composable
+private fun TubeSearchShelf(
+    shelf: TubeFeedItem.Shelf,
+    onOpenVideo: (TubeVideo) -> Unit,
+    onOpenChannel: (TubeChannel) -> Unit,
+    onOpenPost: (String) -> Unit,
+    onHideNotice: (TubeHiddenNotice) -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+    ) {
+        HorizontalDivider(color = MhCard)
+        if (shelf.kind != TubeShelfKind.SHORTS) {
+            shelf.title?.let { title ->
+                Text(
+                    text = title,
+                    color = MhTextPrimary,
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                )
+            }
+        }
+        when (shelf.kind) {
+            TubeShelfKind.SHORTS -> TubeSearchShortsStrip(shelf.videos, onOpenVideo)
+            TubeShelfKind.VIDEOS -> {
+                var expanded by rememberSaveable(shelf.id) { mutableStateOf(false) }
+                val collapsed = shelf.collapsedItemCount ?: shelf.videos.size
+                val shown = if (expanded) shelf.videos else shelf.videos.take(collapsed)
+                shown.forEach { video ->
+                    TubeVideoRow(
+                        video,
+                        onOpenChannel = onOpenChannel,
+                        onHideNotice = onHideNotice,
+                    ) { onOpenVideo(video) }
+                }
+                if (shelf.videos.size > collapsed) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        TextButton(onClick = { expanded = !expanded }) {
+                            Text(
+                                text = if (expanded) "Show less" else "Show more",
+                                color = MhTextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Icon(
+                                if (expanded) Icons.Filled.ExpandLess
+                                else Icons.Filled.ExpandMore,
+                                contentDescription = null,
+                                tint = MhTextPrimary,
+                                modifier = Modifier.padding(start = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            TubeShelfKind.POSTS -> LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(shelf.posts, key = { it.id }) { post ->
+                    TubeSearchPostCard(
+                        post = post,
+                        onClick = { onOpenPost(post.id) },
+                        onAuthorClick = post.authorChannelId?.let { id ->
+                            {
+                                onOpenChannel(
+                                    TubeChannel(id, post.authorName, post.authorAvatarUrl, null, null),
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        HorizontalDivider(color = MhCard)
+    }
+}
+
+/** The inline Shorts strip: portrait cards side by side under its heading. */
+@Composable
+private fun TubeSearchShortsStrip(videos: List<TubeVideo>, onOpenVideo: (TubeVideo) -> Unit) {
+    Column {
+        Text(
+            text = "Shorts",
+            color = MhTextPrimary,
+            fontSize = 16.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(videos, key = { it.videoId }) { video ->
+                Column(
+                    Modifier
+                        .width(128.dp)
+                        .clickable { onOpenVideo(video) },
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(9f / 16f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MhCard),
+                    ) {
+                        if (!video.thumbnailUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = video.thumbnailUrl,
+                                contentDescription = video.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                    if (video.title.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = video.title,
+                            color = MhTextPrimary,
+                            fontSize = 13.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    video.viewCountText?.takeIf { it.isNotBlank() }?.let { views ->
+                        Text(
+                            text = views,
+                            color = MhTextSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One community post in the search strip, shaped as Flow shapes its
+ * own: a 280dp outlined card, 12dp padding, author line (24dp
+ * avatar, name, time), then the text beside a 72dp square preview.
+ */
+@Composable
+private fun TubeSearchPostCard(
+    post: TubeCommunityPost,
+    onClick: () -> Unit,
+    onAuthorClick: (() -> Unit)? = null,
+) {
+    Column(
+        Modifier
+            .width(280.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, MhCard, RoundedCornerShape(16.dp))
+            .clickable { onClick() }
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = if (onAuthorClick != null) {
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onAuthorClick() }
+            } else {
+                Modifier
+            },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(MhCard),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!post.authorAvatarUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = post.authorAvatarUrl,
+                        contentDescription = post.authorName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            Text(
+                text = post.authorName,
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (post.publishedTimeText.isNotBlank()) {
+                Text(
+                    text = post.publishedTimeText,
+                    color = MhTextSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = post.text,
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            val preview = when (val attachment = post.attachment) {
+                is TubePostAttachment.Images -> attachment.urls.firstOrNull()
+                is TubePostAttachment.SharedVideo ->
+                    attachment.video.thumbnailUrl?.takeIf { it.isNotBlank() }
+                is TubePostAttachment.SharedPlaylist ->
+                    attachment.playlist.thumbnailUrl?.takeIf { it.isNotBlank() }
+                else -> null
+            }
+            if (preview != null) {
+                AsyncImage(
+                    model = preview,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .width(72.dp)
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(8.dp)),
+                )
             }
         }
     }

@@ -192,15 +192,31 @@ object TubeHiddenRows {
         hiddenChannelIds: Set<String>,
     ): List<TubeFeedItem> {
         if (hiddenVideoIds.isEmpty() && hiddenChannelIds.isEmpty()) return items
-        return items.filter { item ->
+        return items.mapNotNull { item ->
             when (item) {
-                is TubeFeedItem.Video -> shown(
-                    item.video.videoId, item.video.channelId,
-                    hiddenVideoIds, hiddenChannelIds,
-                )
+                is TubeFeedItem.Video -> item.takeIf {
+                    shown(
+                        it.video.videoId, it.video.channelId,
+                        hiddenVideoIds, hiddenChannelIds,
+                    )
+                }
                 is TubeFeedItem.Channel ->
-                    item.channel.channelId !in hiddenChannelIds
-                is TubeFeedItem.Playlist -> true
+                    item.takeIf { it.channel.channelId !in hiddenChannelIds }
+                is TubeFeedItem.Playlist -> item
+                is TubeFeedItem.Shelf -> {
+                    val videos = item.videos.filter {
+                        shown(it.videoId, it.channelId, hiddenVideoIds, hiddenChannelIds)
+                    }
+                    val posts = item.posts.filter {
+                        it.authorChannelId == null ||
+                            it.authorChannelId !in hiddenChannelIds
+                    }
+                    when {
+                        videos.isNotEmpty() -> item.copy(videos = videos)
+                        posts.isNotEmpty() -> item.copy(posts = posts)
+                        else -> null
+                    }
+                }
             }
         }
     }

@@ -1207,6 +1207,7 @@ class MainActivity : FragmentActivity() {
                         },
                         onOpenChannel = { id, name -> push(Screen.MhTubeChannel(id, name)) },
                         onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
+                        onOpenPost = { id -> push(Screen.MhTubePost(id)) },
                         onOpenLocalPlaylist = { id, name -> push(Screen.MhTubeLocalPlaylist(id, name)) },
                         onOpenMusicArtist = { id, name -> push(Screen.MhTubeMusicArtist(id, name)) },
                         onOpenMusicAlbum = { id, title -> push(Screen.MhTubeMusicAlbum(id, title)) },

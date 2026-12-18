@@ -162,6 +162,7 @@ fun MhTubeShellScreen(
         playedSeconds: Long) -> Unit = { id, title, _, _ -> onOpenVideo(id, title) },
     onOpenChannel: (channelId: String, name: String) -> Unit = { _, _ -> },
     onOpenPlaylist: (playlistId: String, title: String) -> Unit = { _, _ -> },
+    onOpenPost: (postId: String) -> Unit = {},
     onOpenLocalPlaylist: (playlistId: String, name: String) -> Unit = { _, _ -> },
     onOpenMusicArtist: (browseId: String, name: String) -> Unit = { _, _ -> },
     onOpenMusicAlbum: (browseId: String, title: String) -> Unit = { _, _ -> },
@@ -388,6 +389,7 @@ fun MhTubeShellScreen(
                     onOpenVideo = { video -> openHomeOrSearchVideo(video) },
                     onOpenChannel = { channel -> onOpenChannel(channel.channelId, channel.name) },
                     onOpenPlaylist = { playlist -> onOpenPlaylist(playlist.playlistId, playlist.title) },
+                    onOpenPost = onOpenPost,
                     onBack = { searchOpen = false },
                 )
             } else if (tab == TubeTab.HOME) {

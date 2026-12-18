@@ -29,6 +29,9 @@ data class TubeChannel(
     val thumbnailUrl: String?,
     val subscriberText: String?,
     val videoCountText: String?,
+    /** The @handle, when the row carries one (search channel rows do). */
+    val handle: String? = null,
+    val isVerified: Boolean = false,
 )
 
 data class TubePlaylist(
@@ -39,12 +42,43 @@ data class TubePlaylist(
     val videoCountText: String?,
 )
 
-/** One row of a feed: a video, a channel, or a playlist — nothing else yet. */
+/** One row of a feed: a video, a channel, a playlist, or a search strip. */
 sealed interface TubeFeedItem {
     data class Video(val video: TubeVideo) : TubeFeedItem
-    data class Channel(val channel: TubeChannel) : TubeFeedItem
+
+    /**
+     * A channel row. In search it stands as Flow's hero card, and
+     * [latestTitle]/[latestVideos] carry the creator's "Latest from"
+     * strip YouTube returns as its own shelf directly after the card
+     * and renders attached to it.
+     */
+    data class Channel(
+        val channel: TubeChannel,
+        val latestTitle: String? = null,
+        val latestVideos: List<TubeVideo> = emptyList(),
+    ) : TubeFeedItem
+
     data class Playlist(val playlist: TubePlaylist) : TubeFeedItem
+
+    /**
+     * One of the strips YouTube interleaves between search results: a
+     * creator's uploads, an inline Shorts row, or community posts.
+     * [id] is position-qualified by the parser — one answer carries
+     * several strips all titled "Shorts", and a repeated key would
+     * collapse them. A videos strip opens at [collapsedItemCount],
+     * the count YouTube itself collapses it to.
+     */
+    data class Shelf(
+        val id: String,
+        val title: String?,
+        val kind: TubeShelfKind,
+        val videos: List<TubeVideo> = emptyList(),
+        val posts: List<TubeCommunityPost> = emptyList(),
+        val collapsedItemCount: Int? = null,
+    ) : TubeFeedItem
 }
+
+enum class TubeShelfKind { SHORTS, VIDEOS, POSTS }
 
 /** A page of a feed, with the token for the next page (null = no more pages). */
 data class TubeFeed(
