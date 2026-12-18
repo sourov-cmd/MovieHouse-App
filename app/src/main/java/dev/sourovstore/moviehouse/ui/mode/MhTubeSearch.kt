@@ -280,6 +280,20 @@ fun TubeSearchScreen(
                 onOpenChannel(TubeChannel(link.channelId, "", null, null, null))
                 return
             }
+            is TubeYouTubeLink.ChannelLink -> {
+                // An @handle or old-style channel link names no id;
+                // resolve it the way the site would, then open that
+                // channel. No channel behind it: search the words.
+                scope.launch {
+                    val id = TubeClient.resolveChannelId(link.url)
+                    if (id != null) {
+                        onOpenChannel(TubeChannel(id, "", null, null, null))
+                    } else {
+                        submit(link.words)
+                    }
+                }
+                return
+            }
             is TubeYouTubeLink.Playlist -> {
                 onOpenPlaylist(TubePlaylist(link.playlistId, "", "", null, null))
                 return
@@ -1301,16 +1315,35 @@ private fun TubeSearchGridCard(video: TubeVideo, onOpen: () -> Unit) {
  * A pasted YouTube link, read for the search field (Flow opens the link
  * instead of searching its text). Only the shapes that name a video,
  * channel, playlist or search are read; anything else stays words.
- * A handle link (@name) is not read yet — it searches as words.
+ * A handle link (@name), an old /c/ or /user/ link and a bare custom
+ * name carry no channel id, so they stand as a [ChannelLink] to be
+ * resolved before opening; a reserved top-level page is never a
+ * channel.
  */
 internal sealed interface TubeYouTubeLink {
     data class Video(val videoId: String, val isShort: Boolean) : TubeYouTubeLink
     data class Channel(val channelId: String) : TubeYouTubeLink
+    data class ChannelLink(val url: String, val words: String) : TubeYouTubeLink
     data class Playlist(val playlistId: String) : TubeYouTubeLink
     data class Search(val query: String) : TubeYouTubeLink
 
     companion object {
         private val ID = Regex("[A-Za-z0-9_-]{6,}")
+        private val HANDLE = Regex("@[\\p{L}\\p{N}._-]{3,}")
+        private val NAME = Regex("[\\p{L}\\p{N}._-]+")
+        private val CHANNEL_TABS = setOf(
+            "featured", "videos", "shorts", "streams", "playlists",
+            "community", "posts", "about",
+        )
+        private val RESERVED = setOf(
+            "watch", "playlist", "shorts", "channel", "browse", "c",
+            "user", "results", "live", "embed", "v", "e", "about",
+            "account", "ads", "attribution_link", "clip", "creators",
+            "feed", "gaming", "hashtag", "howyoutubeworks", "iframe_api",
+            "jobs", "kids", "live_chat", "logout", "music", "new",
+            "oembed", "post", "premium", "redirect", "reporthistory",
+            "s", "signin", "studio", "t", "upload", "trending",
+        )
 
         fun parse(raw: String): TubeYouTubeLink? {
             val text = raw.trim()
@@ -1346,7 +1379,30 @@ internal sealed interface TubeYouTubeLink {
                     param("list")?.takeIf { ID.matches(it) }?.let { Playlist(it) }
                 first == "results" ->
                     param("search_query")?.let { Search(it) }
-                else -> null
+                else -> {
+                    val seg = first.split('/').filter { it.isNotEmpty() }
+                    val head = seg.firstOrNull()
+                    when {
+                        head != null && HANDLE.matches(head) ->
+                            ChannelLink(
+                                "https://www.youtube.com/$head", head,
+                            )
+                        (head == "c" || head == "user") &&
+                            seg.getOrNull(1)?.let { NAME.matches(it) } == true ->
+                            ChannelLink(
+                                "https://www.youtube.com/$head/${seg[1]}",
+                                seg[1],
+                            )
+                        head != null && head.lowercase() !in RESERVED &&
+                            NAME.matches(head) &&
+                            (seg.size == 1 ||
+                                (seg.size == 2 && seg[1] in CHANNEL_TABS)) ->
+                            ChannelLink(
+                                "https://www.youtube.com/$head", head,
+                            )
+                        else -> null
+                    }
+                }
             }
         }
     }

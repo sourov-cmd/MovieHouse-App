@@ -556,6 +556,24 @@ object TubeClient {
         return post(door, TubeIdentity.WEB, extra)?.let { parseLiveChat(it) }
     }
 
+    private val resolvedChannelIds = mutableMapOf<String, String>()
+
+    /**
+     * The channel id behind an @handle, /c/ or /user/ link, which browse
+     * cannot open directly (it answers 400 to a handle): YouTube's own
+     * resolve door names the endpoint the site would follow. Kept for
+     * the process; null when no channel stands behind the link.
+     */
+    suspend fun resolveChannelId(url: String): String? {
+        resolvedChannelIds[url]?.let { return it }
+        val id = post(
+            "navigation/resolve_url", TubeIdentity.WEB, "\"url\":${q(url)}",
+        )?.obj("endpoint")?.obj("browseEndpoint")?.str("browseId")
+            ?.takeIf { it.startsWith("UC") } ?: return null
+        resolvedChannelIds[url] = id
+        return id
+    }
+
     /** A channel's header and videos. */
     suspend fun channel(channelId: String): TubeChannelPage? {
         return post("browse", TubeIdentity.WEB, "\"browseId\":${q(channelId)}")
