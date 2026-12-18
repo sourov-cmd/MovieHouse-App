@@ -413,6 +413,16 @@ fun TubeSettingsScreen(
                     enabled = TubeSettingsStore.shortsContent,
                 )
                 TubeSettingsChoiceRow(
+                    title = "Feed columns",
+                    body = "How many cards stand on a feed row. Auto " +
+                        "follows the screen width — one column on a " +
+                        "phone, more on a wider screen — or pin 1, 2 " +
+                        "or 3 at any width.",
+                    options = TubeSettingsStore.FEED_COLUMNS_OPTIONS,
+                    selected = TubeSettingsStore.feedColumns,
+                    onPick = { TubeSettingsStore.setFeedColumns(it) },
+                )
+                TubeSettingsChoiceRow(
                     title = "Loading animation",
                     body = "How the grey placeholders move while a feed " +
                         "loads: a pulse, a subtler pulse, or a band of " +

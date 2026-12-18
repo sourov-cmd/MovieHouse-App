@@ -232,12 +232,12 @@ internal fun TubeRowSkeleton(modifier: Modifier = Modifier) {
     }
 }
 
-/** First-page loading for the two-column search grid. */
+/** First-page loading for a multi-column feed grid, in its own column count. */
 @Composable
-internal fun TubeGridSkeleton(modifier: Modifier = Modifier) {
+internal fun TubeGridSkeleton(columns: Int = 2, modifier: Modifier = Modifier) {
     val elapsed = rememberSkeletonElapsed()
     LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
+        columns = GridCells.Fixed(columns.coerceAtLeast(1)),
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -253,6 +253,29 @@ internal fun TubeGridSkeleton(modifier: Modifier = Modifier) {
                 )
                 Spacer(Modifier.height(8.dp))
                 TubeSkeletonTextLines(elapsed)
+            }
+        }
+    }
+}
+
+/** First-page loading for thumbnail-left rows: 168dp poster plus text lines. */
+@Composable
+internal fun TubeListRowSkeleton(modifier: Modifier = Modifier) {
+    val elapsed = rememberSkeletonElapsed()
+    LazyColumn(modifier.fillMaxSize(), userScrollEnabled = false) {
+        items(8) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                TubeBone(
+                    elapsed,
+                    Modifier.width(168.dp).aspectRatio(16f / 9f),
+                    shape = RoundedCornerShape(12.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                TubeSkeletonTextLines(elapsed, Modifier.weight(1f))
             }
         }
     }

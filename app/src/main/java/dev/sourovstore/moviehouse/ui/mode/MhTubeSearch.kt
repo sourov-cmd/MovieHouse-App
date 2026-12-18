@@ -209,6 +209,7 @@ fun TubeSearchScreen(
     var exactQuery by remember { mutableStateOf(TubeSearchMemory.exactQuery) }
     var loading by remember { mutableStateOf(false) }
     var paging by remember { mutableStateOf(false) }
+    var pagingFailed by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(TubeSearchMemory.failed) }
     var panelOpen by remember { mutableStateOf(TubeSearchMemory.query.isEmpty()) }
     var suggestions by remember { mutableStateOf<List<TubeSuggestion>>(emptyList()) }
@@ -263,6 +264,7 @@ fun TubeSearchScreen(
         autoPages = 0
         loading = true
         failed = false
+        pagingFailed = false
         items = emptyList()
         continuation = null
         correction = null
@@ -411,6 +413,7 @@ fun TubeSearchScreen(
         if (paging || loading || panelOpen) return
         val gen = generation
         paging = true
+        pagingFailed = false
         val result = TubeClient.search(submitted, token)
         if (result != null && gen == generation && !panelOpen) {
             val have = items.map { it.key() }.toSet()
@@ -420,6 +423,10 @@ fun TubeSearchScreen(
             TubeSearchMemory.put(
                 submitted, items, continuation, failed = false, filters, correction, exactQuery,
             )
+        } else if (result == null && gen == generation && !panelOpen) {
+            // The next page did not arrive: the footer says so and
+            // offers Retry instead of silently stopping (Flow).
+            pagingFailed = true
         }
         paging = false
     }
@@ -439,21 +446,6 @@ fun TubeSearchScreen(
         if (query.trim() == q && panelOpen) suggestions = got
     }
 
-    val listState = rememberLazyListState(
-        initialFirstVisibleItemIndex = TubeSearchMemory.scrollIndex,
-        initialFirstVisibleItemScrollOffset = TubeSearchMemory.scrollOffset,
-    )
-    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
-        TubeSearchMemory.scrollIndex = listState.firstVisibleItemIndex
-        TubeSearchMemory.scrollOffset = listState.firstVisibleItemScrollOffset
-    }
-    LaunchedEffect(listState, displayed.size, panelOpen) {
-        snapshotFlow {
-            listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-        }.collect { last ->
-            if (displayed.isNotEmpty() && last >= displayed.size - 4) loadMore()
-        }
-    }
     // A filtered page can shrink to almost nothing while more pages
     // stand behind it: keep fetching (bounded) until a screenful shows
     // or the pages run out, instead of calling that "no results".
@@ -668,8 +660,7 @@ fun TubeSearchScreen(
                 )
                 loading && items.isEmpty() -> when {
                     filters.type == TubeSearchType.SHORTS -> TubeShortsGridSkeleton()
-                    TubeSettingsStore.searchGridMode -> TubeGridSkeleton()
-                    else -> TubeFeedSkeleton()
+                    else -> TubeSearchResultsSkeleton()
                 }
                 failed -> TubeSearchError(onRetry = { scope.launch { runSearch(submitted, filters) } })
                 items.isEmpty() -> TubeSearchEmpty(submitted)
@@ -702,87 +693,25 @@ fun TubeSearchScreen(
                     onHideNotice = { hiddenNotice = it },
                     onNearEnd = { scope.launch { loadMore() } },
                 )
-                TubeSettingsStore.searchGridMode -> TubeSearchGrid(
+                else -> TubeSearchResults(
                     displayed = displayed,
                     paging = paging,
+                    pagingFailed = pagingFailed,
+                    endReached = continuation == null,
+                    showLoadMore = continuation != null &&
+                        filters.watchState != TubeSearchWatchState.ALL &&
+                        displayed.size < TubeSearchWatchFilter.MIN_VISIBLE,
                     onOpenVideo = onOpenVideo,
                     onOpenChannel = onOpenChannel,
                     onOpenPlaylist = onOpenPlaylist,
                     onOpenPost = onOpenPost,
                     onHideNotice = { hiddenNotice = it },
                     onNearEnd = { scope.launch { loadMore() } },
+                    onLoadMore = {
+                        autoPages = 0
+                        scope.launch { loadMore() }
+                    },
                 )
-                else -> LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(displayed, key = { it.key() }) { item ->
-                        when (item) {
-                            is TubeFeedItem.Video -> TubeVideoRow(
-                                item.video,
-                                onOpenChannel = onOpenChannel,
-                                onHideNotice = { hiddenNotice = it },
-                            ) { onOpenVideo(item.video) }
-                            is TubeFeedItem.Channel -> TubeSearchChannelHero(
-                                item = item,
-                                onOpenChannel = { onOpenChannel(item.channel) },
-                                onOpenVideo = onOpenVideo,
-                            )
-                            is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) { onOpenPlaylist(item.playlist) }
-                            is TubeFeedItem.Shelf -> TubeSearchShelf(
-                                shelf = item,
-                                onOpenVideo = onOpenVideo,
-                                onOpenChannel = onOpenChannel,
-                                onOpenPost = onOpenPost,
-                                onHideNotice = { hiddenNotice = it },
-                            )
-                        }
-                    }
-                    if (paging) {
-                        item {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 14.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                CircularProgressIndicator(
-                                    color = MhTubeAccent,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    } else if (
-                        continuation != null &&
-                        filters.watchState != TubeSearchWatchState.ALL &&
-                        displayed.size < TubeSearchWatchFilter.MIN_VISIBLE
-                    ) {
-                        // Automatic filling stopped at its bound with
-                        // pages still behind: the viewer decides.
-                        item {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                TextButton(onClick = {
-                                    autoPages = 0
-                                    scope.launch { loadMore() }
-                                }) {
-                                    Text(
-                                        "Load more",
-                                        color = MhTubeAccent,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    item { Spacer(Modifier.height(8.dp)) }
-                }
             }
         }
         hiddenNotice?.let { notice ->
@@ -1422,22 +1351,40 @@ private fun TubeSearchBarChip(label: String, selected: Boolean, onClick: () -> U
 }
 
 /**
- * The results in Flow's grid layout: two columns of video cards, channel
- * and playlist rows standing across both. The list layout stays the
- * default; the toggle in the bar is remembered.
+ * The results laid out by the feed plan, as Flow lays them out: the
+ * toggle's standing flag set means thumbnail-left rows in one column
+ * at every width; unset, stacked cards fill as many columns as the
+ * width and the Feed columns setting give — one full-width column on
+ * a phone, more on a wider screen. Channel heroes and shelves span
+ * their row; a grid row that cannot be filled gives its trailing
+ * cards a full thumbnail-left row each. The tail is Flow's paging
+ * footer: a spinner while the next page loads, an error with Retry
+ * when it did not arrive, and "End of results" between two rules
+ * once the pages run out.
  */
 @Composable
-private fun TubeSearchGrid(
+private fun TubeSearchResults(
     displayed: List<TubeFeedItem>,
     paging: Boolean,
+    pagingFailed: Boolean,
+    endReached: Boolean,
+    showLoadMore: Boolean,
     onOpenVideo: (TubeVideo) -> Unit,
     onOpenChannel: (TubeChannel) -> Unit,
     onOpenPlaylist: (TubePlaylist) -> Unit,
     onOpenPost: (String) -> Unit,
     onHideNotice: (TubeHiddenNotice) -> Unit,
     onNearEnd: () -> Unit,
+    onLoadMore: () -> Unit,
 ) {
-    val gridState = rememberLazyGridState()
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = TubeSearchMemory.scrollIndex,
+        initialFirstVisibleItemScrollOffset = TubeSearchMemory.scrollOffset,
+    )
+    LaunchedEffect(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset) {
+        TubeSearchMemory.scrollIndex = gridState.firstVisibleItemIndex
+        TubeSearchMemory.scrollOffset = gridState.firstVisibleItemScrollOffset
+    }
     LaunchedEffect(gridState, displayed.size) {
         snapshotFlow {
             gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
@@ -1445,58 +1392,343 @@ private fun TubeSearchGrid(
             if (displayed.isNotEmpty() && last >= displayed.size - 4) onNearEnd()
         }
     }
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        state = gridState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        gridItems(
-            displayed,
-            key = { it.key() },
-            span = { item ->
-                if (item is TubeFeedItem.Video) GridItemSpan(1) else GridItemSpan(2)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val plan = tubeFeedGridPlan(
+            widthDp = maxWidth.value,
+            listMode = TubeSettingsStore.searchGridMode,
+            spansOwnRow = displayed.map {
+                it is TubeFeedItem.Channel || it is TubeFeedItem.Shelf
             },
-        ) { item ->
-            when (item) {
-                is TubeFeedItem.Video -> TubeSearchGridCard(item.video) {
-                    onOpenVideo(item.video)
-                }
-                is TubeFeedItem.Channel -> TubeSearchChannelHero(
-                    item = item,
-                    onOpenChannel = { onOpenChannel(item.channel) },
-                    onOpenVideo = onOpenVideo,
-                )
-                is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) {
-                    onOpenPlaylist(item.playlist)
-                }
-                is TubeFeedItem.Shelf -> TubeSearchShelf(
-                    shelf = item,
-                    onOpenVideo = onOpenVideo,
-                    onOpenChannel = onOpenChannel,
-                    onOpenPost = onOpenPost,
-                    onHideNotice = onHideNotice,
-                )
-            }
+            includeLastRun = endReached,
+        )
+        val sidePadding = when {
+            plan.dense -> 4.dp
+            plan.columns == 1 && plan.isCompact && !plan.listMode -> 0.dp
+            else -> 12.dp
         }
-        if (paging) {
-            item(span = { GridItemSpan(2) }) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 14.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(
-                        color = MhTubeAccent,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(18.dp),
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(plan.columns),
+            state = gridState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = sidePadding,
+                end = sidePadding,
+                top = 8.dp,
+                bottom = 8.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(if (plan.dense) 8.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(plan.rowSpacingDp.dp),
+        ) {
+            gridItems(
+                count = displayed.size,
+                key = { index -> displayed[index].key() },
+                span = { index ->
+                    val item = displayed[index]
+                    if (
+                        item is TubeFeedItem.Channel ||
+                        item is TubeFeedItem.Shelf ||
+                        index in plan.partialRows
+                    ) {
+                        GridItemSpan(maxLineSpan)
+                    } else {
+                        GridItemSpan(1)
+                    }
+                },
+            ) { index ->
+                when (val item = displayed[index]) {
+                    is TubeFeedItem.Video -> when {
+                        plan.isListCard(index) -> TubeSearchListRow(
+                            video = item.video,
+                            thumbnailWidthDp = plan.listThumbnailWidthDp,
+                        ) { onOpenVideo(item.video) }
+                        plan.columns == 1 -> TubeVideoRow(
+                            item.video,
+                            onOpenChannel = onOpenChannel,
+                            onHideNotice = onHideNotice,
+                        ) { onOpenVideo(item.video) }
+                        else -> TubeSearchGridCard(item.video) {
+                            onOpenVideo(item.video)
+                        }
+                    }
+                    is TubeFeedItem.Channel -> TubeSearchChannelHero(
+                        item = item,
+                        onOpenChannel = { onOpenChannel(item.channel) },
+                        onOpenVideo = onOpenVideo,
+                    )
+                    is TubeFeedItem.Playlist -> if (plan.isListCard(index) || plan.columns == 1) {
+                        TubePlaylistRow(item.playlist) { onOpenPlaylist(item.playlist) }
+                    } else {
+                        TubeSearchPlaylistCard(item.playlist) {
+                            onOpenPlaylist(item.playlist)
+                        }
+                    }
+                    is TubeFeedItem.Shelf -> TubeSearchShelf(
+                        shelf = item,
+                        onOpenVideo = onOpenVideo,
+                        onOpenChannel = onOpenChannel,
+                        onOpenPost = onOpenPost,
+                        onHideNotice = onHideNotice,
                     )
                 }
             }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                TubePagingFooter(
+                    paging = paging,
+                    pagingFailed = pagingFailed,
+                    endReached = endReached && displayed.isNotEmpty(),
+                    showLoadMore = showLoadMore,
+                    onRetry = onNearEnd,
+                    onLoadMore = onLoadMore,
+                )
+            }
         }
+    }
+}
+
+/** First-page placeholders in the same plan the results will land in. */
+@Composable
+private fun TubeSearchResultsSkeleton() {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val plan = tubeFeedGridPlan(
+            widthDp = maxWidth.value,
+            listMode = TubeSettingsStore.searchGridMode,
+            spansOwnRow = emptyList(),
+            includeLastRun = true,
+        )
+        when {
+            plan.listMode || (plan.columns == 1 && !plan.isCompact) ->
+                TubeListRowSkeleton()
+            plan.columns > 1 -> TubeGridSkeleton(columns = plan.columns)
+            else -> TubeFeedSkeleton()
+        }
+    }
+}
+
+/**
+ * One thumbnail-left result row: the poster at the plan's width, then
+ * title and the channel/views/date line beside it.
+ */
+@Composable
+private fun TubeSearchListRow(
+    video: TubeVideo,
+    thumbnailWidthDp: Int,
+    onOpen: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onOpen() }
+            .padding(vertical = 6.dp),
+    ) {
+        Box(
+            Modifier
+                .width(thumbnailWidthDp.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MhCard),
+        ) {
+            if (!video.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = video.thumbnailUrl,
+                    contentDescription = video.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            val badge = when {
+                video.isLive -> "LIVE"
+                video.isShort -> "Shorts"
+                else -> video.durationText
+            }
+            if (!badge.isNullOrBlank()) {
+                Text(
+                    text = badge,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            if (video.isLive) MhTubeAccent
+                            else Color.Black.copy(alpha = 0.8f),
+                        )
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = video.title,
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val meta = listOfNotNull(
+                video.channelName.takeIf { it.isNotBlank() },
+                video.viewCountText,
+                video.publishedText,
+            ).joinToString(" \u00b7 ")
+            if (meta.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = meta,
+                    color = MhTextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** A playlist standing in a grid cell: stacked poster, title, channel. */
+@Composable
+private fun TubeSearchPlaylistCard(playlist: TubePlaylist, onOpen: () -> Unit) {
+    Column(Modifier.clickable { onOpen() }) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MhCard),
+        ) {
+            if (!playlist.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = playlist.thumbnailUrl,
+                    contentDescription = playlist.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (!playlist.videoCountText.isNullOrBlank()) {
+                Text(
+                    text = playlist.videoCountText.orEmpty(),
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.8f))
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = playlist.title,
+            color = MhTextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (playlist.channelName.isNotBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = playlist.channelName,
+                color = MhTextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * The tail of a paged feed, as Flow ends it: spinner while the next
+ * page loads, the failure named with a Retry, the viewer's own Load
+ * more when automatic filling stopped at its bound, and "End of
+ * results" between two rules once the pages run out.
+ */
+@Composable
+internal fun TubePagingFooter(
+    paging: Boolean,
+    pagingFailed: Boolean,
+    endReached: Boolean,
+    showLoadMore: Boolean = false,
+    onRetry: () -> Unit = {},
+    onLoadMore: () -> Unit = {},
+) {
+    when {
+        paging -> Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator(
+                color = MhTubeAccent,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        pagingFailed -> Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Couldn't load more results",
+                color = MhTextSecondary,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+            )
+            TextButton(onClick = onRetry) {
+                Text(
+                    "Retry",
+                    color = MhTubeAccent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        showLoadMore -> Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            TextButton(onClick = onLoadMore) {
+                Text(
+                    "Load more",
+                    color = MhTubeAccent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        endReached -> Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            HorizontalDivider(Modifier.weight(1f), color = MhCard)
+            Text(
+                text = "End of results",
+                color = MhTextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+            )
+            HorizontalDivider(Modifier.weight(1f), color = MhCard)
+        }
+        else -> Spacer(Modifier.height(8.dp))
     }
 }
 
