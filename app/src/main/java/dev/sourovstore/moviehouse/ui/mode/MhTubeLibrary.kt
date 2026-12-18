@@ -339,7 +339,7 @@ fun TubeLibraryScreen(
             }
 
             // Saved Shorts shelf: portrait cards.
-            if (TubeSettingsStore.showSavedShortsShelf) item {
+            if (TubeSettingsStore.effectiveSavedShortsShelf) item {
                 TubeLibraryShelfHeader(
                     icon = Icons.Outlined.VideoLibrary,
                     title = "Saved Shorts",

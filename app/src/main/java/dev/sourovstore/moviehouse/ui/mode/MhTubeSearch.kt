@@ -1329,9 +1329,13 @@ private fun TubeSearchChipBar(
     filters: TubeSearchFilters,
     onChange: (TubeSearchFilters) -> Unit,
 ) {
-    val order = listOf(
+    // Flow's rule: the Shorts chip stands only while Shorts are shown,
+    // or while the viewer kept it for hidden Shorts.
+    val order = listOfNotNull(
         TubeSearchType.ALL,
-        TubeSearchType.SHORTS,
+        TubeSearchType.SHORTS.takeIf {
+            TubeSettingsStore.effectiveSearchShortsChip
+        },
         TubeSearchType.VIDEOS,
         TubeSearchType.LIVE,
         TubeSearchType.CHANNELS,

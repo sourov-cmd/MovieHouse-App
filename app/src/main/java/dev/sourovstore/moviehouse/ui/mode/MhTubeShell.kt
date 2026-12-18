@@ -186,7 +186,7 @@ fun MhTubeShellScreen(
     // hidden while it was showing falls back to Home, never to a dead end.
     val visibleTabs = TubeTab.entries.filter { entry ->
         when (entry) {
-            TubeTab.SHORTS -> TubeSettingsStore.showShortsTab
+            TubeTab.SHORTS -> TubeSettingsStore.effectiveShortsTab
             TubeTab.MUSIC -> TubeSettingsStore.showMusicTab
             else -> true
         }
@@ -207,7 +207,7 @@ fun MhTubeShellScreen(
             // hidden tab is never rendered (see visibleTabs above).
             TubeWidgetDestination.SHORTS -> {
                 searchOpen = false
-                tabIndex = if (TubeSettingsStore.showShortsTab) {
+                tabIndex = if (TubeSettingsStore.effectiveShortsTab) {
                     TubeTab.SHORTS.ordinal
                 } else {
                     TubeTab.HOME.ordinal
@@ -242,7 +242,7 @@ fun MhTubeShellScreen(
     }
 
     fun openHomeOrSearchVideo(video: TubeVideo) {
-        if (video.isShort && TubeSettingsStore.showShortsTab) {
+        if (video.isShort && TubeSettingsStore.effectiveShortsTab) {
             TubeShortsMemory.requestOpen(video)
             searchOpen = false
             tabIndex = TubeTab.SHORTS.ordinal

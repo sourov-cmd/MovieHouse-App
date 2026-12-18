@@ -324,7 +324,7 @@ fun TubeHomeFeed(
         },
         chip = if (activeTopic != null || activeMix != null) null else chip,
         watchedIds = watchedIds,
-        hideShorts = TubeSettingsStore.hideShortsInFeed,
+        hideShorts = TubeSettingsStore.effectiveHideShortsInFeed,
         hideLive = TubeSettingsStore.hideLiveInFeed,
         hideWatched = TubeSettingsStore.hideWatchedInFeed,
     )

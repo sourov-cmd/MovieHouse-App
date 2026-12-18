@@ -65,6 +65,9 @@ object TubeSettingsStore {
     private val _pictureInPicture = mutableStateOf(true)
     private val _lockScreenPlayer = mutableStateOf(false)
     private val _navLabels = mutableStateOf(NAV_LABELS_ALWAYS)
+    private val _shortsContent = mutableStateOf(true)
+    private val _channelShortsTabWhenHidden = mutableStateOf(false)
+    private val _searchShortsWhenHidden = mutableStateOf(false)
     private val _showShortsTab = mutableStateOf(true)
     private val _showMusicTab = mutableStateOf(true)
     private val _hideShortsInFeed = mutableStateOf(false)
@@ -232,6 +235,40 @@ object TubeSettingsStore {
     /** Bottom-bar labels: always, only on the picked tab, or never. */
     val navLabels: String get() = _navLabels.value
 
+    /**
+     * Master switch for Shorts as content (Flow's rule): off hides every
+     * reel surface and overrides the smaller Shorts switches — surfaces
+     * read the effective faces below, never the raw ones. Hiding only:
+     * saved Shorts and history stay untouched.
+     */
+    val shortsContent: Boolean get() = _shortsContent.value
+
+    /** A channel keeps its Shorts tab while the master switch hides Shorts. */
+    val channelShortsTabWhenHidden: Boolean get() = _channelShortsTabWhenHidden.value
+
+    /** Search keeps its Shorts chip while the master switch hides Shorts. */
+    val searchShortsWhenHidden: Boolean get() = _searchShortsWhenHidden.value
+
+    /** The Shorts tab really stands: master on and its own switch on. */
+    val effectiveShortsTab: Boolean
+        get() = TubeShortsVisibility.tab(shortsContent, _showShortsTab.value)
+
+    /** The search Shorts chip really stands: master on, or kept while hidden. */
+    val effectiveSearchShortsChip: Boolean
+        get() = TubeShortsVisibility.kept(shortsContent, _searchShortsWhenHidden.value)
+
+    /** A channel Shorts tab really stands: master on, or kept while hidden. */
+    val effectiveChannelShortsTab: Boolean
+        get() = TubeShortsVisibility.kept(shortsContent, _channelShortsTabWhenHidden.value)
+
+    /** Shorts rows really leave the Home feed: master off, or hidden there. */
+    val effectiveHideShortsInFeed: Boolean
+        get() = TubeShortsVisibility.hideInFeed(shortsContent, _hideShortsInFeed.value)
+
+    /** The Saved Shorts shelf really stands: master on and its switch on. */
+    val effectiveSavedShortsShelf: Boolean
+        get() = TubeShortsVisibility.shelf(shortsContent, _showSavedShortsShelf.value)
+
     /** The Shorts tab sits in the bottom bar (Home/Subscriptions/Library always do). */
     val showShortsTab: Boolean get() = _showShortsTab.value
 
@@ -285,6 +322,11 @@ object TubeSettingsStore {
         _lockScreenPlayer.value = sp.getBoolean(K_LOCK_SCREEN_PLAYER, false)
         _navLabels.value = sp.getString(K_NAV_LABELS, NAV_LABELS_ALWAYS)
             ?.takeIf { it in NAV_LABEL_OPTIONS } ?: NAV_LABELS_ALWAYS
+        _shortsContent.value = sp.getBoolean(K_SHORTS_CONTENT, true)
+        _channelShortsTabWhenHidden.value =
+            sp.getBoolean(K_CHANNEL_SHORTS_TAB_WHEN_HIDDEN, false)
+        _searchShortsWhenHidden.value =
+            sp.getBoolean(K_SEARCH_SHORTS_WHEN_HIDDEN, false)
         _showShortsTab.value = sp.getBoolean(K_SHOW_SHORTS_TAB, true)
         _showMusicTab.value = sp.getBoolean(K_SHOW_MUSIC_TAB, true)
         _hideShortsInFeed.value = sp.getBoolean(K_HIDE_SHORTS_FEED, false)
@@ -545,6 +587,25 @@ object TubeSettingsStore {
         if (::sp.isInitialized) sp.edit().putString(K_NAV_LABELS, option).apply()
     }
 
+    fun setShortsContent(on: Boolean) {
+        _shortsContent.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_SHORTS_CONTENT, on).apply()
+    }
+
+    fun setChannelShortsTabWhenHidden(on: Boolean) {
+        _channelShortsTabWhenHidden.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_CHANNEL_SHORTS_TAB_WHEN_HIDDEN, on).apply()
+        }
+    }
+
+    fun setSearchShortsWhenHidden(on: Boolean) {
+        _searchShortsWhenHidden.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_SEARCH_SHORTS_WHEN_HIDDEN, on).apply()
+        }
+    }
+
     fun setShowShortsTab(on: Boolean) {
         _showShortsTab.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_SHOW_SHORTS_TAB, on).apply()
@@ -713,6 +774,9 @@ object TubeSettingsStore {
     private const val K_PICTURE_IN_PICTURE = "picture_in_picture"
     private const val K_LOCK_SCREEN_PLAYER = "lock_screen_player"
     private const val K_NAV_LABELS = "nav_labels"
+    private const val K_SHORTS_CONTENT = "shorts_content"
+    private const val K_CHANNEL_SHORTS_TAB_WHEN_HIDDEN = "channel_shorts_tab_when_hidden"
+    private const val K_SEARCH_SHORTS_WHEN_HIDDEN = "search_shorts_when_hidden"
     private const val K_SHOW_SHORTS_TAB = "show_shorts_tab"
     private const val K_SHOW_MUSIC_TAB = "show_music_tab"
     private const val K_HIDE_SHORTS_FEED = "hide_shorts_feed"
@@ -757,4 +821,18 @@ object TubeSettingsStore {
 
     /** The speeds the watch page offers, slowest first. */
     val SPEEDS: List<Float> = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+}
+
+/**
+ * How the Shorts master switch meets each smaller switch (Flow's rules,
+ * pure so they are unit-tested): a surface with its own on/off switch
+ * stands only while both are on; a kept surface (search chip, channel
+ * tab) stands while the master is on or its keep switch is on; the
+ * Home feed hides Shorts while the master is off or its own hide is on.
+ */
+object TubeShortsVisibility {
+    fun tab(master: Boolean, own: Boolean): Boolean = master && own
+    fun shelf(master: Boolean, own: Boolean): Boolean = master && own
+    fun kept(master: Boolean, keep: Boolean): Boolean = master || keep
+    fun hideInFeed(master: Boolean, hide: Boolean): Boolean = !master || hide
 }

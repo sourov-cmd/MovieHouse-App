@@ -202,7 +202,7 @@ fun TubeSettingsScreen(
                 TubeSettingsNavRow(
                     title = "Appearance & navigation",
                     body = "Bottom-bar labels ${TubeSettingsStore.navLabels.lowercase()}, " +
-                        "Shorts tab ${if (TubeSettingsStore.showShortsTab) "shown" else "hidden"}, " +
+                        "Shorts tab ${if (TubeSettingsStore.effectiveShortsTab) "shown" else "hidden"}, " +
                         "Music tab ${if (TubeSettingsStore.showMusicTab) "shown" else "hidden"}.",
                     onTap = { pageName = TubeSettingsPage.APPEARANCE.name },
                 )
@@ -403,8 +403,9 @@ fun TubeSettingsScreen(
                     title = "Show Shorts tab",
                     body = "The Shorts reel in the bottom bar. Hiding it leaves " +
                         "the reel itself untouched — it comes back with this switch.",
-                    checked = TubeSettingsStore.showShortsTab,
+                    checked = TubeSettingsStore.effectiveShortsTab,
                     onChange = { TubeSettingsStore.setShowShortsTab(it) },
+                    enabled = TubeSettingsStore.shortsContent,
                 )
                 TubeSettingsSwitchRow(
                     title = "Show Music tab",
@@ -556,6 +557,34 @@ fun TubeSettingsScreen(
                     checked = TubeSettingsStore.searchAutoKeyboard,
                     onChange = { TubeSettingsStore.setSearchAutoKeyboard(it) },
                 )
+                TubeSettingsSection("Shorts")
+                TubeSettingsSwitchRow(
+                    title = "Show Shorts",
+                    body = "Hide Shorts everywhere. Saved Shorts and " +
+                        "history are kept.",
+                    checked = TubeSettingsStore.shortsContent,
+                    onChange = { TubeSettingsStore.setShortsContent(it) },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Shorts tab on channels",
+                    body = "Keep a channel's Shorts tab while Shorts " +
+                        "are hidden.",
+                    checked = TubeSettingsStore.effectiveChannelShortsTab,
+                    onChange = {
+                        TubeSettingsStore.setChannelShortsTabWhenHidden(it)
+                    },
+                    enabled = !TubeSettingsStore.shortsContent,
+                )
+                TubeSettingsSwitchRow(
+                    title = "Shorts in search",
+                    body = "Keep the Shorts chip in search while Shorts " +
+                        "are hidden.",
+                    checked = TubeSettingsStore.effectiveSearchShortsChip,
+                    onChange = {
+                        TubeSettingsStore.setSearchShortsWhenHidden(it)
+                    },
+                    enabled = !TubeSettingsStore.shortsContent,
+                )
                 TubeSettingsSection("Library shelves")
                 TubeSettingsSwitchRow(
                     title = "History shelf",
@@ -585,16 +614,18 @@ fun TubeSettingsScreen(
                 TubeSettingsSwitchRow(
                     title = "Saved Shorts shelf",
                     body = "The Saved Shorts shelf in the Library tab.",
-                    checked = TubeSettingsStore.showSavedShortsShelf,
+                    checked = TubeSettingsStore.effectiveSavedShortsShelf,
                     onChange = { TubeSettingsStore.setShowSavedShortsShelf(it) },
+                    enabled = TubeSettingsStore.shortsContent,
                 )
                 TubeSettingsSection("Home feed")
                 TubeSettingsSwitchRow(
                     title = "Hide Shorts in Home feed",
                     body = "Shorts rows are left out of the Home feed. " +
                         "The Shorts tab still shows the reel.",
-                    checked = TubeSettingsStore.hideShortsInFeed,
+                    checked = TubeSettingsStore.effectiveHideShortsInFeed,
                     onChange = { TubeSettingsStore.setHideShortsInFeed(it) },
+                    enabled = TubeSettingsStore.shortsContent,
                 )
                 TubeSettingsSwitchRow(
                     title = "Hide live videos in Home feed",
@@ -851,7 +882,7 @@ fun TubeSettingsScreen(
 /** The Content row's one line on the index: what the feed leaves out. */
 private fun contentSummary(): String {
     val hidden = buildList {
-        if (TubeSettingsStore.hideShortsInFeed) add("Shorts")
+        if (TubeSettingsStore.effectiveHideShortsInFeed) add("Shorts")
         if (TubeSettingsStore.hideLiveInFeed) add("live videos")
         if (TubeSettingsStore.hideWatchedInFeed) add("watched videos")
     }
@@ -926,16 +957,21 @@ private fun TubeSettingsSwitchRow(
     body: String,
     checked: Boolean,
     onChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onChange(!checked) }
+            .clickable(enabled = enabled) { onChange(!checked) }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(text = title, color = MhTextPrimary, fontSize = 16.sp)
+            Text(
+                text = title,
+                color = if (enabled) MhTextPrimary else MhTextSecondary,
+                fontSize = 16.sp,
+            )
             Text(
                 text = body,
                 color = MhTextSecondary,
@@ -947,6 +983,7 @@ private fun TubeSettingsSwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = onChange,
+            enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = MhTubeAccent,
                 checkedThumbColor = Color.White,
