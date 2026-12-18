@@ -165,6 +165,8 @@ data class TubePlayback(
      * manifest's presence when those are absent.
      */
     val isLiveNow: Boolean = false,
+    /** The video's own description (`videoDetails.shortDescription`). */
+    val description: String = "",
 ) {
     val videoStreams: List<TubeStream> get() = streams.filter { !it.isAudioOnly && it.playable }
     val audioStreams: List<TubeStream> get() = streams.filter { it.isAudioOnly && it.playable }

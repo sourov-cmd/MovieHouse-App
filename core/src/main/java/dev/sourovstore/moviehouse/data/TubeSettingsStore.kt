@@ -84,6 +84,7 @@ object TubeSettingsStore {
     private val _overlayCaptionsButton = mutableStateOf(false)
     private val _overlayPipButton = mutableStateOf(true)
     private val _overlayLockButton = mutableStateOf(true)
+    private val _overlayCommentsButton = mutableStateOf(true)
     private val _showHistoryShelf = mutableStateOf(true)
     private val _showPlaylistsShelf = mutableStateOf(true)
     private val _showLikedMusicShelf = mutableStateOf(true)
@@ -151,6 +152,9 @@ object TubeSettingsStore {
 
     /** A lock button stands in the fullscreen top row (shown, as before). */
     val overlayLockButton: Boolean get() = _overlayLockButton.value
+
+    /** A comments button stands in the fullscreen foot row (Flow: on). */
+    val overlayCommentsButton: Boolean get() = _overlayCommentsButton.value
 
     /** Library shelves shown or hidden (Flow's library settings). */
     val showHistoryShelf: Boolean get() = _showHistoryShelf.value
@@ -257,6 +261,8 @@ object TubeSettingsStore {
             sp.getBoolean(K_OVERLAY_CAPTIONS_BUTTON, false)
         _overlayPipButton.value = sp.getBoolean(K_OVERLAY_PIP_BUTTON, true)
         _overlayLockButton.value = sp.getBoolean(K_OVERLAY_LOCK_BUTTON, true)
+        _overlayCommentsButton.value =
+            sp.getBoolean(K_OVERLAY_COMMENTS_BUTTON, true)
         _showHistoryShelf.value = sp.getBoolean(K_SHELF_HISTORY, true)
         _showPlaylistsShelf.value = sp.getBoolean(K_SHELF_PLAYLISTS, true)
         _showLikedMusicShelf.value = sp.getBoolean(K_SHELF_LIKED_MUSIC, true)
@@ -374,6 +380,13 @@ object TubeSettingsStore {
     fun setOverlayLockButton(on: Boolean) {
         _overlayLockButton.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_OVERLAY_LOCK_BUTTON, on).apply()
+    }
+
+    fun setOverlayCommentsButton(on: Boolean) {
+        _overlayCommentsButton.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_OVERLAY_COMMENTS_BUTTON, on).apply()
+        }
     }
 
     fun setShowHistoryShelf(on: Boolean) {
@@ -590,6 +603,7 @@ object TubeSettingsStore {
     private const val K_OVERLAY_CAPTIONS_BUTTON = "overlay_captions_button"
     private const val K_OVERLAY_PIP_BUTTON = "overlay_pip_button"
     private const val K_OVERLAY_LOCK_BUTTON = "overlay_lock_button"
+    private const val K_OVERLAY_COMMENTS_BUTTON = "overlay_comments_button"
     private const val K_SHELF_HISTORY = "shelf_history"
     private const val K_SHELF_PLAYLISTS = "shelf_playlists"
     private const val K_SHELF_LIKED_MUSIC = "shelf_liked_music"

@@ -935,6 +935,7 @@ object TubeClient {
             captions = parseCaptionTracks(root),
             hlsManifestUrl = hls,
             isLiveNow = liveNow,
+            description = details.str("shortDescription") ?: "",
         )
     }
 

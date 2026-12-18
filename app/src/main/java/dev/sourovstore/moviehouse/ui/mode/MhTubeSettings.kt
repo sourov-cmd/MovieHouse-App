@@ -517,6 +517,14 @@ fun TubeSettingsScreen(
                     onChange = { TubeSettingsStore.setOverlayLockButton(it) },
                 )
                 TubeSettingsSwitchRow(
+                    title = "Comments button in fullscreen",
+                    body = "A comments button in the fullscreen foot row; " +
+                        "it opens the comments in a panel beside the " +
+                        "video while it keeps playing.",
+                    checked = TubeSettingsStore.overlayCommentsButton,
+                    onChange = { TubeSettingsStore.setOverlayCommentsButton(it) },
+                )
+                TubeSettingsSwitchRow(
                     title = "Mini player skip controls",
                     body = "Skip back and forward 10 seconds along the foot " +
                         "of the small floating video window.",
