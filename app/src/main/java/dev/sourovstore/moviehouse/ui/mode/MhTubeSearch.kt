@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -1419,11 +1420,10 @@ private fun TubeSearchResults(
             horizontalArrangement = Arrangement.spacedBy(if (plan.dense) 8.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(plan.rowSpacingDp.dp),
         ) {
-            gridItems(
-                count = displayed.size,
-                key = { index -> displayed[index].key() },
-                span = { index ->
-                    val item = displayed[index]
+            gridItemsIndexed(
+                displayed,
+                key = { _, item -> item.key() },
+                span = { index, item ->
                     if (
                         item is TubeFeedItem.Channel ||
                         item is TubeFeedItem.Shelf ||
@@ -1434,8 +1434,8 @@ private fun TubeSearchResults(
                         GridItemSpan(1)
                     }
                 },
-            ) { index ->
-                when (val item = displayed[index]) {
+            ) { index, item ->
+                when (item) {
                     is TubeFeedItem.Video -> when {
                         plan.isListCard(index) -> TubeSearchListRow(
                             video = item.video,
