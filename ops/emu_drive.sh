@@ -375,7 +375,16 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
     sleep 3
     shot 01e6b-mhtube-search; dump 01e6b-mhtube-search
     if grep -q 'Search videos' shots/01e6b-mhtube-search.xml 2>/dev/null; then
+      # First Back only hides the keyboard (a8235487 tour stayed on
+      # Search and the Settings shots repeated it); second Back closes
+      # Search itself. Verify by dump before the Settings tap.
+      adb shell input keyevent 4; sleep 1
       adb shell input keyevent 4; sleep 2
+      dump 01e6c-after-search-back
+      if grep -q 'Search videos' shots/01e6c-after-search-back.xml 2>/dev/null; then
+        echo "tour: still on Search after two Backs"
+        adb shell input keyevent 4; sleep 2
+      fi
     fi
     tap_text "Settings" || true
     sleep 3
