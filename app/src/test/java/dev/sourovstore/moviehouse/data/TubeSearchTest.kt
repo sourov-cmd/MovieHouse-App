@@ -223,6 +223,61 @@ class TubeSearchTest {
     }
 
     @Test
+    fun `recent entries keep voice and filters, latest winning`() {
+        val narrowed = TubeSearchFilters(
+            type = TubeSearchType.VIDEOS,
+            duration = TubeSearchDuration.UNDER_3,
+            sort = TubeSearchSort.VIEW_COUNT,
+            features = setOf(TubeSearchFeature.HD),
+        )
+        var entries = TubeRecentSearches.addEntry(
+            emptyList(), TubeRecentSearch("lofi beats", voice = true, filters = narrowed),
+        )
+        entries = TubeRecentSearches.addEntry(entries, TubeRecentSearch("cat videos"))
+        entries = TubeRecentSearches.addEntry(entries, TubeRecentSearch("Lofi Beats"))
+        assertEquals(listOf("Lofi Beats", "cat videos"), entries.map { it.query })
+        // The repeat was typed and unfiltered: that latest shape wins.
+        assertEquals(false, entries.first().voice)
+        assertNull(entries.first().filters)
+        // Filters survive the stored line, and the row line names them
+        // in dialog order; an unfiltered search has no line.
+        assertEquals(narrowed, TubeSearchFilters.decode(narrowed.encode()))
+        assertEquals(
+            "Videos \u00b7 Under 3 minutes \u00b7 View count \u00b7 HD",
+            narrowed.summary(),
+        )
+        assertNull(TubeSearchFilters.DEFAULT.summary())
+        assertEquals(
+            TubeSearchFilters.DEFAULT,
+            TubeSearchFilters.decode("not|a|stored|line"),
+        )
+    }
+
+    @Test
+    fun `recent panel order and completion emphasis follow Flow`() {
+        val entries = listOf(
+            TubeRecentSearch("my lofi mix"),
+            TubeRecentSearch("lofi beats"),
+            TubeRecentSearch("lofi girl"),
+            TubeRecentSearch("jazz piano"),
+        )
+        // Nothing typed: every kept search, newest first.
+        assertEquals(entries, TubeRecentSearches.recentOrMatching(entries, ""))
+        // Typing: prefix matches before ones merely containing the words.
+        assertEquals(
+            listOf("lofi beats", "lofi girl", "my lofi mix"),
+            TubeRecentSearches.recentOrMatching(entries, "lofi").map { it.query },
+        )
+        // The untyped completion is the emphasised part.
+        assertEquals(
+            "lofi" to " beats",
+            TubeRecentSearches.completion("lofi beats", "lofi"),
+        )
+        assertNull(TubeRecentSearches.completion("my lofi mix", "lofi"))
+        assertNull(TubeRecentSearches.completion("lofi beats", ""))
+    }
+
+    @Test
     fun `recent matching and removal ignore case`() {
         val list = listOf("Lofi Beats", "cat videos", "lofi girl")
         assertEquals(listOf("Lofi Beats", "lofi girl"), TubeRecentSearches.matching(list, "lofi"))

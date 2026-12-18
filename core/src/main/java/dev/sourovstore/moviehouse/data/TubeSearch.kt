@@ -130,6 +130,35 @@ data class TubeSearchFilters(
     fun serverPart(): TubeSearchFilters = copy(watchState = TubeSearchWatchState.ALL)
 
     /**
+     * What this narrowing says under a recent-search row, in the filter
+     * dialog's own order (Flow's history line): type first, then the
+     * video-only choices a channel or playlist search never carries,
+     * sort, and the features. Null when nothing narrows the search, so
+     * an ordinary recent row stays one line.
+     */
+    fun summary(): String? {
+        val f = normalized()
+        val videoish = f.type != TubeSearchType.CHANNELS && f.type != TubeSearchType.PLAYLISTS
+        val labels = buildList {
+            if (f.type != TubeSearchType.ALL) add(f.type.label)
+            if (videoish) {
+                if (f.duration != TubeSearchDuration.ANY) add(f.duration.label)
+                if (f.upload != TubeSearchUpload.ANY) add(f.upload.label)
+                if (f.watchState != TubeSearchWatchState.ALL) add(f.watchState.label)
+            }
+            if (f.sort != TubeSearchSort.RELEVANCE) add(f.sort.label)
+            f.features.sortedBy { it.field }.forEach { add(it.label) }
+        }
+        return labels.takeIf { it.isNotEmpty() }?.joinToString(" \u00b7 ")
+    }
+
+    /** The choices as one stored line, so a recent search can run again under them. */
+    fun encode(): String = listOf(
+        type.name, sort.name, upload.name, duration.name, watchState.name,
+        features.sortedBy { it.field }.joinToString(",") { it.name },
+    ).joinToString("|")
+
+    /**
      * The `params` token for the search door, or null when nothing narrows
      * the search — an absent token is YouTube's unfiltered relevance.
      * [exactQuery] searches the words as typed, with no spelling
@@ -161,6 +190,26 @@ data class TubeSearchFilters(
 
     companion object {
         val DEFAULT = TubeSearchFilters()
+
+        /** A stored [encode] line back to choices; anything unreadable is no narrowing. */
+        fun decode(stored: String?): TubeSearchFilters {
+            val parts = stored?.split("|") ?: return DEFAULT
+            if (parts.size != 6) return DEFAULT
+            fun <T : Enum<T>> pick(values: Array<T>, name: String, fallback: T): T =
+                values.firstOrNull { it.name == name } ?: fallback
+            return TubeSearchFilters(
+                type = pick(TubeSearchType.entries.toTypedArray(), parts[0], TubeSearchType.ALL),
+                sort = pick(TubeSearchSort.entries.toTypedArray(), parts[1], TubeSearchSort.RELEVANCE),
+                upload = pick(TubeSearchUpload.entries.toTypedArray(), parts[2], TubeSearchUpload.ANY),
+                duration = pick(TubeSearchDuration.entries.toTypedArray(), parts[3], TubeSearchDuration.ANY),
+                watchState = pick(
+                    TubeSearchWatchState.entries.toTypedArray(), parts[4], TubeSearchWatchState.ALL,
+                ),
+                features = parts[5].split(",")
+                    .mapNotNull { name -> TubeSearchFeature.entries.firstOrNull { it.name == name } }
+                    .toSet(),
+            ).normalized()
+        }
 
         private const val FIELD_SORT = 1
         private const val FIELD_FILTERS = 2
@@ -343,4 +392,60 @@ object TubeRecentSearches {
         if (q.isEmpty()) return list
         return list.filter { it.contains(q, ignoreCase = true) }
     }
+
+    /** Rows drawn under the header before Show all (Flow's count). */
+    const val SHOWN = 8
+
+    /** A submitted search at the front of the entries, latest words and filters winning. */
+    fun addEntry(
+        list: List<TubeRecentSearch>,
+        entry: TubeRecentSearch,
+        cap: Int = CAP,
+    ): List<TubeRecentSearch> {
+        val q = entry.query.trim()
+        if (q.length < 2) return list
+        return (listOf(entry.copy(query = q)) +
+            list.filterNot { it.query.equals(q, ignoreCase = true) }).take(cap)
+    }
+
+    /**
+     * The entries the panel starts from (Flow): every kept search while
+     * nothing is typed; while typing, the matches with the ones the
+     * typed words begin first, capped at [SHOWN] so suggestions keep
+     * their room below.
+     */
+    fun recentOrMatching(
+        list: List<TubeRecentSearch>,
+        query: String,
+    ): List<TubeRecentSearch> {
+        val q = query.trim()
+        if (q.isEmpty()) return list
+        val matches = list.filter { it.query.contains(q, ignoreCase = true) }
+        val (prefix, rest) = matches.partition { it.query.startsWith(q, ignoreCase = true) }
+        return (prefix + rest).take(SHOWN)
+    }
+
+    /**
+     * The typed prefix and the completion after it, for the row's
+     * emphasis (Flow/YouTube: the part not yet typed stands semibold).
+     * Null when the words do not begin the row — the whole row then
+     * stands plain.
+     */
+    fun completion(text: String, query: String): Pair<String, String>? {
+        val q = query.trim()
+        if (q.isEmpty() || !text.startsWith(q, ignoreCase = true)) return null
+        return text.substring(0, q.length) to text.substring(q.length)
+    }
 }
+
+/**
+ * One kept search: the words, whether they were spoken (the row then
+ * carries a mic instead of the history mark, as Flow's does), and the
+ * filters the search ran with — null on entries kept before filters
+ * were stored, which run again under whatever filters stand.
+ */
+data class TubeRecentSearch(
+    val query: String,
+    val voice: Boolean = false,
+    val filters: TubeSearchFilters? = null,
+)

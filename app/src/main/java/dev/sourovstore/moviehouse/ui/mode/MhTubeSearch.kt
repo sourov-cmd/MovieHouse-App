@@ -113,6 +113,7 @@ import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubePlaylist
 import dev.sourovstore.moviehouse.data.TubePostAttachment
+import dev.sourovstore.moviehouse.data.TubeRecentSearch
 import dev.sourovstore.moviehouse.data.TubeRecentSearchStore
 import dev.sourovstore.moviehouse.data.TubeRecentSearches
 import dev.sourovstore.moviehouse.data.TubeSearchCorrection
@@ -287,7 +288,11 @@ fun TubeSearchScreen(
         }
     }
 
-    fun submit(raw: String) {
+    fun submit(
+        raw: String,
+        voice: Boolean = false,
+        withFilters: TubeSearchFilters? = null,
+    ) {
         val q = raw.trim()
         // A pasted YouTube link opens what it names (Flow), it is not
         // searched as words. A search link searches its words.
@@ -316,7 +321,7 @@ fun TubeSearchScreen(
                     if (id != null) {
                         onOpenChannel(TubeChannel(id, "", null, null, null))
                     } else {
-                        submit(link.words)
+                        submit(link.words, voice, withFilters)
                     }
                 }
                 return
@@ -325,18 +330,24 @@ fun TubeSearchScreen(
                 onOpenPlaylist(TubePlaylist(link.playlistId, "", "", null, null))
                 return
             }
-            is TubeYouTubeLink.Search -> return submit(link.query)
+            is TubeYouTubeLink.Search -> return submit(link.query, voice, withFilters)
             null -> Unit
         }
         if (q.length < 2) return
+        // A recent row runs again under the filters it was kept with
+        // (Flow); anything else runs under the filters standing.
+        val used = (withFilters ?: filters).normalized()
+        filters = used
         query = q
         submitted = q
         panelOpen = false
         showAllRecent = false
         exactQuery = false
         focusManager.clearFocus()
-        if (TubeSettingsStore.saveHistory) TubeRecentSearchStore.record(q)
-        scope.launch { runSearch(q, filters, exact = false) }
+        if (TubeSettingsStore.saveHistory) {
+            TubeRecentSearchStore.record(q, voice = voice, filters = used)
+        }
+        scope.launch { runSearch(q, used, exact = false) }
     }
 
     // "Search instead for": the typed words exactly, no spelling
@@ -370,7 +381,7 @@ fun TubeSearchScreen(
                 ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 ?.firstOrNull()
                 ?.takeIf { it.isNotBlank() }
-                ?.let { submit(it) }
+                ?.let { submit(it, voice = true) }
         }
     }
     fun startVoiceSearch() {
@@ -634,11 +645,16 @@ fun TubeSearchScreen(
             when {
                 panelOpen -> TubeSearchPanel(
                     query = query.trim(),
-                    recent = TubeRecentSearches.matching(TubeRecentSearchStore.recent, query),
+                    recent = TubeRecentSearches.recentOrMatching(
+                        TubeRecentSearchStore.entries, query,
+                    ),
                     suggestions = suggestions,
                     showAllRecent = showAllRecent,
                     onShowAllRecent = { showAllRecent = true },
                     onSubmit = { submit(it) },
+                    onSubmitRecent = { entry ->
+                        submit(entry.query, voice = entry.voice, withFilters = entry.filters)
+                    },
                     onFill = { query = it },
                     onRemoveRecent = { TubeRecentSearchStore.remove(it) },
                     onClearRecent = { confirmClearRecent = true },
@@ -768,26 +784,32 @@ fun TubeSearchScreen(
 }
 
 /**
- * Before a search is submitted: recent searches first, then suggestions.
- * Before typing, only the newest few recents stand, with Show all for the
- * rest; while typing, the matching recents stand and the suggestions
- * follow, minus any already shown as a recent.
+ * Before a search is submitted: recent searches first, then suggestions,
+ * on the page's own background (Flow's panel). Before typing, the newest
+ * few recents stand with Show all for the rest; while typing, the
+ * matching recents stand (prefix matches first) and the suggestions
+ * follow, minus any already shown as a recent. A recent row carries a
+ * mic when the search was spoken, the history mark otherwise, and the
+ * filters it ran with as a line under the words; tapping it runs the
+ * search again under those filters. The completion the viewer has not
+ * typed yet stands semibold, as YouTube emphasises it.
  */
 @Composable
 private fun TubeSearchPanel(
     query: String,
-    recent: List<String>,
+    recent: List<TubeRecentSearch>,
     suggestions: List<TubeSuggestion>,
     showAllRecent: Boolean,
     onShowAllRecent: () -> Unit,
     onSubmit: (String) -> Unit,
+    onSubmitRecent: (TubeRecentSearch) -> Unit,
     onFill: (String) -> Unit,
     onRemoveRecent: (String) -> Unit,
     onClearRecent: () -> Unit,
 ) {
-    val shownRecent = if (query.isEmpty() && !showAllRecent) recent.take(5) else recent
-    val shownKeys = shownRecent.map { it.lowercase() }.toSet()
-    val shownSuggestions = suggestions.filterNot { it.text.lowercase() in shownKeys }
+    val shownRecent = if (showAllRecent) recent else recent.take(TubeRecentSearches.SHOWN)
+    val shownKeys = shownRecent.map { it.query.trim().lowercase() }.toSet()
+    val shownSuggestions = suggestions.filterNot { it.text.trim().lowercase() in shownKeys }
     // Nothing to suggest yet: the panel stands empty on the page's own
     // background, the way Flow's does — no idle card.
     if (shownRecent.isEmpty() && shownSuggestions.isEmpty()) return
@@ -797,7 +819,7 @@ private fun TubeSearchPanel(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 0.dp),
+                        .padding(start = 16.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -812,44 +834,61 @@ private fun TubeSearchPanel(
                     }
                 }
             }
-            items(shownRecent, key = { "recent:$it" }) { text ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { onSubmit(text) }
-                        .padding(start = 16.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            items(shownRecent, key = { "recent:${it.query.lowercase()}" }) { entry ->
+                TubeSuggestionRow(
+                    text = entry.query,
+                    query = query,
+                    supporting = entry.filters?.summary(),
+                    onClick = { onSubmitRecent(entry) },
+                    trailing = {
+                        IconButton(
+                            onClick = { onRemoveRecent(entry.query) },
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "Remove",
+                                tint = MhTextSecondary,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    },
                 ) {
-                    Icon(Icons.Filled.History, contentDescription = null, tint = MhTextSecondary, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(14.dp))
-                    Text(
-                        text = text,
-                        color = MhTextPrimary,
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                    Icon(
+                        if (entry.voice) Icons.Filled.Mic else Icons.Filled.History,
+                        contentDescription = null,
+                        tint = MhTextSecondary,
+                        modifier = Modifier.size(24.dp),
                     )
-                    IconButton(onClick = { onRemoveRecent(text) }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Filled.Close, contentDescription = "Remove", tint = MhTextSecondary, modifier = Modifier.size(16.dp))
-                    }
                 }
             }
             if (shownRecent.size < recent.size) {
                 item(key = "recent-show-all") {
-                    TextButton(onClick = onShowAllRecent, modifier = Modifier.padding(start = 8.dp)) {
-                        Text("Show all", color = MhTubeAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = onShowAllRecent, modifier = Modifier.padding(start = 4.dp)) {
+                        Text("Show all", color = MhTubeAccent, fontSize = 14.sp)
                     }
                 }
             }
         }
         items(shownSuggestions, key = { "suggestion:${it.text}" }) { suggestion ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { onSubmit(suggestion.text) }
-                    .padding(start = 16.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            TubeSuggestionRow(
+                text = suggestion.text,
+                query = query,
+                supporting = suggestion.description,
+                onClick = { onSubmit(suggestion.text) },
+                trailing = {
+                    IconButton(
+                        onClick = { onFill(suggestion.text) },
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.NorthWest,
+                            contentDescription = "Fill search",
+                            tint = MhTextSecondary,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                },
             ) {
                 if (suggestion.thumbnailUrl != null) {
                     AsyncImage(
@@ -862,33 +901,76 @@ private fun TubeSearchPanel(
                             .background(MhCard),
                     )
                 } else {
-                    Icon(Icons.Filled.Search, contentDescription = null, tint = MhTextSecondary, modifier = Modifier.size(20.dp))
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = suggestion.text,
-                        color = MhTextPrimary,
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = MhTextSecondary,
+                        modifier = Modifier.size(24.dp),
                     )
-                    suggestion.description?.let { description ->
-                        Text(
-                            text = description,
-                            color = MhTextSecondary,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                IconButton(onClick = { onFill(suggestion.text) }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Filled.NorthWest, contentDescription = "Fill search", tint = MhTextSecondary, modifier = Modifier.size(16.dp))
                 }
             }
         }
         item { Spacer(Modifier.height(8.dp)) }
+    }
+}
+
+/**
+ * One typeahead row at Flow's list-item size: 16dp sides, a 24dp mark
+ * (or the entity's 28dp round picture), the words at 16sp with the
+ * untyped completion semibold, a 12sp line under them when there is
+ * one, and the trailing button. One line stands 56dp tall, two 72dp.
+ */
+@Composable
+private fun TubeSuggestionRow(
+    text: String,
+    query: String,
+    supporting: String?,
+    onClick: () -> Unit,
+    trailing: @Composable () -> Unit,
+    leading: @Composable () -> Unit,
+) {
+    val label = remember(text, query) {
+        val completion = TubeRecentSearches.completion(text, query)
+        if (completion == null) {
+            buildAnnotatedString { append(text) }
+        } else {
+            buildAnnotatedString {
+                append(completion.first)
+                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                    append(completion.second)
+                }
+            }
+        }
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = if (supporting.isNullOrBlank()) 56.dp else 72.dp)
+            .clickable { onClick() }
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        leading()
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = label,
+                color = MhTextPrimary,
+                fontSize = 16.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            supporting?.takeIf { it.isNotBlank() }?.let { line ->
+                Text(
+                    text = line,
+                    color = MhTextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        trailing()
     }
 }
 
