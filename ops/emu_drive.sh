@@ -47,7 +47,7 @@ tap_text() {
   adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
   adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
   case "$1" in
-    "Don't allow"|"DON'T ALLOW"|"Install"|"Allow from this source") ;;
+    "Don't allow"|"DON'T ALLOW"|"Install"|"Allow from this source"|"GOT IT") ;;
     *) grep -q "package=\"$PKG\"" /tmp/dump.xml || { echo "tap_text '$1' SKIPPED - app not in front"; return 1; } ;;
   esac
   local pt
@@ -316,6 +316,11 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
   shot 01d4-mhtube-small-controls; dump 01d4-mhtube-small-controls
   tap_text "Fullscreen" || true
   sleep 3
+  # The system "Viewing full screen" card covers the centre on a fresh
+  # install and swallows Back (7b1530d5 shots: every later shot identical,
+  # tour skipped). Dismiss it first, then wake the controls.
+  tap_text "GOT IT" || true
+  sleep 1
   if infront; then tap_xy 1200 540; fi
   sleep 1
   shot 01d5-mhtube-fullscreen-controls; dump 01d5-mhtube-fullscreen-controls
@@ -324,6 +329,7 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
   # Back out of fullscreen, then off the watch page onto the shell.
   adb shell input keyevent 4
   sleep 2
+  tap_text "GOT IT" || true
   adb shell input keyevent 4
   sleep 3
   shot 01e0-mhtube-shell-return; dump 01e0-mhtube-shell-return
