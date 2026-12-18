@@ -13,10 +13,27 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.ModeComment
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Pause
 
 import android.app.Activity
 import android.content.Intent
 import android.view.SurfaceView
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -29,6 +46,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -46,6 +64,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,6 +72,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
@@ -87,6 +109,7 @@ import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -400,6 +423,18 @@ fun TubeShortsScreen(
                         TubeShortsEnd()
                     }
                 }
+                if (!Pip.active) {
+                    Text(
+                        text = "Shorts",
+                        color = Color.White,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
                 if (paging && !Pip.active) {
                     CircularProgressIndicator(
                         color = Color.White,
@@ -446,6 +481,32 @@ private fun TubeShortPage(
     var commentsOpen by remember(video.videoId) { mutableStateOf(false) }
     var saveOpen by remember(video.videoId) { mutableStateOf(false) }
     var moreOpen by remember(video.videoId) { mutableStateOf(false) }
+    var downloadOpen by remember(video.videoId) { mutableStateOf(false) }
+    // Flow's centre feedback: a 72dp play/pause disc for 600ms on a tap,
+    // a big thumb bursting on a double tap that likes, a 2x pill while a
+    // long press holds the speed up.
+    var indicatorVisible by remember(video.videoId) { mutableStateOf(false) }
+    var indicatorPlaying by remember(video.videoId) { mutableStateOf(false) }
+    var likeBurst by remember(video.videoId) { mutableStateOf(false) }
+    var boosting by remember(video.videoId) { mutableStateOf(false) }
+    var speed by remember(video.videoId) { mutableFloatStateOf(1f) }
+    var positionMs by remember(video.videoId) { mutableLongStateOf(0L) }
+    var durationMs by remember(video.videoId) { mutableLongStateOf(0L) }
+    var seekFraction by remember(video.videoId) { mutableStateOf<Float?>(null) }
+    var qualityHeight by remember(video.videoId) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(indicatorVisible) {
+        if (indicatorVisible) {
+            delay(600)
+            indicatorVisible = false
+        }
+    }
+    LaunchedEffect(likeBurst) {
+        if (likeBurst) {
+            delay(800)
+            likeBurst = false
+        }
+    }
+
 
     suspend fun loadPlayback() {
         loading = true
@@ -562,6 +623,13 @@ private fun TubeShortPage(
     LaunchedEffect(isCurrent, userPaused) {
         player.playWhenReady = isCurrent && !userPaused && playback != null
     }
+    LaunchedEffect(isCurrent) {
+        while (isCurrent) {
+            positionMs = player.currentPosition
+            durationMs = player.duration
+            delay(250)
+        }
+    }
 
     // Background play (2026-12-11): only the short on screen registers,
     // and only once its player answer is in, so the session never names
@@ -676,19 +744,50 @@ private fun TubeShortPage(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-            // A tap pauses and resumes, with no ripple over the picture.
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) {
-                if (!loading && !failed && !playError) {
-                    if (isPlaying || player.playWhenReady) {
-                        userPaused = true
-                    } else {
-                        userPaused = false
-                        player.play()
-                    }
-                }
+            // Flow's reel gestures: tap pauses/resumes with the centre
+            // disc, double tap likes with the thumb burst, long press
+            // holds 2x until the finger lifts.
+            .pointerInput(video.videoId, loading, failed, playError, playback) {
+                detectTapGestures(
+                    onTap = {
+                        if (!loading && !failed && !playError) {
+                            if (isPlaying || player.playWhenReady) {
+                                userPaused = true
+                                indicatorPlaying = false
+                            } else {
+                                userPaused = false
+                                player.play()
+                                indicatorPlaying = true
+                            }
+                            indicatorVisible = true
+                        }
+                    },
+                    onDoubleTap = {
+                        if (!TubeLikeStore.isLiked(video.videoId)) {
+                            TubeLikeStore.toggle(
+                                video.videoId,
+                                playback?.title?.takeIf { it.isNotBlank() }
+                                    ?: video.title,
+                                playback?.thumbnailUrl ?: video.thumbnailUrl,
+                            )
+                            likeBurst = true
+                        }
+                    },
+                    onLongPress = {
+                        boosting = true
+                        player.setPlaybackSpeed(2f)
+                    },
+                    onPress = {
+                        try {
+                            awaitRelease()
+                        } finally {
+                            if (boosting) {
+                                boosting = false
+                                player.setPlaybackSpeed(speed)
+                            }
+                        }
+                    },
+                )
             },
     ) {
         if (isCurrent) {
@@ -739,204 +838,254 @@ private fun TubeShortPage(
                     Text("Retry", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
             }
-        } else if (!isPlaying && !loading && isCurrent) {
-            // Paused by a tap: the big play mark in the middle.
+        }
+        if (indicatorVisible && isCurrent && !loading && !failed && !playError) {
             Box(
                 Modifier
                     .align(Alignment.Center)
-                    .size(56.dp)
+                    .size(72.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable { userPaused = false; player.play() },
+                    .background(Color.Black.copy(alpha = 0.55f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "Play",
+                    imageVector = if (indicatorPlaying) {
+                        Icons.Rounded.PlayArrow
+                    } else {
+                        Icons.Rounded.Pause
+                    },
+                    contentDescription = if (indicatorPlaying) "Play" else "Pause",
                     tint = Color.White,
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(40.dp),
+                )
+            }
+        }
+        if (likeBurst && isCurrent) {
+            Icon(
+                Icons.Filled.ThumbUp,
+                contentDescription = "Liked",
+                tint = MhTubeAccent,
+                modifier = Modifier.align(Alignment.Center).size(120.dp),
+            )
+        }
+        if (boosting && isCurrent) {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 80.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = "2x",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
                 )
             }
         }
 
-        // The overlay: title and channel bottom-left, the rail bottom-right.
-        // The rail buttons sit above the page tap, so their taps never
-        // pause the short.
+        // The overlay, Flow's arrangement: channel row, title and views
+        // bottom-left; the pill-button rail bottom-right ending in the
+        // spinning channel disc; the seek line on the very bottom edge.
+        // Controls sit 34dp above the bottom (Flow's offset), clear of
+        // the seek line's 28dp touch strip.
         Row(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, bottom = 16.dp),
+                .padding(start = 16.dp, end = 8.dp, bottom = 34.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).padding(end = 16.dp)) {
                 val pb = playback
-                Text(
-                    text = (pb?.title ?: video.title).ifBlank { "Short" },
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(6.dp))
-                val channelId = pb?.channelId
+                val channelId = pb?.channelId ?: video.channelId
                 val channelName = pb?.channelName?.takeIf { it.isNotBlank() }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!channelId.isNullOrBlank() && channelName != null) {
+                    ?: video.channelName.takeIf { it.isNotBlank() }
+                if (channelName != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(MhCard)
+                                .clickable(enabled = !channelId.isNullOrBlank()) {
+                                    if (!channelId.isNullOrBlank()) {
+                                        onOpenChannel(channelId, channelName)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val avatar = video.channelAvatarUrl
+                            if (!avatar.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = avatar,
+                                    contentDescription = channelName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Text(
+                                    text = channelName.take(1).uppercase(),
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             text = channelName,
                             color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .clickable { onOpenChannel(channelId, channelName) },
+                                .weight(1f, fill = false)
+                                .clickable(enabled = !channelId.isNullOrBlank()) {
+                                    if (!channelId.isNullOrBlank()) {
+                                        onOpenChannel(channelId, channelName)
+                                    }
+                                },
                         )
-                    }
-                    val views = video.viewCountText
-                    if (!views.isNullOrBlank()) {
-                        if (channelName != null) {
-                            Text(
-                                text = " • ",
-                                color = Color.White.copy(alpha = 0.7f),
-                                fontSize = 13.sp,
-                            )
+                        if (!channelId.isNullOrBlank()) {
+                            Spacer(Modifier.width(8.dp))
+                            TubeSubscribeControl(channelId, channelName)
                         }
-                        Text(
-                            text = views,
-                            color = Color.White.copy(alpha = 0.7f),
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
+                    Spacer(Modifier.height(8.dp))
+                }
+                Text(
+                    text = (pb?.title ?: video.title).ifBlank { "Short" },
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val views = video.viewCountText
+                if (!views.isNullOrBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = views,
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-            Spacer(Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
                 val liked = TubeLikeStore.isLiked(video.videoId)
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.clickable {
-                        // A chain short's row carries no title: the
-                        // player answer's title is the one to keep, so
-                        // a liked Short never stands blank in Library.
-                        TubeLikeStore.toggle(
-                            video.videoId,
-                            playback?.title?.takeIf { it.isNotBlank() } ?: video.title,
-                            playback?.thumbnailUrl ?: video.thumbnailUrl,
+                TubeShortRailAction(
+                    icon = if (liked) Icons.Filled.ThumbUp
+                        else Icons.Outlined.ThumbUp,
+                    label = "Like",
+                    tint = if (liked) MhTubeAccent else Color.White,
+                ) {
+                    TubeLikeStore.toggle(
+                        video.videoId,
+                        playback?.title?.takeIf { it.isNotBlank() } ?: video.title,
+                        playback?.thumbnailUrl ?: video.thumbnailUrl,
+                    )
+                }
+                TubeShortRailAction(
+                    icon = Icons.Outlined.ChatBubbleOutline,
+                    label = "Comments",
+                ) {
+                    if (isCurrent) commentsOpen = true
+                }
+                val saved = TubePlaylistStore.playlists.any {
+                    TubePlaylistStore.contains(it.playlistId, video.videoId)
+                }
+                TubeShortRailAction(
+                    icon = if (saved) Icons.Filled.Bookmark
+                        else Icons.Outlined.BookmarkBorder,
+                    label = "Save",
+                    tint = if (saved) MhTubeAccent else Color.White,
+                ) {
+                    if (isCurrent) saveOpen = true
+                }
+                TubeShortRailAction(
+                    icon = Icons.Outlined.Share,
+                    label = "Share",
+                ) {
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(
+                            Intent.EXTRA_TEXT,
+                            "https://www.youtube.com/shorts/${video.videoId}",
                         )
-                    },
-                ) {
-                    Icon(
-                        Icons.Filled.ThumbUp,
-                        contentDescription = null,
-                        tint = if (liked) MhTubeAccent else Color.White,
-                        modifier = Modifier.size(24.dp),
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = if (liked) "Liked" else "Like",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.clickable {
-                        // Only the short on screen opens its comments: a
-                        // neighbouring page's sheet would stand over a
-                        // reel that is showing a different short.
-                        if (isCurrent) commentsOpen = true
-                    },
-                ) {
-                    Icon(
-                        Icons.Filled.ModeComment,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp),
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "Comments",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.clickable {
-                        // Only the short on screen opens its Save sheet,
-                        // like Comments above.
-                        if (isCurrent) saveOpen = true
-                    },
-                ) {
-                    val saved = TubePlaylistStore.playlists.any {
-                        TubePlaylistStore.contains(it.playlistId, video.videoId)
                     }
-                    Icon(
-                        Icons.Filled.Bookmark,
-                        contentDescription = null,
-                        tint = if (saved) MhTubeAccent else Color.White,
-                        modifier = Modifier.size(24.dp),
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = if (saved) "Saved" else "Save",
-                        color = Color.White,
-                        fontSize = 11.sp,
+                    context.startActivity(
+                        Intent.createChooser(share, "Share short"),
                     )
                 }
-                Spacer(Modifier.height(16.dp))
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.clickable {
-                        val share = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(
-                                Intent.EXTRA_TEXT,
-                                "https://www.youtube.com/shorts/${video.videoId}",
-                            )
+                TubeShortRailAction(
+                    icon = Icons.Rounded.MoreVert,
+                    label = "More",
+                ) {
+                    if (isCurrent) moreOpen = true
+                }
+                TubeShortDisc(
+                    avatarUrl = video.channelAvatarUrl,
+                    channelName = playback?.channelName
+                        ?.takeIf { it.isNotBlank() } ?: video.channelName,
+                    spinning = isCurrent && isPlaying,
+                )
+            }
+        }
+        if (durationMs > 0 && isCurrent) {
+            val fraction = seekFraction
+                ?: (positionMs.toFloat() / durationMs.toFloat())
+                    .coerceIn(0f, 1f)
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .pointerInput(video.videoId, durationMs) {
+                        detectTapGestures { offset ->
+                            val f = (offset.x / size.width).coerceIn(0f, 1f)
+                            player.seekTo((f * durationMs).toLong())
+                            positionMs = (f * durationMs).toLong()
                         }
-                        context.startActivity(
-                            Intent.createChooser(share, "Share short"),
-                        )
+                    }
+                    .pointerInput(video.videoId, durationMs) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                seekFraction?.let { f ->
+                                    player.seekTo((f * durationMs).toLong())
+                                    positionMs = (f * durationMs).toLong()
+                                }
+                                seekFraction = null
+                            },
+                            onDragCancel = { seekFraction = null },
+                        ) { change, _ ->
+                            seekFraction =
+                                (change.position.x / size.width)
+                                    .coerceIn(0f, 1f)
+                        }
                     },
-                ) {
-                    Icon(Icons.Filled.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "Share",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.clickable {
-                        // Only the short on screen opens its More sheet,
-                        // like Comments and Save above.
-                        if (isCurrent) moreOpen = true
-                    },
-                ) {
-                    Icon(
-                        Icons.Filled.MoreVert,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp),
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "More",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                    )
-                }
+                contentAlignment = Alignment.BottomStart,
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color.White.copy(alpha = 0.3f)),
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth(fraction)
+                        .height(3.dp)
+                        .background(MhTubeAccent),
+                )
             }
         }
     }
@@ -978,7 +1127,161 @@ private fun TubeShortPage(
                 onHide(video.videoId, channelId)
             },
             onOpenChannel = onOpenChannel,
+            onDownload = if (playback != null) {
+                {
+                    moreOpen = false
+                    downloadOpen = true
+                }
+            } else {
+                null
+            },
+            speedLabel = if (speed == 1f) "Normal" else "${speed}x",
+            onSpeed = {
+                val steps = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+                val next = steps[(steps.indexOf(speed) + 1) % steps.size]
+                speed = next
+                player.setPlaybackSpeed(next)
+            },
+            qualityLabel = (qualityHeight
+                ?: playback?.muxedStreams?.maxOfOrNull { it.height })
+                ?.let { "${it}p" },
+            onQuality = {
+                val pb = playback
+                if (pb != null) {
+                    val heights = pb.muxedStreams
+                        .groupBy { it.height }
+                        .entries.sortedByDescending { it.key }
+                    if (heights.size > 1) {
+                        val current = qualityHeight ?: heights.first().key
+                        val idx = heights.indexOfFirst { it.key == current }
+                        val next = heights[(idx + 1) % heights.size]
+                        val stream = next.value.maxByOrNull { it.bitrate }
+                        if (stream != null) {
+                            qualityHeight = next.key
+                            val at = player.currentPosition
+                            tubeMediaSource(pb, stream)?.let { source ->
+                                player.setMediaSource(source, at)
+                                player.prepare()
+                                player.playWhenReady =
+                                    isCurrent && !userPaused
+                            }
+                        }
+                        moreOpen = false
+                    }
+                }
+            },
         )
+    }
+    if (downloadOpen && isCurrent) {
+        playback?.let { pb ->
+            TubeDownloadSheet(
+                playback = pb,
+                onDismiss = { downloadOpen = false },
+            )
+        }
+    }
+}
+
+/**
+ * One rail action, Flow's shape: a 44dp dark pill with a 24dp mark and
+ * its name under it. The label is the action's name — the reel carries
+ * no like or comment count to print instead (Flow falls back the same
+ * way when its counts are missing).
+ */
+@Composable
+private fun TubeShortRailAction(
+    icon: ImageVector,
+    label: String,
+    tint: Color = Color.White,
+    onClick: () -> Unit,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.45f))
+                .clickable { onClick() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+/**
+ * The channel's avatar as a 36dp record at the rail's foot, turning
+ * while the short plays (Flow's sound disc, 4s a turn). A chain short
+ * carries no avatar until its channel is known, so the initial stands
+ * in the rim instead of a blank.
+ */
+@Composable
+private fun TubeShortDisc(
+    avatarUrl: String?,
+    channelName: String,
+    spinning: Boolean,
+) {
+    Box(
+        Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.45f))
+            .padding(3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val spin = if (spinning) {
+            val transition = rememberInfiniteTransition(label = "short_disc")
+            val rotation by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    tween(4_000, easing = LinearEasing),
+                    RepeatMode.Restart,
+                ),
+                label = "short_disc_rotation",
+            )
+            Modifier.graphicsLayer { rotationZ = rotation }
+        } else {
+            Modifier
+        }
+        Box(
+            Modifier.fillMaxSize().clip(CircleShape).then(spin),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!avatarUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = avatarUrl,
+                    contentDescription = channelName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(
+                    Modifier.fillMaxSize().background(MhCard),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = channelName.take(1).uppercase()
+                            .ifBlank { "S" },
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1001,6 +1304,11 @@ private fun TubeShortMoreSheet(
     onNotInterested: () -> Unit,
     onHideChannel: (channelId: String, channelName: String) -> Unit,
     onOpenChannel: (channelId: String, name: String) -> Unit,
+    onDownload: (() -> Unit)? = null,
+    speedLabel: String = "Normal",
+    onSpeed: () -> Unit = {},
+    qualityLabel: String? = null,
+    onQuality: () -> Unit = {},
 ) {
     val clipboard = LocalClipboardManager.current
     var copied by remember(video.videoId) { mutableStateOf(false) }
@@ -1082,6 +1390,49 @@ private fun TubeShortMoreSheet(
                     )
                     copied = true
                 },
+            )
+            if (onDownload != null) {
+                TubeShortMoreRow(
+                    icon = { tint ->
+                        Icon(
+                            Icons.Filled.Download,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    },
+                    title = "Download",
+                    body = "Save this Short on this phone.",
+                    onTap = onDownload,
+                )
+            }
+            if (qualityLabel != null) {
+                TubeShortMoreRow(
+                    icon = { tint ->
+                        Icon(
+                            Icons.Filled.HighQuality,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    },
+                    title = "Quality",
+                    body = qualityLabel,
+                    onTap = onQuality,
+                )
+            }
+            TubeShortMoreRow(
+                icon = { tint ->
+                    Icon(
+                        Icons.Filled.Speed,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(24.dp),
+                    )
+                },
+                title = "Playback speed",
+                body = speedLabel,
+                onTap = onSpeed,
             )
             Spacer(Modifier.height(12.dp))
             Text(

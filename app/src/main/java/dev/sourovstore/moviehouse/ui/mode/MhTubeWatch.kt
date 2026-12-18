@@ -3519,7 +3519,7 @@ private fun TubeViewsLine(viewsText: String?, publishedText: String?) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TubeSubscribeControl(channelId: String, name: String) {
+internal fun TubeSubscribeControl(channelId: String, name: String) {
     val context = LocalContext.current
     val followed = channelId in TubeFollowStore.followedIds
     val notifyOn = channelId in TubeFollowStore.notifyIds
