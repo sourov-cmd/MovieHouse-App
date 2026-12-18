@@ -668,6 +668,16 @@ fun TubeSearchScreen(
                         scope.launch { loadMore() }
                     },
                 )
+                filters.type == TubeSearchType.SHORTS -> TubeSearchShortsGrid(
+                    displayed = displayed,
+                    paging = paging,
+                    onOpenVideo = onOpenVideo,
+                    onOpenChannel = onOpenChannel,
+                    onOpenPlaylist = onOpenPlaylist,
+                    onOpenPost = onOpenPost,
+                    onHideNotice = { hiddenNotice = it },
+                    onNearEnd = { scope.launch { loadMore() } },
+                )
                 TubeSettingsStore.searchGridMode -> TubeSearchGrid(
                     displayed = displayed,
                     paging = paging,
@@ -1342,6 +1352,137 @@ private fun TubeSearchGrid(
 }
 
 /**
+ * The Shorts type stands in its own portrait grid, never mixed with
+ * long-form cards and never turned into rows by the grid/list toggle:
+ * Flow sizes the cells adaptively from a 160dp minimum, 12dp apart
+ * with 12dp at the sides, each card a 9:16 poster over its title and
+ * view count. Anything that is not a video (a shelf or channel the
+ * answer interleaved anyway) keeps a full-width row of its own.
+ */
+@Composable
+private fun TubeSearchShortsGrid(
+    displayed: List<TubeFeedItem>,
+    paging: Boolean,
+    onOpenVideo: (TubeVideo) -> Unit,
+    onOpenChannel: (TubeChannel) -> Unit,
+    onOpenPlaylist: (TubePlaylist) -> Unit,
+    onOpenPost: (String) -> Unit,
+    onHideNotice: (TubeHiddenNotice) -> Unit,
+    onNearEnd: () -> Unit,
+) {
+    val gridState = rememberLazyGridState()
+    LaunchedEffect(gridState, displayed.size) {
+        snapshotFlow {
+            gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        }.collect { last ->
+            if (displayed.isNotEmpty() && last >= displayed.size - 4) onNearEnd()
+        }
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(160.dp),
+        state = gridState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        gridItems(
+            displayed,
+            key = { it.key() },
+            span = { item ->
+                if (item is TubeFeedItem.Video) GridItemSpan(1) else GridItemSpan(maxLineSpan)
+            },
+        ) { item ->
+            when (item) {
+                is TubeFeedItem.Video -> TubeSearchShortCard(item.video) {
+                    onOpenVideo(item.video)
+                }
+                is TubeFeedItem.Channel -> TubeSearchChannelHero(
+                    item = item,
+                    onOpenChannel = { onOpenChannel(item.channel) },
+                    onOpenVideo = onOpenVideo,
+                )
+                is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) {
+                    onOpenPlaylist(item.playlist)
+                }
+                is TubeFeedItem.Shelf -> TubeSearchShelf(
+                    shelf = item,
+                    onOpenVideo = onOpenVideo,
+                    onOpenChannel = onOpenChannel,
+                    onOpenPost = onOpenPost,
+                    onHideNotice = onHideNotice,
+                )
+            }
+        }
+        if (paging) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        color = MhTubeAccent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One portrait reel card, shared by the Shorts grid and the inline
+ * strip: 9:16 poster with large corners, an 8dp gap, the title in
+ * two semibold lines, then the view count under it.
+ */
+@Composable
+private fun TubeSearchShortCard(video: TubeVideo, onOpen: () -> Unit) {
+    Column(Modifier.clickable { onOpen() }) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(9f / 16f)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MhCard),
+        ) {
+            if (!video.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = video.thumbnailUrl,
+                    contentDescription = video.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        if (video.title.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = video.title,
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        video.viewCountText?.takeIf { it.isNotBlank() }?.let { views ->
+            Text(
+                text = views,
+                color = MhTextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
  * The creator block search puts above the results for a channel-name
  * query, laid out as Flow lays its own out: a full-width card (8dp
  * margin and gap, 14dp padding, large corners), 56dp avatar 14dp
@@ -1659,48 +1800,8 @@ private fun TubeSearchShortsStrip(videos: List<TubeVideo>, onOpenVideo: (TubeVid
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(videos, key = { it.videoId }) { video ->
-                Column(
-                    Modifier
-                        .width(128.dp)
-                        .clickable { onOpenVideo(video) },
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(9f / 16f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MhCard),
-                    ) {
-                        if (!video.thumbnailUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = video.thumbnailUrl,
-                                contentDescription = video.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                    }
-                    if (video.title.isNotBlank()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = video.title,
-                            color = MhTextPrimary,
-                            fontSize = 13.sp,
-                            lineHeight = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    video.viewCountText?.takeIf { it.isNotBlank() }?.let { views ->
-                        Text(
-                            text = views,
-                            color = MhTextSecondary,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                Box(Modifier.width(160.dp)) {
+                    TubeSearchShortCard(video) { onOpenVideo(video) }
                 }
             }
         }
