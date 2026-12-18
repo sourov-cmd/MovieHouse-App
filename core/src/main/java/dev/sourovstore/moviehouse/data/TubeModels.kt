@@ -68,6 +68,31 @@ data class TubeFeed(
 data class TubeSearchResult(
     val items: List<TubeFeedItem>,
     val continuation: String?,
+    /** YouTube changed or questioned the spelling; first page only. */
+    val correction: TubeSearchCorrection? = null,
+)
+
+/**
+ * YouTube changed or questioned the spelling of the query, the way
+ * Flow reads it: [Kind.SHOWING] means the results already stand for
+ * [correctedQuery] and [originalQuery] can be searched exactly
+ * instead; [Kind.DID_YOU_MEAN] means the results stand for what was
+ * typed and [correctedQuery] is offered. [runs] keeps the corrected
+ * words marked, as YouTube marks them, for the row's italics.
+ */
+data class TubeSearchCorrection(
+    val kind: Kind,
+    val correctedQuery: String,
+    val runs: List<TubeSearchCorrectionRun>,
+    val originalQuery: String? = null,
+) {
+    enum class Kind { SHOWING, DID_YOU_MEAN }
+}
+
+/** A stretch of the corrected query; [changed] marks the corrected words. */
+data class TubeSearchCorrectionRun(
+    val text: String,
+    val changed: Boolean,
 )
 
 /**

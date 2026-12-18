@@ -39,6 +39,16 @@ class TubeSearchTest {
     }
 
     @Test
+    fun `exact words ride in the token beside any filter`() {
+        // Field 8 { 1: 1 } alone, and after the videos filter field.
+        assertEquals("QgIIAQ%3D%3D", TubeSearchFilters.DEFAULT.params(exactQuery = true))
+        assertEquals(
+            "EgIQAUICCAE%3D",
+            TubeSearchFilters(type = TubeSearchType.VIDEOS).params(exactQuery = true),
+        )
+    }
+
+    @Test
     fun `live is a video search with the live flag`() {
         assertEquals(
             "EgQQAUAB",

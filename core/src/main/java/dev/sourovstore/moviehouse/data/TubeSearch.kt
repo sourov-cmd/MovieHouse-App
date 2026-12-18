@@ -132,8 +132,11 @@ data class TubeSearchFilters(
     /**
      * The `params` token for the search door, or null when nothing narrows
      * the search — an absent token is YouTube's unfiltered relevance.
+     * [exactQuery] searches the words as typed, with no spelling
+     * correction (the "Search instead for" door); it rides beside any
+     * filter in the same token, as YouTube's own answer carries it.
      */
-    fun params(): String? {
+    fun params(exactQuery: Boolean = false): String? {
         val f = normalized()
         val inner = TubeProtoWriter()
         f.upload.code?.let { inner.varintField(FIELD_UPLOAD, it) }
@@ -146,6 +149,11 @@ data class TubeSearchFilters(
         if (f.sort.code != 0) outer.varintField(FIELD_SORT, f.sort.code)
         val innerBytes = inner.bytes()
         if (innerBytes.isNotEmpty()) outer.bytesField(FIELD_FILTERS, innerBytes)
+        if (exactQuery) {
+            val options = TubeProtoWriter()
+            options.varintField(FIELD_EXACT_QUERY, 1)
+            outer.bytesField(FIELD_QUERY_OPTIONS, options.bytes())
+        }
         val request = outer.bytes()
         if (request.isEmpty()) return null
         return URLEncoder.encode(MovieBoxMobile.B64.encode(request), "UTF-8")
@@ -159,6 +167,11 @@ data class TubeSearchFilters(
         private const val FIELD_UPLOAD = 1
         private const val FIELD_TYPE = 2
         private const val FIELD_DURATION = 3
+
+        // "Search instead for" in a corrected answer carries exactly
+        // this: field 8 { 1: 1 } — the words as typed, uncorrected.
+        private const val FIELD_QUERY_OPTIONS = 8
+        private const val FIELD_EXACT_QUERY = 1
     }
 }
 

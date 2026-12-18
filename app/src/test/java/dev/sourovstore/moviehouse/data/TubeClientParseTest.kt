@@ -164,6 +164,41 @@ class TubeClientParseTest {
         assertEquals("PLzz", playlist.playlistId)
         assertEquals("12 videos", playlist.videoCountText)
         assertNull(result?.continuation)
+        assertNull(result?.correction)
+    }
+
+    @Test
+    fun `search reads the spelling correction both ways`() {
+        fun page(renderer: String) = obj(
+            """{"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":
+            {"sectionListRenderer":{"contents":[{"itemSectionRenderer":
+            {"contents":[$renderer]}}]}}}}}""",
+        )
+        val showing = TubeClient.parseSearch(
+            page(
+                """{"showingResultsForRenderer":{
+                "correctedQuery":{"runs":[{"text":"movie "},
+                {"text":"house","italics":true}]},
+                "correctedQueryEndpoint":{"searchEndpoint":{"query":"movie house"}},
+                "originalQueryEndpoint":{"searchEndpoint":{"query":"movi hous"}}}}""",
+            ),
+        )?.correction
+        assertEquals(TubeSearchCorrection.Kind.SHOWING, showing?.kind)
+        assertEquals("movie house", showing?.correctedQuery)
+        assertEquals("movi hous", showing?.originalQuery)
+        assertEquals(listOf(false, true), showing?.runs?.map { it.changed })
+
+        val mean = TubeClient.parseSearch(
+            page(
+                """{"didYouMeanRenderer":{
+                "correctedQuery":{"runs":[{"text":"movie house","italics":"true"}]},
+                "correctedQueryEndpoint":{"searchEndpoint":{"query":"movie house"}}}}""",
+            ),
+        )?.correction
+        assertEquals(TubeSearchCorrection.Kind.DID_YOU_MEAN, mean?.kind)
+        assertEquals("movie house", mean?.correctedQuery)
+        assertNull(mean?.originalQuery)
+        assertEquals(listOf(true), mean?.runs?.map { it.changed })
     }
 
     @Test

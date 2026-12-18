@@ -342,9 +342,10 @@ object TubeClient {
         query: String,
         continuation: String? = null,
         filters: TubeSearchFilters = TubeSearchFilters.DEFAULT,
+        exactQuery: Boolean = false,
     ): TubeSearchResult? {
         val extra = if (continuation == null) {
-            val params = filters.params()
+            val params = filters.params(exactQuery)
             "\"query\":${q(query)}" + if (params != null) ",\"params\":${q(params)}" else ""
         } else "\"continuation\":${q(continuation)}"
         return post("search", TubeIdentity.WEB, extra)?.let { parseSearch(it) }
@@ -921,7 +922,57 @@ object TubeClient {
             ?.obj("primaryContents") ?: return null
         val sections = primary.obj("sectionListRenderer")?.arr("contents") ?: return null
         val (items, token) = parseContents(sections)
-        return TubeSearchResult(items, token)
+        return TubeSearchResult(items, token, parseSearchCorrection(sections))
+    }
+
+    /**
+     * The spelling correction standing among the first page's rows, if
+     * YouTube sent one: `showingResultsForRenderer` (results already
+     * for the corrected words, the typed words searchable exactly) or
+     * `didYouMeanRenderer` (results for the typed words, the corrected
+     * words offered). The corrected words keep YouTube's own italics
+     * marks; the queries ride in the endpoints beside them.
+     */
+    private fun parseSearchCorrection(sections: JsonArray): TubeSearchCorrection? {
+        fun correctionOf(entry: JsonObject): TubeSearchCorrection? {
+            val (kind, renderer) = entry.obj("showingResultsForRenderer")
+                ?.let { TubeSearchCorrection.Kind.SHOWING to it }
+                ?: entry.obj("didYouMeanRenderer")
+                    ?.let { TubeSearchCorrection.Kind.DID_YOU_MEAN to it }
+                ?: return null
+            val runs = renderer.obj("correctedQuery")?.arr("runs").orEmpty()
+                .mapNotNull { run ->
+                    val obj = run as? JsonObject ?: return@mapNotNull null
+                    val text = obj.str("text")?.takeIf { it.isNotEmpty() }
+                        ?: return@mapNotNull null
+                    TubeSearchCorrectionRun(text, changed = obj.bool("italics") == true)
+                }
+            val corrected = renderer.obj("correctedQueryEndpoint")
+                ?.obj("searchEndpoint")?.str("query")?.takeIf { it.isNotBlank() }
+                ?: runs.joinToString("") { it.text }.takeIf { it.isNotBlank() }
+                ?: return null
+            val original = if (kind == TubeSearchCorrection.Kind.SHOWING) {
+                renderer.obj("originalQueryEndpoint")
+                    ?.obj("searchEndpoint")?.str("query")?.takeIf { it.isNotBlank() }
+                    ?: renderer.obj("originalQuery")?.text()?.takeIf { it.isNotBlank() }
+                    ?: return null
+            } else null
+            return TubeSearchCorrection(
+                kind = kind,
+                correctedQuery = corrected,
+                runs = runs.ifEmpty { listOf(TubeSearchCorrectionRun(corrected, false)) },
+                originalQuery = original,
+            )
+        }
+        for (el in sections) {
+            val entry = el as? JsonObject ?: continue
+            correctionOf(entry)?.let { return it }
+            val inner = entry.obj("itemSectionRenderer")?.arr("contents") ?: continue
+            for (sub in inner) {
+                (sub as? JsonObject)?.let { correctionOf(it) }?.let { return it }
+            }
+        }
+        return null
     }
 
     /** The player answer: streams, or null when YouTube says the video cannot play. */

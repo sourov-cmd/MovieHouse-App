@@ -80,7 +80,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -97,6 +101,7 @@ import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubePlaylist
 import dev.sourovstore.moviehouse.data.TubeRecentSearchStore
 import dev.sourovstore.moviehouse.data.TubeRecentSearches
+import dev.sourovstore.moviehouse.data.TubeSearchCorrection
 import dev.sourovstore.moviehouse.data.TubeSearchDuration
 import dev.sourovstore.moviehouse.data.TubeSearchFeature
 import dev.sourovstore.moviehouse.data.TubeSearchFilters
@@ -175,6 +180,10 @@ fun TubeSearchScreen(
     var items by remember { mutableStateOf(TubeSearchMemory.items) }
     var continuation by remember { mutableStateOf(TubeSearchMemory.continuation) }
     var filters by remember { mutableStateOf(TubeSearchMemory.filters) }
+    var correction by remember { mutableStateOf(TubeSearchMemory.correction) }
+    // The words stand exactly as typed (the "Search instead for"
+    // door): no correction row, and a filter change keeps them exact.
+    var exactQuery by remember { mutableStateOf(TubeSearchMemory.exactQuery) }
     var loading by remember { mutableStateOf(false) }
     var paging by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(TubeSearchMemory.failed) }
@@ -225,7 +234,7 @@ fun TubeSearchScreen(
         }
     }
 
-    suspend fun runSearch(q: String, with: TubeSearchFilters) {
+    suspend fun runSearch(q: String, with: TubeSearchFilters, exact: Boolean = exactQuery) {
         if (q.length < 2) return
         val gen = ++generation
         autoPages = 0
@@ -233,17 +242,19 @@ fun TubeSearchScreen(
         failed = false
         items = emptyList()
         continuation = null
-        val result = TubeClient.search(q, filters = with)
+        correction = null
+        val result = TubeClient.search(q, filters = with, exactQuery = exact)
         if (gen != generation) return
         loading = false
         if (result != null) {
             items = result.items
             continuation = result.continuation
+            correction = if (exact) null else result.correction
             failed = false
         } else {
             failed = true
         }
-        TubeSearchMemory.put(q, items, continuation, failed, with)
+        TubeSearchMemory.put(q, items, continuation, failed, with, correction, exact)
     }
 
     fun applyFilters(next: TubeSearchFilters) {
@@ -252,7 +263,7 @@ fun TubeSearchScreen(
         val serverChanged = picked.serverPart() != filters.serverPart()
         filters = picked
         autoPages = 0
-        TubeSearchMemory.put(submitted, items, continuation, failed, picked)
+        TubeSearchMemory.put(submitted, items, continuation, failed, picked, correction, exactQuery)
         // A watch-state-only change filters the rows already here;
         // only YouTube's own narrowing needs a new search.
         if (serverChanged && submitted.length >= 2 && !panelOpen) {
@@ -306,9 +317,21 @@ fun TubeSearchScreen(
         submitted = q
         panelOpen = false
         showAllRecent = false
+        exactQuery = false
         focusManager.clearFocus()
         if (TubeSettingsStore.saveHistory) TubeRecentSearchStore.record(q)
-        scope.launch { runSearch(q, filters) }
+        scope.launch { runSearch(q, filters, exact = false) }
+    }
+
+    // "Search instead for": the typed words exactly, no spelling
+    // correction — the same filters, the correction row gone.
+    fun submitExactly(q: String) {
+        query = q
+        submitted = q
+        panelOpen = false
+        exactQuery = true
+        focusManager.clearFocus()
+        scope.launch { runSearch(q, filters, exact = true) }
     }
 
     // Voice search (Flow): the mic stands only when a speech recogniser
@@ -360,7 +383,9 @@ fun TubeSearchScreen(
             val fresh = result.items.filterNot { it.key() in have }
             items = items + fresh
             continuation = result.continuation
-            TubeSearchMemory.put(submitted, items, continuation, failed = false, filters)
+            TubeSearchMemory.put(
+                submitted, items, continuation, failed = false, filters, correction, exactQuery,
+            )
         }
         paging = false
     }
@@ -572,6 +597,16 @@ fun TubeSearchScreen(
         }
         if (showResults) {
             TubeSearchChipBar(filters = filters, onChange = { applyFilters(it) })
+            // YouTube changed or questioned the spelling: the row
+            // stands over the results, as in Flow, never on an exact
+            // search the viewer asked for.
+            correction?.takeUnless { exactQuery || loading }?.let { row ->
+                TubeSearchCorrectionRow(
+                    correction = row,
+                    onSearchExactly = { submitExactly(it) },
+                    onSearchCorrected = { submit(it) },
+                )
+            }
         }
 
         Box(
@@ -1413,6 +1448,72 @@ internal sealed interface TubeYouTubeLink {
  * screen-level-memory shape as the Home feed, because this app has no DI
  * graph and there is one search page.
  */
+/**
+ * The spelling-correction row over the results, as Flow lays it out:
+ * "Showing results for" with the corrected words in italics and a
+ * "Search instead for" button for the typed words, or one "Did you
+ * mean" button offering the corrected words as a new search.
+ */
+@Composable
+private fun TubeSearchCorrectionRow(
+    correction: TubeSearchCorrection,
+    onSearchExactly: (String) -> Unit,
+    onSearchCorrected: (String) -> Unit,
+) {
+    fun templated(template: String) = buildAnnotatedString {
+        val at = template.indexOf("%1\$s")
+        if (at < 0) {
+            append(template)
+            return@buildAnnotatedString
+        }
+        append(template.substring(0, at))
+        correction.runs.forEach { run ->
+            if (run.changed) {
+                withStyle(
+                    SpanStyle(fontStyle = FontStyle.Italic, fontWeight = FontWeight.Medium),
+                ) { append(run.text) }
+            } else {
+                append(run.text)
+            }
+        }
+        append(template.substring(at + 4))
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+    ) {
+        when (correction.kind) {
+            TubeSearchCorrection.Kind.SHOWING -> {
+                Text(
+                    text = templated("Showing results for %1\$s"),
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                correction.originalQuery?.let { original ->
+                    TextButton(onClick = { onSearchExactly(original) }) {
+                        Text(
+                            "Search instead for $original",
+                            color = MhTubeAccent,
+                            fontSize = 14.sp,
+                        )
+                    }
+                }
+            }
+            TubeSearchCorrection.Kind.DID_YOU_MEAN -> {
+                TextButton(onClick = { onSearchCorrected(correction.correctedQuery) }) {
+                    Text(
+                        text = templated("Did you mean %1\$s"),
+                        color = MhTubeAccent,
+                        fontSize = 14.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
 internal object TubeSearchMemory {
     var query: String = ""
         private set
@@ -1424,6 +1525,10 @@ internal object TubeSearchMemory {
         private set
     var filters: TubeSearchFilters = TubeSearchFilters.DEFAULT
         private set
+    var correction: TubeSearchCorrection? = null
+        private set
+    var exactQuery: Boolean = false
+        private set
     var scrollIndex: Int = 0
     var scrollOffset: Int = 0
 
@@ -1433,11 +1538,15 @@ internal object TubeSearchMemory {
         continuation: String?,
         failed: Boolean,
         filters: TubeSearchFilters = TubeSearchFilters.DEFAULT,
+        correction: TubeSearchCorrection? = null,
+        exactQuery: Boolean = false,
     ) {
         this.query = query
         this.items = items
         this.continuation = continuation
         this.failed = failed
         this.filters = filters
+        this.correction = correction
+        this.exactQuery = exactQuery
     }
 }
