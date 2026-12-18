@@ -158,6 +158,9 @@ object Downloads {
                     DownloadNotices.finished(ctx, download.request.id, meta?.display.orEmpty())
                     // The film is saved; make sure its picture is too, while there is a network.
                     PosterStore.keep(ctx, download.request.id, meta?.poster)
+                    // A Tube download also lands in the viewer's picked
+                    // folder, when one is picked (TubeDownloadLocation).
+                    TubeDownloadLocation.exportFinished(ctx, download)
                 }
                 if (download.state != Download.STATE_FAILED) return
                 failed.add(download.request.id)

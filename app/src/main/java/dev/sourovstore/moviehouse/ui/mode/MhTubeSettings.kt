@@ -1,6 +1,8 @@
 package dev.sourovstore.moviehouse.ui.mode
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +55,7 @@ import dev.sourovstore.moviehouse.data.TubeRecentSearchStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeTopics
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
+import dev.sourovstore.moviehouse.download.TubeDownloadLocation
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhTextDim
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
@@ -106,6 +109,7 @@ private enum class TubeSettingsPage(val title: String) {
     FONT("Font & subtitles"),
     PLAYER_APPEARANCE("Player appearance"),
     CONTENT("Content"),
+    DOWNLOADS("Downloads"),
     HISTORY("History & privacy"),
     NOTIFICATIONS("Notifications"),
     ABOUT("About MH Tube"),
@@ -122,6 +126,13 @@ fun TubeSettingsScreen(
     // Which clear action is waiting for its second, confirming tap.
     var confirming by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    // The download folder picker (Settings > Downloads), grant kept by
+    // TubeDownloadLocation; already-finished downloads copy over.
+    val downloadFolderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) TubeDownloadLocation.onPicked(context, uri)
+    }
     // The open sub-page, kept across rotation like the shell's tab.
     var pageName by rememberSaveable { mutableStateOf(TubeSettingsPage.INDEX.name) }
     val page = TubeSettingsPage.entries.firstOrNull { it.name == pageName }
@@ -213,6 +224,12 @@ fun TubeSettingsScreen(
                     title = "Content",
                     body = contentSummary(),
                     onTap = { pageName = TubeSettingsPage.CONTENT.name },
+                )
+                TubeSettingsNavRow(
+                    title = "Downloads",
+                    body = "Video download location: " +
+                        "${TubeDownloadLocation.label(context)}.",
+                    onTap = { pageName = TubeSettingsPage.DOWNLOADS.name },
                 )
                 TubeSettingsNavRow(
                     title = "History & privacy",
@@ -592,6 +609,32 @@ fun TubeSettingsScreen(
                     fontSize = 14.sp,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 )
+            }
+
+            TubeSettingsPage.DOWNLOADS -> {
+                // Flow's Downloads settings: where downloaded files are
+                // saved. No folder picked means the app's own folder,
+                // exactly as downloads have always worked; a picked
+                // folder also receives every finished download as a
+                // real file, and the ones already finished copy over
+                // when it is picked.
+                TubeSettingsNavRow(
+                    title = "Video download location",
+                    body = "${TubeDownloadLocation.label(context)} — " +
+                        "tap to browse for a folder. Finished downloads " +
+                        "are copied there as files; offline play keeps " +
+                        "using the app's own copy.",
+                    onTap = { downloadFolderPicker.launch(null) },
+                )
+                if (TubeSettingsStore.downloadLocationTree.isNotBlank()) {
+                    TubeSettingsNavRow(
+                        title = "Use the app's folder",
+                        body = "Downloads stay inside the app again. " +
+                            "Files already copied to the picked folder " +
+                            "stay where they are.",
+                        onTap = { TubeDownloadLocation.clear() },
+                    )
+                }
             }
 
             TubeSettingsPage.HISTORY -> {

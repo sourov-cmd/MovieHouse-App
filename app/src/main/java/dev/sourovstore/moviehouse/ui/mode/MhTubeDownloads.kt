@@ -1,7 +1,8 @@
 package dev.sourovstore.moviehouse.ui.mode
 
-import android.os.StatFs
 import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -70,6 +71,7 @@ import dev.sourovstore.moviehouse.data.TubeStream
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.download.DownloadMeta
 import dev.sourovstore.moviehouse.download.Downloads
+import dev.sourovstore.moviehouse.download.TubeDownloadLocation
 import dev.sourovstore.moviehouse.download.PosterStore
 import dev.sourovstore.moviehouse.download.TubeDownloads
 import dev.sourovstore.moviehouse.download.sizeText
@@ -77,7 +79,6 @@ import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
-import java.io.File
 import kotlinx.coroutines.delay
 
 /**
@@ -117,9 +118,10 @@ import kotlinx.coroutines.delay
  * (picture + sound together) and audio-only tracks. The taller adaptive
  * streams are picture-only; saving one alone would be a silent file and
  * merging two files offline is not built yet, so those heights are not
- * listed rather than promised. The folder is the app's own downloads
- * folder — there is no download-location setting yet, so no Change
- * button is shown until there is somewhere true for it to go.
+ * listed rather than promised. The folder line names where the file
+ * goes — the app's own folder, or the folder picked in Settings >
+ * Downloads — with the space left there and Flow's Change button,
+ * which opens the system folder picker right here.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -158,6 +160,13 @@ fun TubeDownloadSheet(
         )
     }
     var refused by remember { mutableStateOf(false) }
+    // Flow's Change button: the system folder picker, grant kept, and
+    // the folder line below follows the pick at once.
+    val folderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) TubeDownloadLocation.onPicked(context, uri)
+    }
 
     val heightStreams = byHeight.firstOrNull { it.key == chosenHeight }?.value.orEmpty()
     val codecs = heightStreams.map { tubeCodecLabel(it) }.distinct()
@@ -250,15 +259,14 @@ fun TubeDownloadSheet(
                         }
                     }
                 }
-                val folder = remember { File(context.filesDir, "downloads") }
-                val free = remember {
-                    runCatching {
-                        val stat = StatFs(context.filesDir.absolutePath)
-                        stat.availableBlocksLong * stat.blockSizeLong
-                    }.getOrDefault(0L)
+                // The folder the file goes to, the space left there,
+                // and Change — Flow's header-card folder row.
+                val folderLabel = TubeDownloadLocation.label(context)
+                val free = remember(folderLabel) {
+                    TubeDownloadLocation.freeBytes(context)
                 }
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -269,13 +277,17 @@ fun TubeDownloadSheet(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "${folder.absolutePath} · " +
+                        "$folderLabel · " +
                             "${Formatter.formatShortFileSize(context, free)} free",
                         color = MhTextSecondary,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    TextButton(onClick = { folderPicker.launch(null) }) {
+                        Text("Change", color = MhTubeAccent, fontSize = 13.sp)
+                    }
                 }
             }
 

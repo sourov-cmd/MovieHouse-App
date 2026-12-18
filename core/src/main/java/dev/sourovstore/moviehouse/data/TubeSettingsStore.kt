@@ -89,6 +89,8 @@ object TubeSettingsStore {
     private val _showLikedMusicShelf = mutableStateOf(true)
     private val _showDownloadsShelf = mutableStateOf(true)
     private val _showSavedShortsShelf = mutableStateOf(true)
+    private val _downloadLocationTree = mutableStateOf("")
+    private val _downloadLocationName = mutableStateOf("")
 
     /** The video quality a watch page opens with ("Auto" = best available). */
     val preferredQuality: String get() = _preferredQuality.value
@@ -156,6 +158,12 @@ object TubeSettingsStore {
     val showLikedMusicShelf: Boolean get() = _showLikedMusicShelf.value
     val showDownloadsShelf: Boolean get() = _showDownloadsShelf.value
     val showSavedShortsShelf: Boolean get() = _showSavedShortsShelf.value
+
+    /** The picked download folder's tree; blank means the app's own folder. */
+    val downloadLocationTree: String get() = _downloadLocationTree.value
+
+    /** The picked folder's display name, for when its path cannot be read. */
+    val downloadLocationName: String get() = _downloadLocationName.value
 
     /** The speed a watch page opens at; a pick on the page is kept here. */
     val playbackSpeed: Float get() = _playbackSpeed.value
@@ -254,6 +262,8 @@ object TubeSettingsStore {
         _showLikedMusicShelf.value = sp.getBoolean(K_SHELF_LIKED_MUSIC, true)
         _showDownloadsShelf.value = sp.getBoolean(K_SHELF_DOWNLOADS, true)
         _showSavedShortsShelf.value = sp.getBoolean(K_SHELF_SAVED_SHORTS, true)
+        _downloadLocationTree.value = sp.getString(K_DOWNLOAD_LOCATION_TREE, "") ?: ""
+        _downloadLocationName.value = sp.getString(K_DOWNLOAD_LOCATION_NAME, "") ?: ""
     }
 
     fun setPreferredQuality(quality: String) {
@@ -389,6 +399,18 @@ object TubeSettingsStore {
     fun setShowSavedShortsShelf(on: Boolean) {
         _showSavedShortsShelf.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_SHELF_SAVED_SHORTS, on).apply()
+    }
+
+    /** The download folder pick; both blank returns to the app's own folder. */
+    fun setDownloadLocation(tree: String, name: String) {
+        _downloadLocationTree.value = tree
+        _downloadLocationName.value = name
+        if (::sp.isInitialized) {
+            sp.edit()
+                .putString(K_DOWNLOAD_LOCATION_TREE, tree)
+                .putString(K_DOWNLOAD_LOCATION_NAME, name)
+                .apply()
+        }
     }
 
     fun setLastDownloadSubtitleLanguage(language: String) {
@@ -573,6 +595,8 @@ object TubeSettingsStore {
     private const val K_SHELF_LIKED_MUSIC = "shelf_liked_music"
     private const val K_SHELF_DOWNLOADS = "shelf_downloads"
     private const val K_SHELF_SAVED_SHORTS = "shelf_saved_shorts"
+    private const val K_DOWNLOAD_LOCATION_TREE = "download_location_tree"
+    private const val K_DOWNLOAD_LOCATION_NAME = "download_location_name"
     private const val K_PLAYBACK_SPEED = "playback_speed"
     private const val K_BACKGROUND_PLAY = "background_play"
     private const val K_PICTURE_IN_PICTURE = "picture_in_picture"
