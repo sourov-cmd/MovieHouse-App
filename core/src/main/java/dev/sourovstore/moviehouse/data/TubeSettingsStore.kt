@@ -78,6 +78,8 @@ object TubeSettingsStore {
     private val _timedCommentsFollow = mutableStateOf(true)
     private val _ambientMode = mutableStateOf(false)
     private val _lastDownloadSubtitleLanguage = mutableStateOf("")
+    private val _searchGridMode = mutableStateOf(false)
+    private val _searchAutoKeyboard = mutableStateOf(true)
 
     /** The video quality a watch page opens with ("Auto" = best available). */
     val preferredQuality: String get() = _preferredQuality.value
@@ -120,6 +122,12 @@ object TubeSettingsStore {
 
     /** The subtitle language the last download saved; blank for none (Flow's rule). */
     val lastDownloadSubtitleLanguage: String get() = _lastDownloadSubtitleLanguage.value
+
+    /** Search results stand in a grid instead of a list (Flow's layout toggle). */
+    val searchGridMode: Boolean get() = _searchGridMode.value
+
+    /** Opening Search raises the keyboard by itself (Flow's default: on). */
+    val searchAutoKeyboard: Boolean get() = _searchAutoKeyboard.value
 
     /** The speed a watch page opens at; a pick on the page is kept here. */
     val playbackSpeed: Float get() = _playbackSpeed.value
@@ -206,6 +214,8 @@ object TubeSettingsStore {
         _ambientMode.value = sp.getBoolean(K_AMBIENT_MODE, false)
         _lastDownloadSubtitleLanguage.value =
             sp.getString(K_LAST_DOWNLOAD_SUBTITLE, "") ?: ""
+        _searchGridMode.value = sp.getBoolean(K_SEARCH_GRID_MODE, false)
+        _searchAutoKeyboard.value = sp.getBoolean(K_SEARCH_AUTO_KEYBOARD, true)
     }
 
     fun setPreferredQuality(quality: String) {
@@ -284,6 +294,16 @@ object TubeSettingsStore {
     fun setAmbientMode(on: Boolean) {
         _ambientMode.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_AMBIENT_MODE, on).apply()
+    }
+
+    fun setSearchGridMode(on: Boolean) {
+        _searchGridMode.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_SEARCH_GRID_MODE, on).apply()
+    }
+
+    fun setSearchAutoKeyboard(on: Boolean) {
+        _searchAutoKeyboard.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_SEARCH_AUTO_KEYBOARD, on).apply()
     }
 
     fun setLastDownloadSubtitleLanguage(language: String) {
@@ -457,6 +477,8 @@ object TubeSettingsStore {
     private const val K_TIMED_COMMENTS_FOLLOW = "timed_comments_follow"
     private const val K_AMBIENT_MODE = "ambient_mode"
     private const val K_LAST_DOWNLOAD_SUBTITLE = "last_download_subtitle_language"
+    private const val K_SEARCH_GRID_MODE = "search_grid_mode"
+    private const val K_SEARCH_AUTO_KEYBOARD = "search_auto_keyboard"
     private const val K_PLAYBACK_SPEED = "playback_speed"
     private const val K_BACKGROUND_PLAY = "background_play"
     private const val K_PICTURE_IN_PICTURE = "picture_in_picture"

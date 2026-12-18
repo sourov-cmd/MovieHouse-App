@@ -1,8 +1,20 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.speech.RecognizerIntent
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -15,6 +27,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -27,10 +45,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NorthWest
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,10 +72,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -106,6 +130,16 @@ import kotlinx.coroutines.launch
  * finger nears the end, and the submitted words join the recents — local
  * only, and only while the History switch is on.
  *
+ * The bar stands the way Flow lays its own out: back outside the field,
+ * a slim pill carrying only the words and their clear button, the mic
+ * outside the pill when the phone can take speech, and the filter and
+ * grid/list buttons only once results stand. Over the results a chip
+ * row carries the type in YouTube's order (Shorts second) with
+ * Recently uploaded, Unwatched and Watched as quick toggles over the
+ * same fields the filter dialog edits. Back while typing over a
+ * finished search returns to that search first; a pasted YouTube link
+ * opens what it names instead of searching its text.
+ *
  * The filter button beside the field opens YouTube's own narrowing:
  * type, sort, upload date, duration and features, carried in the search
  * door's `params` token ([TubeSearchFilters]). Changing them over a
@@ -153,6 +187,22 @@ fun TubeSearchScreen(
     var autoPages by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
+    val context = LocalContext.current
+    val fieldFocus = remember { FocusRequester() }
+    // Opening Search raises the keyboard by itself, unless the viewer
+    // turned that off (Flow's search setting, default on).
+    LaunchedEffect(Unit) {
+        if (panelOpen && TubeSettingsStore.searchAutoKeyboard) {
+            runCatching { fieldFocus.requestFocus() }
+        }
+    }
+    // Back while typing over a finished search returns to that search
+    // first (Flow); only then does Back leave the page.
+    BackHandler(enabled = panelOpen && submitted.isNotBlank()) {
+        query = submitted
+        panelOpen = false
+        focusManager.clearFocus()
+    }
 
     // The rows the watch-state filter lets through; everything else
     // (paging, memory) works on the raw rows YouTube returned.
@@ -196,8 +246,47 @@ fun TubeSearchScreen(
         TubeSearchMemory.put(q, items, continuation, failed, with)
     }
 
+    fun applyFilters(next: TubeSearchFilters) {
+        val picked = next.normalized()
+        if (picked == filters) return
+        val serverChanged = picked.serverPart() != filters.serverPart()
+        filters = picked
+        autoPages = 0
+        TubeSearchMemory.put(submitted, items, continuation, failed, picked)
+        // A watch-state-only change filters the rows already here;
+        // only YouTube's own narrowing needs a new search.
+        if (serverChanged && submitted.length >= 2 && !panelOpen) {
+            scope.launch { runSearch(submitted, picked) }
+        }
+    }
+
     fun submit(raw: String) {
         val q = raw.trim()
+        // A pasted YouTube link opens what it names (Flow), it is not
+        // searched as words. A search link searches its words.
+        when (val link = TubeYouTubeLink.parse(q)) {
+            is TubeYouTubeLink.Video -> {
+                onOpenVideo(
+                    TubeVideo(
+                        videoId = link.videoId, title = "", channelName = "",
+                        channelId = null, thumbnailUrl = null, durationText = null,
+                        viewCountText = null, publishedText = null,
+                        isShort = link.isShort,
+                    ),
+                )
+                return
+            }
+            is TubeYouTubeLink.Channel -> {
+                onOpenChannel(TubeChannel(link.channelId, "", null, null, null))
+                return
+            }
+            is TubeYouTubeLink.Playlist -> {
+                onOpenPlaylist(TubePlaylist(link.playlistId, "", "", null, null))
+                return
+            }
+            is TubeYouTubeLink.Search -> return submit(link.query)
+            null -> Unit
+        }
         if (q.length < 2) return
         query = q
         submitted = q
@@ -206,6 +295,44 @@ fun TubeSearchScreen(
         focusManager.clearFocus()
         if (TubeSettingsStore.saveHistory) TubeRecentSearchStore.record(q)
         scope.launch { runSearch(q, filters) }
+    }
+
+    // Voice search (Flow): the mic stands only when a speech recogniser
+    // answers on this phone; spoken words fill the field and search.
+    val voiceAvailable = remember(context) {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        val pm = context.packageManager
+        val match = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION") pm.resolveActivity(intent, 0)
+        }
+        match != null
+    }
+    val voiceLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { submit(it) }
+        }
+    }
+    fun startVoiceSearch() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+            )
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to search\u2026")
+        }
+        try {
+            voiceLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            // The recogniser vanished between the check and the tap.
+        }
     }
 
     suspend fun loadMore() {
@@ -283,18 +410,7 @@ fun TubeSearchScreen(
             onDismiss = { showFilters = false },
             onApply = { picked ->
                 showFilters = false
-                val next = picked.normalized()
-                if (next != filters) {
-                    val serverChanged = next.serverPart() != filters.serverPart()
-                    filters = next
-                    autoPages = 0
-                    TubeSearchMemory.put(submitted, items, continuation, failed, next)
-                    // A watch-state-only change filters the rows already
-                    // here; only YouTube's own narrowing needs a new search.
-                    if (serverChanged && submitted.length >= 2 && !panelOpen) {
-                        scope.launch { runSearch(submitted, next) }
-                    }
-                }
+                applyFilters(picked)
             },
         )
     }
@@ -331,7 +447,10 @@ fun TubeSearchScreen(
             .fillMaxSize()
             .background(MhBg),
     ) {
-        // The field row: back out of search, the field, clear, filters.
+        // The bar the way Flow lays its own out: back and the mic sit
+        // outside the field; the pill carries only the words and their
+        // clear button. Filter and grid/list stand only over results.
+        val showResults = !panelOpen && submitted.isNotBlank()
         Row(
             Modifier
                 .fillMaxWidth()
@@ -339,7 +458,7 @@ fun TubeSearchScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
             }
             Row(
                 Modifier
@@ -347,17 +466,15 @@ fun TubeSearchScreen(
                     .height(40.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(MhCard)
-                    .padding(start = 12.dp, end = 4.dp),
+                    .padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Search, contentDescription = null, tint = MhTextSecondary, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(9.dp))
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (query.isEmpty()) {
                         Text(
-                            text = "Search MH Tube",
+                            text = "Search videos, channels...",
                             color = MhTextSecondary,
-                            fontSize = 14.sp,
+                            fontSize = 16.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -369,50 +486,78 @@ fun TubeSearchScreen(
                             panelOpen = true
                         },
                         singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                        textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
                         cursorBrush = SolidColor(MhTubeAccent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { submit(query) }),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(fieldFocus)
                             .onFocusChanged { if (it.isFocused) panelOpen = true },
                     )
                 }
                 if (query.isNotEmpty()) {
-                    Box(Modifier.clickable {
-                        query = ""
-                        panelOpen = true
-                    }) { Icon(Icons.Filled.Close, contentDescription = null, tint = MhTextSecondary, modifier = Modifier.size(16.dp)) }
-                }
-            }
-            Box {
-                IconButton(onClick = { showFilters = true }) {
-                    Icon(
-                        Icons.Filled.Tune,
-                        contentDescription = "Search filters",
-                        tint = if (filters.activeCount > 0) MhTubeAccent else MhTextPrimary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-                if (filters.activeCount > 0) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 4.dp, end = 4.dp)
-                            .size(16.dp)
-                            .clip(CircleShape)
-                            .background(MhTubeAccent),
-                        contentAlignment = Alignment.Center,
+                    IconButton(
+                        onClick = {
+                            query = ""
+                            panelOpen = true
+                        },
+                        modifier = Modifier.size(32.dp),
                     ) {
-                        Text(
-                            text = filters.activeCount.toString(),
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Icon(Icons.Filled.Close, contentDescription = "Clear", tint = MhTextSecondary, modifier = Modifier.size(18.dp))
                     }
                 }
             }
+            if (voiceAvailable) {
+                IconButton(onClick = { startVoiceSearch() }) {
+                    Icon(Icons.Filled.Mic, contentDescription = "Voice Search", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                }
+            }
+            if (showResults) {
+                Box {
+                    IconButton(onClick = { showFilters = true }) {
+                        Icon(
+                            Icons.Filled.Tune,
+                            contentDescription = "Search filters",
+                            tint = if (filters.activeCount > 0) MhTubeAccent else MhTextPrimary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    if (filters.activeCount > 0) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 4.dp, end = 4.dp)
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(MhTubeAccent),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = filters.activeCount.toString(),
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+                IconButton(
+                    onClick = {
+                        TubeSettingsStore.setSearchGridMode(!TubeSettingsStore.searchGridMode)
+                    },
+                ) {
+                    Icon(
+                        if (TubeSettingsStore.searchGridMode) Icons.Filled.ViewList else Icons.Filled.GridView,
+                        contentDescription = "Toggle view mode",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
+        if (showResults) {
+            TubeSearchChipBar(filters = filters, onChange = { applyFilters(it) })
         }
 
         Box(
@@ -457,6 +602,15 @@ fun TubeSearchScreen(
                         autoPages = 0
                         scope.launch { loadMore() }
                     },
+                )
+                else if (TubeSettingsStore.searchGridMode) TubeSearchGrid(
+                    displayed = displayed,
+                    paging = paging,
+                    onOpenVideo = onOpenVideo,
+                    onOpenChannel = onOpenChannel,
+                    onOpenPlaylist = onOpenPlaylist,
+                    onHideNotice = { hiddenNotice = it },
+                    onNearEnd = { scope.launch { loadMore() } },
                 )
                 else -> LazyColumn(
                     state = listState,
@@ -550,28 +704,27 @@ private fun TubeSearchPanel(
     val shownRecent = if (query.isEmpty() && !showAllRecent) recent.take(5) else recent
     val shownKeys = shownRecent.map { it.lowercase() }.toSet()
     val shownSuggestions = suggestions.filterNot { it.text.lowercase() in shownKeys }
-    if (shownRecent.isEmpty() && shownSuggestions.isEmpty()) {
-        TubeSearchIdle(tooShort = query.length == 1)
-        return
-    }
+    // Nothing to suggest yet: the panel stands empty on the page's own
+    // background, the way Flow's does — no idle card.
+    if (shownRecent.isEmpty() && shownSuggestions.isEmpty()) return
     LazyColumn(Modifier.fillMaxSize()) {
         if (shownRecent.isNotEmpty()) {
             item(key = "recent-header") {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 2.dp),
+                        .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Recent searches",
-                        color = MhTextPrimary,
-                        fontSize = 15.sp,
+                        text = "Recent Searches",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(onClick = onClearRecent) {
-                        Text("Clear", color = MhTubeAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("Clear search history", color = MhTubeAccent, fontSize = 14.sp)
                     }
                 }
             }
@@ -620,7 +773,7 @@ private fun TubeSearchPanel(
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(28.dp)
                             .clip(CircleShape)
                             .background(MhCard),
                     )
@@ -858,31 +1011,6 @@ private fun TubeSearchFilteredEmpty(
     }
 }
 
-/** Nothing typed yet (or one letter), and no recents to show. */
-@Composable
-private fun TubeSearchIdle(tooShort: Boolean) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(horizontal = 32.dp),
-    ) {
-        Text(
-            text = if (tooShort) "Keep typing" else "Search MH Tube",
-            color = MhTextPrimary,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = if (tooShort) "Search starts at two letters."
-            else "Search videos, channels and playlists.",
-            color = MhTextSecondary,
-            fontSize = 14.sp,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
 /** The search answered but brought nothing back for these words. */
 @Composable
 private fun TubeSearchEmpty(query: String) {
@@ -932,6 +1060,294 @@ private fun TubeSearchError(onRetry: () -> Unit) {
             colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
         ) {
             Text("Retry", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/**
+ * The type chips over the results, in the order YouTube shows them —
+ * Shorts second, so the chip reached for most never scrolls off.
+ * Recently uploaded, Unwatched and Watched follow as quick toggles over
+ * the same fields the filter dialog edits, so the two always agree;
+ * they leave when the type has no videos.
+ */
+@Composable
+private fun TubeSearchChipBar(
+    filters: TubeSearchFilters,
+    onChange: (TubeSearchFilters) -> Unit,
+) {
+    val order = listOf(
+        TubeSearchType.ALL,
+        TubeSearchType.SHORTS,
+        TubeSearchType.VIDEOS,
+        TubeSearchType.LIVE,
+        TubeSearchType.CHANNELS,
+        TubeSearchType.PLAYLISTS,
+        TubeSearchType.MOVIES,
+    )
+    val videoish = filters.type != TubeSearchType.CHANNELS &&
+        filters.type != TubeSearchType.PLAYLISTS
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(order, key = { it.name }) { type ->
+            TubeSearchBarChip(type.label, filters.type == type) {
+                onChange(filters.copy(type = type))
+            }
+        }
+        if (videoish) {
+            item(key = "recently-uploaded") {
+                val recent = filters.upload == TubeSearchUpload.THIS_WEEK
+                TubeSearchBarChip("Recently uploaded", recent) {
+                    onChange(
+                        filters.copy(
+                            upload = if (recent) TubeSearchUpload.ANY else TubeSearchUpload.THIS_WEEK,
+                        ),
+                    )
+                }
+            }
+            item(key = "unwatched") {
+                val selected = filters.watchState == TubeSearchWatchState.UNWATCHED
+                TubeSearchBarChip("Unwatched", selected) {
+                    onChange(
+                        filters.copy(
+                            watchState = if (selected) {
+                                TubeSearchWatchState.ALL
+                            } else {
+                                TubeSearchWatchState.UNWATCHED
+                            },
+                        ),
+                    )
+                }
+            }
+            item(key = "watched") {
+                val selected = filters.watchState == TubeSearchWatchState.WATCHED
+                TubeSearchBarChip("Watched", selected) {
+                    onChange(
+                        filters.copy(
+                            watchState = if (selected) {
+                                TubeSearchWatchState.ALL
+                            } else {
+                                TubeSearchWatchState.WATCHED
+                            },
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One chip of the results bar: filled when picked, plain when not, no check. */
+@Composable
+private fun TubeSearchBarChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) Color.White else MhCard)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color.Black else MhTextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * The results in Flow's grid layout: two columns of video cards, channel
+ * and playlist rows standing across both. The list layout stays the
+ * default; the toggle in the bar is remembered.
+ */
+@Composable
+private fun TubeSearchGrid(
+    displayed: List<TubeFeedItem>,
+    paging: Boolean,
+    onOpenVideo: (TubeVideo) -> Unit,
+    onOpenChannel: (TubeChannel) -> Unit,
+    onOpenPlaylist: (TubePlaylist) -> Unit,
+    onHideNotice: (TubeHiddenNotice) -> Unit,
+    onNearEnd: () -> Unit,
+) {
+    val gridState = rememberLazyGridState()
+    LaunchedEffect(gridState, displayed.size) {
+        snapshotFlow {
+            gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        }.collect { last ->
+            if (displayed.isNotEmpty() && last >= displayed.size - 4) onNearEnd()
+        }
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        state = gridState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        gridItems(
+            displayed,
+            key = { it.key() },
+            span = { item ->
+                if (item is TubeFeedItem.Video) GridItemSpan(1) else GridItemSpan(2)
+            },
+        ) { item ->
+            when (item) {
+                is TubeFeedItem.Video -> TubeSearchGridCard(item.video) {
+                    onOpenVideo(item.video)
+                }
+                is TubeFeedItem.Channel -> TubeChannelRow(
+                    item.channel,
+                    onHideNotice = onHideNotice,
+                ) { onOpenChannel(item.channel) }
+                is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) {
+                    onOpenPlaylist(item.playlist)
+                }
+            }
+        }
+        if (paging) {
+            item(span = { GridItemSpan(2) }) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        color = MhTubeAccent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One video in the grid: picture with its length, title, channel and views. */
+@Composable
+private fun TubeSearchGridCard(video: TubeVideo, onOpen: () -> Unit) {
+    Column(Modifier.clickable { onOpen() }) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MhCard),
+        ) {
+            if (video.thumbnailUrl != null) {
+                AsyncImage(
+                    model = video.thumbnailUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            val badge = when {
+                video.isLive -> "LIVE"
+                video.isShort -> "Shorts"
+                else -> video.durationText
+            }
+            if (!badge.isNullOrBlank()) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (video.isLive) MhTubeAccent else Color.Black.copy(alpha = 0.8f))
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                ) {
+                    Text(badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = video.title,
+            color = MhTextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val meta = listOfNotNull(
+            video.channelName.takeIf { it.isNotBlank() },
+            video.viewCountText,
+            video.publishedText,
+        ).joinToString(" \u00b7 ")
+        if (meta.isNotBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = meta,
+                color = MhTextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * A pasted YouTube link, read for the search field (Flow opens the link
+ * instead of searching its text). Only the shapes that name a video,
+ * channel, playlist or search are read; anything else stays words.
+ * A handle link (@name) is not read yet — it searches as words.
+ */
+internal sealed interface TubeYouTubeLink {
+    data class Video(val videoId: String, val isShort: Boolean) : TubeYouTubeLink
+    data class Channel(val channelId: String) : TubeYouTubeLink
+    data class Playlist(val playlistId: String) : TubeYouTubeLink
+    data class Search(val query: String) : TubeYouTubeLink
+
+    companion object {
+        private val ID = Regex("[A-Za-z0-9_-]{6,}")
+
+        fun parse(raw: String): TubeYouTubeLink? {
+            val text = raw.trim()
+            val lower = text.lowercase()
+            val hostAt = listOf("youtube.com/", "youtu.be/", "youtube-nocookie.com/")
+                .map { lower.indexOf(it) }
+                .filter { it >= 0 }
+                .minOrNull() ?: return null
+            val rest = text.substring(hostAt)
+            val path = rest.substringAfter('/', "")
+            val query = path.substringAfter('?', "")
+            fun param(name: String): String? = query.split('&')
+                .firstOrNull { it.startsWith("$name=") }
+                ?.substringAfter('=')
+                ?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+                ?.takeIf { it.isNotBlank() }
+            val first = path.substringBefore('?').trim('/')
+            return when {
+                lower.contains("youtu.be/") ->
+                    first.takeIf { ID.matches(it) }?.let { Video(it, isShort = false) }
+                first == "watch" ->
+                    param("v")?.takeIf { ID.matches(it) }?.let { Video(it, isShort = false) }
+                first.startsWith("shorts/") ->
+                    first.removePrefix("shorts/").substringBefore('/')
+                        .takeIf { ID.matches(it) }?.let { Video(it, isShort = true) }
+                first.startsWith("live/") ->
+                    first.removePrefix("live/").substringBefore('/')
+                        .takeIf { ID.matches(it) }?.let { Video(it, isShort = false) }
+                first.startsWith("channel/") ->
+                    first.removePrefix("channel/").substringBefore('/')
+                        .takeIf { ID.matches(it) }?.let { Channel(it) }
+                first == "playlist" ->
+                    param("list")?.takeIf { ID.matches(it) }?.let { Playlist(it) }
+                first == "results" ->
+                    param("search_query")?.let { Search(it) }
+                else -> null
+            }
         }
     }
 }
