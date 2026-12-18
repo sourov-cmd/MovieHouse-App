@@ -42,7 +42,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Share
@@ -132,7 +137,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -370,6 +378,9 @@ fun TubeWatchScreen(
     var commentsLoading by remember(videoId) { mutableStateOf(false) }
     var commentsFailed by remember(videoId) { mutableStateOf(false) }
     var commentsSheetOpen by remember(videoId) { mutableStateOf(false) }
+    // The description panel (Flow): opened by "...more" on the small
+    // screen and by tapping the title in fullscreen.
+    var descriptionOpen by remember(videoId) { mutableStateOf(false) }
     // The comments sheet's order (Flow): Top and Newest are the
     // section's own sort menu, Oldest reads Newest to its end and
     // turns it around, Timed is YouTube's timed list or the
@@ -650,6 +661,7 @@ fun TubeWatchScreen(
         commentsFailed = false
         commentsLoading = false
         commentsSheetOpen = false
+        descriptionOpen = false
         commentSort = TubeCommentSort.TOP
         commentSortOptions = emptyList()
         oldestCapped = false
@@ -943,8 +955,14 @@ fun TubeWatchScreen(
             }
         }
     }
-    BackHandler(enabled = fullscreen || touchLocked) {
-        if (touchLocked) {
+    BackHandler(
+        enabled = fullscreen || touchLocked || commentsSheetOpen || descriptionOpen,
+    ) {
+        if (commentsSheetOpen) {
+            commentsSheetOpen = false
+        } else if (descriptionOpen) {
+            descriptionOpen = false
+        } else if (touchLocked) {
             touchLocked = false
             lockReveal = false
         } else {
@@ -1472,7 +1490,9 @@ fun TubeWatchScreen(
                         glyphSize = 32.dp,
                         onClick = { fullscreen = false },
                     )
-                    Column(Modifier.weight(1f)) {
+                    Column(
+                        Modifier.weight(1f).clickable { descriptionOpen = true },
+                    ) {
                         Text(
                             text = playback?.title?.ifBlank { titleHint }
                                 ?: titleHint,
@@ -1550,6 +1570,11 @@ fun TubeWatchScreen(
                         },
                         tint = if (sleepMinutes > 0) MhTubeAccent else Color.White,
                         onClick = { cycleSleep() },
+                    )
+                    TubeOverlayIconButton(
+                        icon = Icons.Outlined.ChatBubbleOutline,
+                        description = "Comments",
+                        onClick = { commentsSheetOpen = true },
                     )
                     if (TubeSettingsStore.overlayLockButton) {
                         TubeOverlayIconButton(
@@ -1740,6 +1765,43 @@ fun TubeWatchScreen(
                             .padding(horizontal = 56.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        // Flow's fullscreen pill row opens with the
+                        // comments button (overlay setting, on by
+                        // default) when this video has comments and
+                        // is not live; it turns accent while the
+                        // panel stands open beside the video.
+                        if (TubeSettingsStore.overlayCommentsButton &&
+                            playback?.isLiveNow != true &&
+                            (commentsToken != null || comments.isNotEmpty() ||
+                                commentCountText != null)
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.55f))
+                                    .clickable {
+                                        commentsSheetOpen = !commentsSheetOpen
+                                        if (commentsSheetOpen) {
+                                            descriptionOpen = false
+                                            playerSettingsOpen = false
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ChatBubbleOutline,
+                                    contentDescription = "Comments",
+                                    tint = if (commentsSheetOpen) {
+                                        MhTubeAccent
+                                    } else {
+                                        Color.White
+                                    },
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                        }
                         TubeTimePill(
                             positionMs = positionMs,
                             durationMs = durationMs,
@@ -2124,7 +2186,9 @@ fun TubeWatchScreen(
                                         !nextPublishedText.isNullOrBlank()
                                     ) {
                                         Spacer(Modifier.height(4.dp))
-                                        TubeViewsLine(nextViewsText, nextPublishedText)
+                                        TubeViewsLine(nextViewsText, nextPublishedText) {
+                                            descriptionOpen = true
+                                        }
                                     }
                                     val fChannelId = nextChannelId
                                     val fChannelName = nextChannelName
@@ -2173,7 +2237,7 @@ fun TubeWatchScreen(
                                             if (pb.isLiveNow) "LIVE" else null,
                                         ).joinToString(" • ").ifBlank { null },
                                         if (pb.isLiveNow) null else nextPublishedText,
-                                    )
+                                    ) { descriptionOpen = true }
                                     if (offlineCopy && chosenQuality == null &&
                                         captionTrack == null
                                     ) {
@@ -2592,8 +2656,12 @@ fun TubeWatchScreen(
             TubeHiddenNoticeBar(notice) { hiddenNotice = null }
         }
 
-        // The comments sheet (Flow): sort chips, the Timed follow
-        // switch, and the list — over the page while the video plays.
+        } // if (!fullscreen)
+
+        // The comments (Flow): sort chips, the Timed follow switch,
+        // and the list. On the small screen a bottom sheet over the
+        // page; in fullscreen the right drawer beside the video,
+        // which keeps playing.
         if (commentsSheetOpen) {
             TubeCommentsSheet(
                 comments = comments,
@@ -2638,10 +2706,29 @@ fun TubeWatchScreen(
                 },
                 onOpenChannel = onOpenChannel,
                 onDismiss = { commentsSheetOpen = false },
+                inFullscreenPanel = fullscreen,
             )
         }
 
-        } // if (!fullscreen)
+        // The description (Flow): title, views and the video's own
+        // words, timestamps seek. Bottom sheet on the small screen,
+        // right drawer in fullscreen.
+        if (descriptionOpen) {
+            TubeDescriptionSheet(
+                title = playback?.title?.ifBlank { titleHint } ?: titleHint,
+                viewsLine = listOfNotNull(
+                    nextViewsText?.takeIf { it.isNotBlank() }
+                        ?: playback?.let { formatViews(it.viewCount) },
+                    nextPublishedText?.takeIf { it.isNotBlank() },
+                ).joinToString(" \u2022 ").ifBlank { null },
+                channelName = nextChannelName ?: playback?.channelName,
+                likeCountText = likeCountText,
+                description = playback?.description.orEmpty(),
+                inFullscreenPanel = fullscreen,
+                onSeekMs = { player.seekTo(it) },
+                onDismiss = { descriptionOpen = false },
+            )
+        }
 
         // The Save sheet, over the page: the video as the play call knows
         // it — or, on the error page, as the row that opened it named it.
@@ -3495,12 +3582,19 @@ private fun TubeWatchError(onRetry: () -> Unit) {
  */
 /** Flow's views line: "1.9M views • 1 week ago" then bold "...more". */
 @Composable
-private fun TubeViewsLine(viewsText: String?, publishedText: String?) {
+private fun TubeViewsLine(
+    viewsText: String?,
+    publishedText: String?,
+    onMore: () -> Unit = {},
+) {
     val line = listOfNotNull(
         viewsText?.takeIf { it.isNotBlank() },
         publishedText?.takeIf { it.isNotBlank() && viewsText?.contains(it) != true },
     ).joinToString(" \u2022 ")
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.clickable { onMore() },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (line.isNotBlank()) {
             Text(
                 text = line,
@@ -4394,6 +4488,7 @@ private fun TubeCommentsSheet(
     onRetryReplies: (TubeComment) -> Unit,
     onOpenChannel: (channelId: String, name: String) -> Unit,
     onDismiss: () -> Unit,
+    inFullscreenPanel: Boolean = false,
 ) {
     val visible = remember(comments, sort, durationMs) {
         when (sort) {
@@ -4457,13 +4552,17 @@ private fun TubeCommentsSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MhBg,
-        shape = RoundedCornerShape(0.dp),
-    ) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
+    // One content, two hosts (Flow): the small screen raises it as a
+    // bottom sheet; fullscreen slides it in as the right drawer so
+    // the video stays visible beside it.
+    val content: @Composable () -> Unit = {
+        Column(
+            if (inFullscreenPanel) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier.fillMaxWidth().heightIn(max = 640.dp)
+            },
+        ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -4662,7 +4761,11 @@ private fun TubeCommentsSheet(
                 else -> {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+                        modifier = if (inFullscreenPanel) {
+                            Modifier.fillMaxWidth().weight(1f)
+                        } else {
+                            Modifier.fillMaxWidth().heightIn(max = 460.dp)
+                        },
                     ) {
                         itemsIndexed(
                             items = shown,
@@ -4770,6 +4873,16 @@ private fun TubeCommentsSheet(
                 }
             }
         }
+    }
+    if (inFullscreenPanel) {
+        TubeFullscreenDrawer(onDismiss) { content() }
+    } else {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MhBg,
+            shape = RoundedCornerShape(0.dp),
+        ) { content() }
     }
 }
 
@@ -5059,4 +5172,193 @@ private fun tubeOpenTranslator(context: Context, text: String) {
             context, "No translator app found.", android.widget.Toast.LENGTH_LONG,
         ).show()
     }
+}
+
+/**
+ * Flow's fullscreen side drawer: slides in from the right edge at
+ * about 42% of the width (240-420dp, the settings drawer's measure),
+ * full height, over the still-playing video. A tap on the video side
+ * or Back closes it.
+ */
+@Composable
+private fun TubeFullscreenDrawer(
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val drawerWidth = minOf(maxOf(maxWidth * 0.42f, 240.dp), 420.dp)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clickable { onDismiss() },
+        )
+        AnimatedVisibility(
+            visible = true,
+            enter = slideInHorizontally(initialOffsetX = { it }),
+            exit = slideOutHorizontally(targetOffsetX = { it }),
+            modifier = Modifier.align(Alignment.CenterEnd),
+        ) {
+            Box(
+                Modifier
+                    .width(drawerWidth)
+                    .fillMaxHeight()
+                    .background(MhBg)
+                    .clickable { },
+            ) { content() }
+        }
+    }
+}
+
+/**
+ * The description (Flow's sheet): "Description" header with close,
+ * the title, views and date, channel and like count when known, then
+ * the video's own words — timestamps in the text seek, links open.
+ * Bottom sheet on the small screen, right drawer in fullscreen.
+ * Named gaps vs Flow: no rich cards (music, chapters, factoids), no
+ * translate or copy row, hashtags are plain text.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TubeDescriptionSheet(
+    title: String,
+    viewsLine: String?,
+    channelName: String?,
+    likeCountText: String?,
+    description: String,
+    inFullscreenPanel: Boolean,
+    onSeekMs: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val content: @Composable () -> Unit = {
+        Column(
+            if (inFullscreenPanel) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier.fillMaxWidth().heightIn(max = 640.dp)
+            },
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Description",
+                    color = MhTextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).clickable { onDismiss() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = title,
+                    color = MhTextPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (!viewsLine.isNullOrBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(text = viewsLine, color = MhTextSecondary, fontSize = 13.sp)
+                }
+                val meta = listOfNotNull(
+                    channelName?.takeIf { it.isNotBlank() },
+                    likeCountText?.takeIf { it.isNotBlank() }?.let { "$it likes" },
+                ).joinToString(" \u2022 ")
+                if (meta.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(text = meta, color = MhTextSecondary, fontSize = 13.sp)
+                }
+                Spacer(Modifier.height(14.dp))
+                if (description.isBlank()) {
+                    Text(
+                        text = "No description for this video.",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                    )
+                } else {
+                    val annotated = remember(description) {
+                        tubeDescriptionText(description)
+                    }
+                    ClickableText(
+                        text = annotated,
+                        style = TextStyle(
+                            color = MhTextPrimary,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                        ),
+                        onClick = { offset ->
+                            annotated.getStringAnnotations("seek", offset, offset)
+                                .firstOrNull()?.item?.toLongOrNull()
+                                ?.let { onSeekMs(it * 1_000L) }
+                            annotated.getStringAnnotations("url", offset, offset)
+                                .firstOrNull()?.item?.let { url ->
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)),
+                                        )
+                                    }
+                                }
+                        },
+                    )
+                }
+                Spacer(Modifier.height(32.dp))
+            }
+        }
+    }
+    if (inFullscreenPanel) {
+        TubeFullscreenDrawer(onDismiss) { content() }
+    } else {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MhBg,
+            shape = RoundedCornerShape(0.dp),
+        ) { content() }
+    }
+}
+
+/** Description text with timestamps and links marked for tapping. */
+private fun tubeDescriptionText(description: String) = buildAnnotatedString {
+    val pattern = Regex(
+        "(https?://\\S+)|(?<![\\d:])(?:(\\d+):)?([0-5]?\\d):([0-5]\\d)(?![\\d:])",
+    )
+    var last = 0
+    for (match in pattern.findAll(description)) {
+        append(description.substring(last, match.range.first))
+        val url = match.groups[1]?.value
+        if (url != null) {
+            pushStringAnnotation("url", url)
+            withStyle(SpanStyle(color = MhTubeAccent)) { append(url) }
+            pop()
+        } else {
+            val seconds = (match.groups[2]?.value?.toLongOrNull() ?: 0L) * 3600 +
+                (match.groups[3]?.value?.toLongOrNull() ?: 0L) * 60 +
+                (match.groups[4]?.value?.toLongOrNull() ?: 0L)
+            pushStringAnnotation("seek", seconds.toString())
+            withStyle(SpanStyle(color = MhTubeAccent, fontWeight = FontWeight.Bold)) {
+                append(match.value)
+            }
+            pop()
+        }
+        last = match.range.last + 1
+    }
+    append(description.substring(last))
 }
