@@ -9,8 +9,11 @@ import androidx.compose.material3.Icon
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +25,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -63,6 +71,7 @@ import dev.sourovstore.moviehouse.data.TubeFollowStore
 import dev.sourovstore.moviehouse.data.TubeNoteKind
 import dev.sourovstore.moviehouse.data.TubeNoteStore
 import dev.sourovstore.moviehouse.data.TubeNoteSubject
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -83,6 +92,13 @@ import kotlinx.coroutines.launch
  * Tabs (per the feature map's ChannelScreen: Videos, Community): Videos is
  * the list above; Community is the channel's posts ([TubeCommunityList],
  * queue step 5, fourteenth screen) — a tap on a post opens its own page.
+ * Between them stands Shorts, like Flow: only when the channel answer
+ * itself published a Shorts tab ([TubeChannelPage.shortsParams]) and the
+ * viewer's Shorts switches allow it (master, or the channel keep switch —
+ * [TubeSettingsStore.effectiveChannelShortsTab]). It is Flow's fixed
+ * portrait grid (adaptive 160dp columns, 12dp padding and spacing, 9:16
+ * cards), with no in-channel search and no list controls; a tap opens the
+ * reel at that short over the channel, Back returns to the grid.
  *
  * Subscribe is a LOCAL follow ([TubeFollowStore]): MH Tube signs into no
  * YouTube account, so there is no YouTube-side subscription to make. The
@@ -100,10 +116,11 @@ import kotlinx.coroutines.launch
  * back does not reload it or lose the scroll place — and a different
  * channel never inherits another channel's search.
  */
-private enum class TubeChannelTab { VIDEOS, COMMUNITY }
+private enum class TubeChannelTab { VIDEOS, SHORTS, COMMUNITY }
 
 private fun TubeChannelTab.label(): String = when (this) {
     TubeChannelTab.VIDEOS -> "Videos"
+    TubeChannelTab.SHORTS -> "Shorts"
     TubeChannelTab.COMMUNITY -> "Community"
 }
 
@@ -141,6 +158,17 @@ fun TubeChannelScreen(
     // A search answer that lands after the words changed is thrown away,
     // never shown under the wrong query (the search page's guard).
     var searchGeneration by remember(channelId) { mutableIntStateOf(0) }
+    // The Shorts tab's grid: its shorts, the next page's token, and
+    // whether the tab has been asked at all (an empty answer is a real
+    // answer — "No Shorts found" — never re-asked on every return).
+    var shorts by remember(channelId) { mutableStateOf(if (restored) TubeChannelMemory.shorts else emptyList()) }
+    var shortsContinuation by remember(channelId) { mutableStateOf(if (restored) TubeChannelMemory.shortsContinuation else null) }
+    var shortsLoaded by remember(channelId) { mutableStateOf(restored && TubeChannelMemory.shortsLoaded) }
+    var shortsLoading by remember(channelId) { mutableStateOf(false) }
+    var shortsPaging by remember(channelId) { mutableStateOf(false) }
+    var shortsFailed by remember(channelId) { mutableStateOf(restored && TubeChannelMemory.shortsFailed) }
+    // A tapped short opens the reel over the channel; Back closes it.
+    var reelOpen by remember(channelId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun keepSearch() {
@@ -225,8 +253,51 @@ fun TubeChannelScreen(
         paging = false
     }
 
+    fun keepShorts() {
+        TubeChannelMemory.putShorts(
+            channelId, shorts, shortsContinuation, shortsLoaded, shortsFailed,
+        )
+    }
+
+    suspend fun loadShorts() {
+        if (shortsLoading || shortsLoaded) return
+        shortsLoading = true
+        shortsFailed = false
+        val feed = TubeClient.channelShorts(channelId, page?.shortsParams)
+        if (feed != null) {
+            shorts = feed.items.filterIsInstance<TubeFeedItem.Video>()
+                .map { it.video }.distinctBy { it.videoId }
+            shortsContinuation = feed.continuation
+            shortsLoaded = true
+        } else {
+            shortsFailed = true
+        }
+        keepShorts()
+        shortsLoading = false
+    }
+
+    suspend fun loadMoreShorts() {
+        val token = shortsContinuation ?: return
+        if (shortsPaging || shortsLoading || shorts.isEmpty()) return
+        shortsPaging = true
+        val feed = TubeClient.channelMore(token)
+        if (feed != null) {
+            val have = shorts.map { it.videoId }.toSet()
+            val fresh = feed.items.filterIsInstance<TubeFeedItem.Video>().map { it.video }
+                .filterNot { it.videoId in have }
+            shorts = shorts + fresh
+            shortsContinuation = feed.continuation
+            keepShorts()
+        }
+        shortsPaging = false
+    }
+
     LaunchedEffect(channelId) {
         if (page == null && !failed) loadChannel()
+    }
+    // The Shorts tab is asked when it is first opened, not before.
+    LaunchedEffect(tab, page) {
+        if (tab == TubeChannelTab.SHORTS && page != null) loadShorts()
     }
 
     // Where the list stood, so leaving the channel lands back on the same row.
@@ -262,8 +333,22 @@ fun TubeChannelScreen(
             if (searchOpen && searchItems.isNotEmpty() && last >= searchItems.size - 4) loadMoreSearch()
         }
     }
+    val shortsGridState = rememberLazyGridState()
+    LaunchedEffect(shortsGridState, shorts.size, tab) {
+        snapshotFlow {
+            shortsGridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        }.collect { last ->
+            if (tab == TubeChannelTab.SHORTS && shorts.isNotEmpty() &&
+                last >= shorts.size - 6
+            ) {
+                loadMoreShorts()
+            }
+        }
+    }
     // Back closes the search first; only then does it leave the channel.
     BackHandler(enabled = searchOpen) { closeSearch() }
+    // Back closes the reel over the channel before it leaves the channel.
+    BackHandler(enabled = reelOpen) { reelOpen = false }
 
     val channel = page?.channel
     val topName = channel?.name?.takeIf { it.isNotBlank() }
@@ -353,11 +438,13 @@ fun TubeChannelScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = {
-                    searchOpen = true
-                    keepSearch()
-                }) {
-                    Icon(Icons.Filled.Search, contentDescription = "Search this channel", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                if (tab != TubeChannelTab.SHORTS) {
+                    IconButton(onClick = {
+                        searchOpen = true
+                        keepSearch()
+                    }) {
+                        Icon(Icons.Filled.Search, contentDescription = "Search this channel", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                    }
                 }
             }
         }
@@ -520,10 +607,16 @@ fun TubeChannelScreen(
                 }
                 Spacer(Modifier.height(8.dp))
 
-                // Tabs: Videos is the list; Community is the channel's
-                // posts, on the same client (fourteenth screen).
+                // Tabs: Videos is the list; Shorts stands only when the
+                // channel published that tab and the viewer's switches
+                // allow it; Community is the channel's posts, on the
+                // same client (fourteenth screen).
+                val showShortsTab = page?.shortsParams != null &&
+                    TubeSettingsStore.effectiveChannelShortsTab
                 Row(Modifier.fillMaxWidth()) {
-                    TubeChannelTab.entries.forEach { entry ->
+                    TubeChannelTab.entries
+                        .filter { it != TubeChannelTab.SHORTS || showShortsTab }
+                        .forEach { entry ->
                         val selected = tab == entry
                         Column(
                             Modifier
@@ -556,6 +649,49 @@ fun TubeChannelScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     when {
+                        tab == TubeChannelTab.SHORTS -> when {
+                            shortsLoading && shorts.isEmpty() ->
+                                CircularProgressIndicator(
+                                    color = MhTubeAccent,
+                                    strokeWidth = 2.dp,
+                                )
+                            shortsFailed && shorts.isEmpty() ->
+                                TubeChannelShortsError(
+                                    onRetry = { scope.launch { loadShorts() } },
+                                )
+                            shorts.isEmpty() -> TubeChannelNoShorts()
+                            else -> LazyVerticalGrid(
+                                columns = GridCells.Adaptive(160.dp),
+                                state = shortsGridState,
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                gridItems(shorts, key = { it.videoId }) { video ->
+                                    TubeChannelShortCard(video) {
+                                        TubeShortsMemory.requestOpen(video)
+                                        reelOpen = true
+                                    }
+                                }
+                                if (shortsPaging) {
+                                    item(span = { GridItemSpan(maxLineSpan) }) {
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 14.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            CircularProgressIndicator(
+                                                color = MhTubeAccent,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         tab == TubeChannelTab.COMMUNITY -> TubeCommunityList(
                             channelId = channel.channelId,
                             channelName = channel.name,
@@ -624,6 +760,126 @@ fun TubeChannelScreen(
             },
             onDismiss = { noteOpen = false },
         )
+    }
+
+    // The reel over the channel: the tapped short stands first, swiping
+    // continues into the reel's own chain, Back (or the arrow) returns
+    // to this channel's Shorts grid.
+    if (reelOpen) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            TubeShortsScreen(
+                onOpenChannel = { id, name ->
+                    reelOpen = false
+                    if (id != channelId) onOpenChannel(id, name)
+                },
+            )
+            IconButton(
+                onClick = { reelOpen = false },
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = topInset, start = 4.dp),
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back to channel",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * One portrait reel card on the channel Shorts grid: 9:16 poster with
+ * large corners, an 8dp gap, the title in two semibold lines, then the
+ * view count under it — the same card the Search Shorts grid draws.
+ */
+@Composable
+private fun TubeChannelShortCard(video: TubeVideo, onOpen: () -> Unit) {
+    Column(Modifier.clickable { onOpen() }) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(9f / 16f)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MhCard),
+        ) {
+            if (!video.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = video.thumbnailUrl,
+                    contentDescription = video.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        if (video.title.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = video.title,
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        video.viewCountText?.takeIf { it.isNotBlank() }?.let { views ->
+            Text(
+                text = views,
+                color = MhTextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** The Shorts tab answered with nothing: Flow's words, no pretence. */
+@Composable
+private fun TubeChannelNoShorts() {
+    Text(
+        text = "No Shorts found",
+        color = MhTextSecondary,
+        fontSize = 14.sp,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    )
+}
+
+/** The Shorts tab call failed: plain words + a Retry that really reruns it. */
+@Composable
+private fun TubeChannelShortsError(onRetry: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    ) {
+        Text(
+            text = "Could not load Shorts",
+            color = MhTextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Check your connection and try again.",
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = onRetry,
+            colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+        ) {
+            Text("Retry", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
@@ -786,6 +1042,14 @@ internal object TubeChannelMemory {
         private set
     var searchScrollIndex: Int = 0
     var searchScrollOffset: Int = 0
+    var shorts: List<TubeVideo> = emptyList()
+        private set
+    var shortsContinuation: String? = null
+        private set
+    var shortsLoaded: Boolean = false
+        private set
+    var shortsFailed: Boolean = false
+        private set
 
     fun put(
         channelId: String,
@@ -794,8 +1058,13 @@ internal object TubeChannelMemory {
         continuation: String?,
         failed: Boolean,
     ) {
-        // A different channel never inherits the last channel's search.
+        // A different channel never inherits the last channel's search
+        // or its Shorts grid.
         if (this.channelId != channelId) {
+            shorts = emptyList()
+            shortsContinuation = null
+            shortsLoaded = false
+            shortsFailed = false
             searchOpen = false
             searchQuery = ""
             searchSubmitted = ""
@@ -833,6 +1102,10 @@ internal object TubeChannelMemory {
             scrollOffset = 0
             searchScrollIndex = 0
             searchScrollOffset = 0
+            shorts = emptyList()
+            shortsContinuation = null
+            shortsLoaded = false
+            shortsFailed = false
         }
         searchOpen = open
         searchQuery = query
@@ -840,5 +1113,19 @@ internal object TubeChannelMemory {
         searchItems = items
         searchContinuation = continuation
         searchFailed = failed
+    }
+
+    fun putShorts(
+        channelId: String,
+        shorts: List<TubeVideo>,
+        continuation: String?,
+        loaded: Boolean,
+        failed: Boolean,
+    ) {
+        if (this.channelId != channelId) return
+        this.shorts = shorts
+        shortsContinuation = continuation
+        shortsLoaded = loaded
+        shortsFailed = failed
     }
 }

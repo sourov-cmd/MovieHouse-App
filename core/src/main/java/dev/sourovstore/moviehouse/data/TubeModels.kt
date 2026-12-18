@@ -341,6 +341,14 @@ data class TubeChannelPage(
      * posts params. Null when the channel publishes no Posts tab at all.
      */
     val postsParams: String? = null,
+    /**
+     * The Shorts tab's own browse params, when the channel answer
+     * published that tab (its URL ends in /shorts — resolved from the
+     * URL, never the title). Null when the channel publishes no Shorts
+     * tab: Flow shows no Shorts tab then, and neither do we — a tab is
+     * never invented that the answer did not carry.
+     */
+    val shortsParams: String? = null,
 )
 
 /** A playlist's header, its videos, and the token for the next page. */

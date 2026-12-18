@@ -87,6 +87,9 @@ object TubeClient {
     /** The posts tab's usual params, when the channel answer published none of its own. */
     private const val CHANNEL_POSTS_PARAMS = "EgVwb3N0c_IGBAoCSgA="
 
+    /** The Shorts tab's usual params, when the channel answer published none of its own. */
+    private const val CHANNEL_SHORTS_PARAMS = "EgZzaG9ydHPyBgUKA5oBAA=="
+
     /** The channel Search tab's params: YouTube's own token for that tab. */
     private const val CHANNEL_SEARCH_PARAMS = "EgZzZWFyY2jyBgQKAloA"
 
@@ -600,6 +603,21 @@ object TubeClient {
     suspend fun channelMore(continuation: String): TubeFeed? {
         return post("browse", TubeIdentity.WEB, "\"continuation\":${q(continuation)}")
             ?.let { parseBrowseContinuation(it) }
+    }
+
+    /**
+     * A channel's Shorts tab (the channel screen's Shorts tab): a browse
+     * of the channel with the tab's own params — the params the channel
+     * answer published ([TubeChannelPage.shortsParams]), the usual Shorts
+     * params otherwise. The next pages ride [channelMore] on the token.
+     * Null when the call does not answer or carries no channel tabs; an
+     * answered tab with nothing in it is an empty feed, so the screen can
+     * say "No Shorts found" instead of offering a Retry.
+     */
+    suspend fun channelShorts(channelId: String, params: String? = null): TubeFeed? {
+        val useParams = params?.takeIf { it.isNotBlank() } ?: CHANNEL_SHORTS_PARAMS
+        val extra = "\"browseId\":${q(channelId)},\"params\":${q(useParams)}"
+        return post("browse", TubeIdentity.WEB, extra)?.let { parseChannelShorts(it) }
     }
 
     /**
@@ -2022,6 +2040,7 @@ object TubeClient {
         var videos: List<TubeVideo> = emptyList()
         var token: String? = null
         var postsParams: String? = null
+        var shortsParams: String? = null
         val tabs = root.obj("contents")?.obj("twoColumnBrowseResultsRenderer")?.arr("tabs")
         if (tabs != null) {
             for (tab in tabs) {
@@ -2033,14 +2052,21 @@ object TubeClient {
                 // note). The loop does not break on the first video grid:
                 // the Posts tab usually sits after it, and its params are
                 // what the community call needs.
-                if (postsParams == null) {
+                if (postsParams == null || shortsParams == null) {
                     val endpoint = r.obj("endpoint")
                     val url = endpoint?.obj("commandMetadata")
                         ?.obj("webCommandMetadata")?.str("url")
                     val segment = url?.substringBefore('?')?.trimEnd('/')
                         ?.substringAfterLast('/')?.lowercase()
-                    if (segment == "community" || segment == "posts") {
+                    if (postsParams == null &&
+                        (segment == "community" || segment == "posts")
+                    ) {
                         postsParams = endpoint?.obj("browseEndpoint")?.str("params")
+                    }
+                    // The Shorts tab the same way: only a tab the channel
+                    // itself published earns a Shorts tab on the screen.
+                    if (shortsParams == null && segment == "shorts") {
+                        shortsParams = endpoint?.obj("browseEndpoint")?.str("params")
                     }
                 }
                 val content = r.obj("content") ?: continue
@@ -2051,7 +2077,7 @@ object TubeClient {
                 token = parsed.second
             }
         }
-        return TubeChannelPage(channel, videos, token, postsParams)
+        return TubeChannelPage(channel, videos, token, postsParams, shortsParams)
     }
 
     /**
@@ -2066,7 +2092,18 @@ object TubeClient {
      * at all; tabs with no readable rows are an empty feed — the honest
      * "no results in this channel", not a failure.
      */
-    fun parseChannelSearch(root: JsonObject): TubeFeed? {
+    fun parseChannelSearch(root: JsonObject): TubeFeed? =
+        parseChannelTabFeed(root, "search")
+
+    /**
+     * A channel-Shorts answer ([channelShorts]): the same tab reading as
+     * [parseChannelSearch], taking the tab whose own address ends in
+     * /shorts when YouTube marks none selected.
+     */
+    fun parseChannelShorts(root: JsonObject): TubeFeed? =
+        parseChannelTabFeed(root, "shorts")
+
+    private fun parseChannelTabFeed(root: JsonObject, segmentName: String): TubeFeed? {
         if (root.obj("continuationContents") != null ||
             root.arr("onResponseReceivedEndpoints") != null ||
             root.arr("onResponseReceivedActions") != null
@@ -2076,7 +2113,7 @@ object TubeClient {
         val tabs = root.obj("contents")?.obj("twoColumnBrowseResultsRenderer")?.arr("tabs")
             ?: return null
         var selected: JsonObject? = null
-        var searchTab: JsonObject? = null
+        var namedTab: JsonObject? = null
         for (tab in tabs) {
             val r = (tab as? JsonObject)?.obj("tabRenderer")
                 ?: (tab as? JsonObject)?.obj("expandableTabRenderer") ?: continue
@@ -2085,15 +2122,15 @@ object TubeClient {
             ) {
                 selected = r
             }
-            if (searchTab == null) {
+            if (namedTab == null) {
                 val url = r.obj("endpoint")?.obj("commandMetadata")
                     ?.obj("webCommandMetadata")?.str("url")
                 val segment = url?.substringBefore('?')?.trimEnd('/')
                     ?.substringAfterLast('/')?.lowercase()
-                if (segment == "search") searchTab = r
+                if (segment == segmentName) namedTab = r
             }
         }
-        val content = (selected ?: searchTab)?.obj("content")
+        val content = (selected ?: namedTab)?.obj("content")
             ?: return TubeFeed(emptyList(), null)
         val grid = content.obj("richGridRenderer")?.arr("contents")
         val sections = content.obj("sectionListRenderer")?.arr("contents")

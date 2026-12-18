@@ -502,6 +502,23 @@ class TubeClientParseTest {
         // The second tab is the Posts tab: its URL ends in /community,
         // so its params are the ones the community call uses.
         assertEquals("TAB_POSTS_PARAMS", page?.postsParams)
+        // The third tab is the Shorts tab: its URL ends in /shorts, so
+        // the channel earns a Shorts tab with those params.
+        assertEquals("TAB_SHORTS_PARAMS", page?.shortsParams)
+    }
+
+    @Test
+    fun `channel shorts reads the shorts tab grid, not the videos tab`() {
+        val feed = TubeClient.parseChannelShorts(obj(CHANNEL_SHORTS_JSON))
+        assertEquals(1, feed?.items?.size)
+        val first = (feed?.items?.get(0) as TubeFeedItem.Video).video
+        assertEquals("csh1", first.videoId)
+        assertEquals("Channel short one", first.title)
+        assertEquals("3.4M views", first.viewCountText)
+        assertEquals(true, first.isShort)
+        assertEquals("CSH_TOKEN", feed?.continuation)
+        // No tabs at all is a failed call, not an empty grid.
+        assertNull(TubeClient.parseChannelShorts(obj("{\"contents\":{}}")))
     }
 
     @Test
@@ -2332,7 +2349,41 @@ const val MUSIC_MOODS_JSON = """
               "commandMetadata":{"webCommandMetadata":{"url":"/channel/UCch1/community"}}
             },
             "content":{"sectionListRenderer":{"contents":[]}}
+          }},
+          {"tabRenderer":{
+            "title":{"simpleText":"Shorts"},
+            "endpoint":{
+              "browseEndpoint":{"browseId":"UCch1","params":"TAB_SHORTS_PARAMS"},
+              "commandMetadata":{"webCommandMetadata":{"url":"/channel/UCch1/shorts"}}
+            },
+            "content":{"richGridRenderer":{"contents":[]}}
           }}
+        ]}}}
+        """
+
+        const val CHANNEL_SHORTS_JSON = """
+        {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"title":{"simpleText":"Videos"},
+            "endpoint":{"commandMetadata":{"webCommandMetadata":{"url":"/channel/UCch1/videos"}}},
+            "content":{"richGridRenderer":{"contents":[
+              {"richItemRenderer":{"content":{"videoRenderer":{
+                "videoId":"notThis","title":{"runs":[{"text":"Latest upload"}]}
+              }}}}
+            ]}}}},
+          {"tabRenderer":{"title":{"simpleText":"Shorts"},"selected":true,
+            "endpoint":{"commandMetadata":{"webCommandMetadata":{"url":"/channel/UCch1/shorts"}}},
+            "content":{"richGridRenderer":{"contents":[
+              {"richItemRenderer":{"content":{"shortsLockupViewModel":{
+                "onTap":{"innertubeCommand":{"reelWatchEndpoint":{"videoId":"csh1"}}},
+                "overlayMetadata":{
+                  "primaryText":{"content":"Channel short one"},
+                  "secondaryText":{"content":"3.4M views"}
+                },
+                "thumbnailViewModel":{"thumbnailViewModel":{"image":{"thumbnails":[
+                  {"url":"https://i.ytimg.com/vi/csh1/oar2.jpg","width":210,"height":372}]}}}
+              }}}},
+              {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"CSH_TOKEN"}}}}
+            ]}}}}
         ]}}}
         """
 
