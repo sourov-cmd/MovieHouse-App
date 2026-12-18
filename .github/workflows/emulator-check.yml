@@ -11,7 +11,11 @@ on:
       build_debug:
         description: "Build the debug APK instead of the signed release (walk-only seeds)"
         type: boolean
-        default: false
+        # Default true (2026-12-19): the release APK is ARM-only and cannot
+        # install on the x86_64 emulator at all (INSTALL_FAILED_NO_MATCHING_ABIS
+        # in run 50359002911), so a release walk photographs the launcher.
+        # The debug APK carries every architecture and is what the walk needs.
+        default: true
       flow_control:
         description: "Run Flow itself instead (control test: does Flow play on this network)"
         type: boolean

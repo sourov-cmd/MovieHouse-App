@@ -9,7 +9,11 @@ set -u
 PKG=dev.sourovstore.moviehouse
 mkdir -p shots
 
-shot() { adb exec-out screencap -p > "shots/$1.png" 2>/dev/null; echo "shot: $1"; }
+shot() {
+  adb exec-out screencap -p > "shots/$1.png" 2>/dev/null
+  if [ ! -s "shots/$1.png" ]; then sleep 1; adb exec-out screencap -p > "shots/$1.png" 2>/dev/null; fi
+  echo "shot: $1 ($(stat -c%s "shots/$1.png" 2>/dev/null || echo 0) bytes)"
+}
 dump() { adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1; adb pull /sdcard/window_dump.xml "shots/$1.xml" >/dev/null 2>&1; }
 
 # Is OUR package the one in front? (2026-12-19 fix: the walk used to launch
@@ -98,6 +102,7 @@ tap_xy() {
 tap_tile_above() {
   adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
   adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
+  grep -q "package=\"$PKG\"" /tmp/dump.xml || { echo "tap_tile_above '$1' SKIPPED - app not in front"; return 1; }
   local pt
   pt=$(python3 - "$1" <<'PY'
 import re, sys
@@ -134,6 +139,7 @@ PY
 tap_bottom_text() {
   adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
   adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
+  grep -q "package=\"$PKG\"" /tmp/dump.xml || { echo "tap_bottom_text '$1' SKIPPED - app not in front"; return 1; }
   local pt
   pt=$(python3 - "$1" <<'PYEOF'
 import re, sys
@@ -171,6 +177,7 @@ PYEOF
 tap_editable() {
   adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
   adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
+  grep -q "package=\"$PKG\"" /tmp/dump.xml || { echo "tap_editable SKIPPED - app not in front"; return 1; }
   local pt
   pt=$(python3 - <<'PY'
 import re, sys
@@ -200,6 +207,7 @@ PY
 tap_first_below() {
   adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
   adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
+  grep -q "package=\"$PKG\"" /tmp/dump.xml || { echo "tap_first_below $1 SKIPPED - app not in front"; return 1; }
   local pt
   pt=$(python3 - "$1" <<'PY'
 import re, sys
@@ -236,7 +244,7 @@ case "$APK" in
   *) PKG=dev.sourovstore.moviehouse ;;
 esac
 echo "installing: $APK (package $PKG)"
-adb install -r "$APK" || adb install -r -d "$APK"
+adb install -r "$APK" || adb install -r -d "$APK" || echo "INSTALL-FAILED: $APK did not install"
 adb shell input keyevent 82
 sleep 1
 shot 00-before-launch; dump 00-before-launch
