@@ -92,6 +92,7 @@ object TubeSettingsStore {
     private val _showSavedShortsShelf = mutableStateOf(true)
     private val _downloadLocationTree = mutableStateOf("")
     private val _downloadLocationName = mutableStateOf("")
+    private val _shortsCaptionChoice = mutableStateOf("")
 
     /** The video quality a watch page opens with ("Auto" = best available). */
     val preferredQuality: String get() = _preferredQuality.value
@@ -134,6 +135,13 @@ object TubeSettingsStore {
 
     /** The subtitle language the last download saved; blank for none (Flow's rule). */
     val lastDownloadSubtitleLanguage: String get() = _lastDownloadSubtitleLanguage.value
+
+    /**
+     * Captions in Shorts (Flow's choice): blank follows the player (off
+     * until picked here), "off" keeps them off, anything else is the
+     * language code last picked for a reel.
+     */
+    val shortsCaptionChoice: String get() = _shortsCaptionChoice.value
 
     /** Search results stand in a grid instead of a list (Flow's layout toggle). */
     val searchGridMode: Boolean get() = _searchGridMode.value
@@ -259,6 +267,8 @@ object TubeSettingsStore {
         _miniSkipControls.value = sp.getBoolean(K_MINI_SKIP_CONTROLS, false)
         _overlayCaptionsButton.value =
             sp.getBoolean(K_OVERLAY_CAPTIONS_BUTTON, false)
+        _shortsCaptionChoice.value =
+            sp.getString(K_SHORTS_CAPTION_CHOICE, "") ?: ""
         _overlayPipButton.value = sp.getBoolean(K_OVERLAY_PIP_BUTTON, true)
         _overlayLockButton.value = sp.getBoolean(K_OVERLAY_LOCK_BUTTON, true)
         _overlayCommentsButton.value =
@@ -363,6 +373,13 @@ object TubeSettingsStore {
     fun setMiniSkipControls(on: Boolean) {
         _miniSkipControls.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_MINI_SKIP_CONTROLS, on).apply()
+    }
+
+    fun setShortsCaptionChoice(choice: String) {
+        _shortsCaptionChoice.value = choice
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_SHORTS_CAPTION_CHOICE, choice).apply()
+        }
     }
 
     fun setOverlayCaptionsButton(on: Boolean) {
@@ -601,6 +618,7 @@ object TubeSettingsStore {
     private const val K_SEARCH_AUTO_KEYBOARD = "search_auto_keyboard"
     private const val K_MINI_SKIP_CONTROLS = "mini_skip_controls"
     private const val K_OVERLAY_CAPTIONS_BUTTON = "overlay_captions_button"
+    private const val K_SHORTS_CAPTION_CHOICE = "shorts_caption_choice"
     private const val K_OVERLAY_PIP_BUTTON = "overlay_pip_button"
     private const val K_OVERLAY_LOCK_BUTTON = "overlay_lock_button"
     private const val K_OVERLAY_COMMENTS_BUTTON = "overlay_comments_button"

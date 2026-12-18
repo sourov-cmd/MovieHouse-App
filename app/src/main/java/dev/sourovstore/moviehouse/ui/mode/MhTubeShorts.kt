@@ -13,7 +13,9 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.ModeComment
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -51,6 +53,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -100,6 +103,7 @@ import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeLikeStore
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
+import dev.sourovstore.moviehouse.data.TubeCaptionTrack
 import dev.sourovstore.moviehouse.data.TubePlayback
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeVideo
@@ -482,6 +486,14 @@ private fun TubeShortPage(
     var saveOpen by remember(video.videoId) { mutableStateOf(false) }
     var moreOpen by remember(video.videoId) { mutableStateOf(false) }
     var downloadOpen by remember(video.videoId) { mutableStateOf(false) }
+    var captionsOpen by remember(video.videoId) { mutableStateOf(false) }
+    // Captions for this reel (Flow): the language last picked for a
+    // Short comes back by itself; off stays off. The pick rides in
+    // the media source, exactly as on the watch page.
+    var captionTrack by remember(video.videoId) {
+        mutableStateOf<TubeCaptionTrack?>(null)
+    }
+    var cueText by remember(video.videoId) { mutableStateOf("") }
     // Flow's centre feedback: a 72dp play/pause disc for 600ms on a tap,
     // a big thumb bursting on a double tap that likes, a 2x pill while a
     // long press holds the speed up.
@@ -526,6 +538,17 @@ private fun TubeShortPage(
 
     LaunchedEffect(video.videoId) {
         if (playback == null) loadPlayback()
+    }
+    LaunchedEffect(playback) {
+        val choice = TubeSettingsStore.shortsCaptionChoice
+        captionTrack = if (choice.isBlank() || choice == "off") {
+            null
+        } else {
+            playback?.captions?.firstOrNull {
+                it.languageCode.equals(choice, ignoreCase = true) ||
+                    it.languageCode.startsWith("$choice-", ignoreCase = true)
+            }
+        }
     }
 
     // A channel hidden from the More sheet: this short's row usually
@@ -586,6 +609,11 @@ private fun TubeShortPage(
                     TubeEq.attach(player)
                 }
             }
+            override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+                cueText = cueGroup.cues.joinToString("\n") {
+                    it.text?.toString().orEmpty()
+                }.trim()
+            }
             override fun onPlayerError(error: PlaybackException) {
                 playError = true
                 buffering = false
@@ -609,14 +637,24 @@ private fun TubeShortPage(
     }
 
     // A new answer starts the player; leaving the page, or a tap, pauses it.
-    LaunchedEffect(playback) {
+    LaunchedEffect(playback, captionTrack) {
         val pb = playback ?: return@LaunchedEffect
-        val source = tubeMediaSource(pb, null) ?: run {
+        val at = if (player.playbackState == Player.STATE_IDLE) {
+            null
+        } else {
+            player.currentPosition
+        }
+        cueText = ""
+        val source = tubeMediaSource(pb, null, captionTrack) ?: run {
             playError = true
             return@LaunchedEffect
         }
         playError = false
-        player.setMediaSource(source)
+        if (at != null && at > 0) {
+            player.setMediaSource(source, at)
+        } else {
+            player.setMediaSource(source)
+        }
         player.prepare()
         player.playWhenReady = isCurrent && !userPaused
     }
@@ -887,6 +925,32 @@ private fun TubeShortPage(
             }
         }
 
+        if (captionTrack != null && cueText.isNotBlank() && isCurrent) {
+            Text(
+                text = cueText,
+                color = Color.White,
+                fontSize = (15f * TubeSettingsStore.captionFontScale()).sp,
+                fontWeight = when (TubeSettingsStore.captionWeight) {
+                    TubeSettingsStore.CAPTION_WEIGHT_NORMAL -> FontWeight.Normal
+                    TubeSettingsStore.CAPTION_WEIGHT_BOLD -> FontWeight.Bold
+                    else -> FontWeight.Medium
+                },
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 24.dp, vertical = 168.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(
+                        if (TubeSettingsStore.captionBackground) {
+                            Color.Black.copy(alpha = 0.65f)
+                        } else {
+                            Color.Transparent
+                        },
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+
         // The overlay, Flow's arrangement: channel row, title and views
         // bottom-left; the pill-button rail bottom-right ending in the
         // spinning channel disc; the seek line on the very bottom edge.
@@ -1135,6 +1199,15 @@ private fun TubeShortPage(
             } else {
                 null
             },
+            captionLabel = when {
+                playback == null -> null
+                playback!!.captions.isEmpty() -> "This Short has no captions"
+                else -> captionTrack?.label ?: "Off"
+            },
+            onCaptions = {
+                moreOpen = false
+                captionsOpen = true
+            },
             speedLabel = if (speed == 1f) "Normal" else "${speed}x",
             onSpeed = {
                 val steps = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -1159,7 +1232,7 @@ private fun TubeShortPage(
                         if (stream != null) {
                             qualityHeight = next.key
                             val at = player.currentPosition
-                            tubeMediaSource(pb, stream)?.let { source ->
+                            tubeMediaSource(pb, stream, captionTrack)?.let { source ->
                                 player.setMediaSource(source, at)
                                 player.prepare()
                                 player.playWhenReady =
@@ -1169,6 +1242,20 @@ private fun TubeShortPage(
                         moreOpen = false
                     }
                 }
+            },
+        )
+    }
+    if (captionsOpen && isCurrent) {
+        TubeShortCaptionsSheet(
+            tracks = playback?.captions.orEmpty(),
+            selected = captionTrack,
+            onDismiss = { captionsOpen = false },
+            onPick = { track ->
+                captionsOpen = false
+                captionTrack = track
+                TubeSettingsStore.setShortsCaptionChoice(
+                    track?.languageCode?.ifBlank { "" } ?: "off",
+                )
             },
         )
     }
@@ -1305,6 +1392,8 @@ private fun TubeShortMoreSheet(
     onHideChannel: (channelId: String, channelName: String) -> Unit,
     onOpenChannel: (channelId: String, name: String) -> Unit,
     onDownload: (() -> Unit)? = null,
+    captionLabel: String? = null,
+    onCaptions: () -> Unit = {},
     speedLabel: String = "Normal",
     onSpeed: () -> Unit = {},
     qualityLabel: String? = null,
@@ -1419,6 +1508,21 @@ private fun TubeShortMoreSheet(
                     title = "Quality",
                     body = qualityLabel,
                     onTap = onQuality,
+                )
+            }
+            if (captionLabel != null) {
+                TubeShortMoreRow(
+                    icon = { tint ->
+                        Icon(
+                            Icons.Filled.ClosedCaption,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    },
+                    title = "Captions",
+                    body = captionLabel,
+                    onTap = onCaptions,
                 )
             }
             TubeShortMoreRow(
@@ -1653,5 +1757,88 @@ internal object TubeShortsMemory {
         this.homeTried = homeTried
         this.chainContinuation = chainContinuation
         this.chainDone = chainDone
+    }
+}
+
+/**
+ * Flow's Shorts captions page as its own sheet: Off, then every track
+ * the answer offers, a check on the one showing. A Short with none
+ * says so in Flow's words. Picking closes the sheet and the choice is
+ * remembered for the next reel.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TubeShortCaptionsSheet(
+    tracks: List<TubeCaptionTrack>,
+    selected: TubeCaptionTrack?,
+    onDismiss: () -> Unit,
+    onPick: (TubeCaptionTrack?) -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MhCard,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Text(
+                text = "Captions",
+                color = MhTextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+            if (tracks.isEmpty()) {
+                Text(
+                    text = "This Short has no captions",
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+            } else {
+                TubeShortCaptionRow(
+                    label = "Off",
+                    picked = selected == null,
+                    onTap = { onPick(null) },
+                )
+                tracks.forEach { track ->
+                    TubeShortCaptionRow(
+                        label = track.label,
+                        picked = track == selected,
+                        onTap = { onPick(track) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TubeShortCaptionRow(label: String, picked: Boolean, onTap: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onTap() }
+            .padding(vertical = 12.dp),
+    ) {
+        Text(
+            text = label,
+            color = MhTextPrimary,
+            fontSize = 15.sp,
+            modifier = Modifier.weight(1f),
+        )
+        if (picked) {
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = "Selected",
+                tint = MhTubeAccent,
+                modifier = Modifier.size(22.dp),
+            )
+        }
     }
 }
