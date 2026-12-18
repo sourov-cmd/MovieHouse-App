@@ -1070,6 +1070,30 @@ class TubeClientParseTest {
         assertEquals("CHARTS_TOKEN", home?.continuation)
     }
 
+
+    @Test
+    fun musicDuetRowJoinsArtistsAndNeverShowsTheJoiningMark() {
+        val el = Json.parseToJsonElement(
+            """
+            {"musicResponsiveListItemRenderer":{
+              "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
+                "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"duet1"}}}}}},
+              "flexColumns":[
+                {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Duet Song"}]}}},
+                {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                  {"text":"Artist A","navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistA"}}},
+                  {"text":" & "},
+                  {"text":"Artist B","navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistB"}}},
+                  {"text":" \u2022 "},{"text":"1.2M plays"}]}}}
+              ]}}
+            """.trimIndent(),
+        )
+        val song = TubeClient.parseMusicSong(el)
+        assertEquals("Artist A, Artist B", song?.artist)
+        assertEquals("1.2M plays", song?.album)
+        assertEquals("UCartistA", song?.artistBrowseId)
+    }
+
     private companion object {
         const val EXPLORE_NEWS_JSON = """
         {"header":{"pageHeaderRenderer":{"pageTitle":{"simpleText":"News"}}},

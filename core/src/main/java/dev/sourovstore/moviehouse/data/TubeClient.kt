@@ -2274,14 +2274,12 @@ object TubeClient {
                 columns.getOrNull(1)?.obj("text")?.arr("runs")
                     ?.mapNotNull { it as? JsonObject } ?: emptyList(),
             )
-            val secondLine = secondRuns.mapNotNull { it.str("text") }
-                .filterNot { it.trim() == "•" }
             val watch = listRow.obj("overlay")?.obj("musicItemThumbnailOverlayRenderer")
                 ?.obj("content")?.obj("musicPlayButtonRenderer")
                 ?.obj("playNavigationEndpoint")?.obj("watchEndpoint")
                 ?: listRow.obj("navigationEndpoint")?.obj("watchEndpoint")
             val videoId = watch?.str("videoId") ?: return null
-            val (artist, album, duration) = splitMusicSecondLine(secondLine)
+            val (artist, album, duration) = splitMusicSecondLine(secondRuns)
             val (artistBrowseId, albumBrowseId) = musicSecondLineIds(secondRuns)
             return TubeSong(
                 videoId = videoId,
@@ -2301,11 +2299,9 @@ object TubeClient {
                 card.obj("subtitle")?.arr("runs")
                     ?.mapNotNull { it as? JsonObject } ?: emptyList(),
             )
-            val subtitle = subtitleRuns.mapNotNull { it.str("text") }
-                .filterNot { it.trim() == "•" }
             val watch = card.obj("navigationEndpoint")?.obj("watchEndpoint")
             val videoId = watch?.str("videoId") ?: return null
-            val (artist, album, duration) = splitMusicSecondLine(subtitle)
+            val (artist, album, duration) = splitMusicSecondLine(subtitleRuns)
             val (artistBrowseId, albumBrowseId) = musicSecondLineIds(subtitleRuns)
             return TubeSong(
                 videoId = videoId,
@@ -2335,13 +2331,39 @@ object TubeClient {
             ?.obj("watchEndpointMusicConfig")?.str("musicVideoType") in
             setOf("MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_UGC")
 
-    /** The second line's runs → (artist, album, length), per [parseMusicSong]. */
-    private fun splitMusicSecondLine(runs: List<String>): Triple<String, String?, String?> {
-        val artist = runs.getOrNull(0) ?: ""
-        val duration = runs.lastOrNull()?.takeIf { DURATION_RE.matches(it) }
-        val middle = runs.drop(1).filterNot { it == duration }
-        return Triple(artist, middle.firstOrNull(), duration)
+    /**
+     * The second line's runs → (artist, album, length), per [parseMusicSong].
+     * Several artists stand before the first " • " joined by ", " / " & "
+     * runs of their own (Flow reads the artists off their links and never
+     * shows those joining marks); the marks are dropped here and the names
+     * joined with ", ", so a duet never reads "Artist • &". What follows
+     * the dot is the album or the play count; a trailing length is the
+     * length. A line with no dot keeps the old reading: first name, then
+     * album, then length.
+     */
+    private fun splitMusicSecondLine(runs: List<JsonObject>): Triple<String, String?, String?> {
+        fun text(run: JsonObject) = run.str("text")?.trim().orEmpty()
+        fun isMark(run: JsonObject) = text(run) in MUSIC_LINE_MARKS
+        val dot = runs.indexOfFirst { text(it) == "•" }
+        if (dot < 0) {
+            val names = runs.filterNot { isMark(it) }.map { text(it) }.filter { it.isNotEmpty() }
+            val duration = names.lastOrNull()?.takeIf { DURATION_RE.matches(it) }
+            val middle = names.drop(1).filterNot { it == duration }
+            return Triple(names.firstOrNull() ?: "", middle.firstOrNull(), duration)
+        }
+        val head = runs.take(dot).filterNot { isMark(it) }
+        val linked = head.filter { it.runBrowseId()?.startsWith("UC") == true }
+        val artist = (linked.ifEmpty { head }).map { text(it) }
+            .filter { it.isNotEmpty() }.joinToString(", ")
+        val tail = runs.drop(dot + 1).filterNot { isMark(it) }
+            .map { text(it) }.filter { it.isNotEmpty() }
+        val duration = tail.lastOrNull()?.takeIf { DURATION_RE.matches(it) }
+        val album = tail.firstOrNull { it != duration }
+        return Triple(artist, album, duration)
     }
+
+    /** The joining marks a music second line puts between its names. */
+    private val MUSIC_LINE_MARKS = setOf("•", ",", "&", "·")
 
     /**
      * The browse ids behind the second line's names: the first run's (the
@@ -2350,11 +2372,11 @@ object TubeClient {
      * elsewhere, leaves that id null — the name is then just text.
      */
     private fun musicSecondLineIds(runs: List<JsonObject>): Pair<String?, String?> {
-        val content = runs.filterNot { it.str("text")?.trim() == "•" }
-        val artistId = content.getOrNull(0)?.runBrowseId()
-        val duration = content.lastOrNull()?.str("text")?.takeIf { DURATION_RE.matches(it) }
-        val middle = content.drop(1).filterNot { it.str("text") == duration }
-        val albumId = middle.firstOrNull()?.runBrowseId()?.takeIf { it.startsWith("MPREb_") }
+        val content = runs.filterNot { it.str("text")?.trim() in MUSIC_LINE_MARKS }
+        val artistId = content.firstOrNull { it.runBrowseId()?.startsWith("UC") == true }
+            ?.runBrowseId() ?: content.getOrNull(0)?.runBrowseId()
+        val albumId = content.firstOrNull { it.runBrowseId()?.startsWith("MPREb_") == true }
+            ?.runBrowseId()
         return artistId to albumId
     }
 
@@ -2940,9 +2962,7 @@ object TubeClient {
             r.obj("longBylineText")?.arr("runs")
                 ?.mapNotNull { it as? JsonObject } ?: emptyList(),
         )
-        val byline = bylineRuns.mapNotNull { it.str("text") }
-            .filterNot { it.trim() == "•" }
-        val (artist, rawAlbum, _) = splitMusicSecondLine(byline)
+        val (artist, rawAlbum, _) = splitMusicSecondLine(bylineRuns)
         // The byline can end in the year instead of an album; a year is
         // not an album name and is not shown as one.
         val album = rawAlbum?.takeUnless { it.matches(Regex("\\d{4}")) }
@@ -2982,7 +3002,7 @@ object TubeClient {
         val subtitleRuns = columns.getOrNull(1)?.obj("text")?.arr("runs")
             ?: card?.obj("subtitle")?.arr("runs")
         var parts = subtitleRuns?.mapNotNull { (it as? JsonObject)?.str("text") }
-            ?.map { it.trim() }?.filter { it.isNotEmpty() && it != "•" }
+            ?.map { it.trim() }?.filter { it.isNotEmpty() && it !in MUSIC_LINE_MARKS }
             ?: emptyList()
         if (parts.size > 1 && parts.first() in MUSIC_BROWSE_KINDS) parts = parts.drop(1)
         val thumbnailUrl = listRow?.obj("thumbnail")?.obj("musicThumbnailRenderer")
@@ -3006,13 +3026,12 @@ object TubeClient {
      * artist is honestly called "Song" keeps its name.
      */
     private fun dropMusicTypePrefix(runs: List<JsonObject>): List<JsonObject> {
-        val content = runs.filterNot { it.str("text")?.trim() == "•" }
+        val content = runs.filterNot { it.str("text")?.trim() in MUSIC_LINE_MARKS }
         val first = content.firstOrNull()?.str("text")?.trim()
-        return if (content.size >= 3 && (first == "Song" || first == "Video")) {
-            content.drop(1)
-        } else {
-            runs
-        }
+        if (content.size < 3 || (first != "Song" && first != "Video")) return runs
+        val kindAt = runs.indexOfFirst { it.str("text")?.trim() == first }
+        val rest = runs.drop(kindAt + 1)
+        return if (rest.firstOrNull()?.str("text")?.trim() == "•") rest.drop(1) else rest
     }
 
     /**
@@ -3115,7 +3134,7 @@ object TubeClient {
         val subtitleRuns = columns.getOrNull(1)?.obj("text")?.arr("runs")
             ?: card?.obj("subtitle")?.arr("runs")
         var parts = subtitleRuns?.mapNotNull { (it as? JsonObject)?.str("text") }
-            ?.map { it.trim() }?.filter { it.isNotEmpty() && it != "•" }
+            ?.map { it.trim() }?.filter { it.isNotEmpty() && it !in MUSIC_LINE_MARKS }
             ?: emptyList()
         if (parts.size > 1 && parts.first() in MUSIC_BROWSE_KINDS) parts = parts.drop(1)
         val subtitle = parts.joinToString(" • ")
