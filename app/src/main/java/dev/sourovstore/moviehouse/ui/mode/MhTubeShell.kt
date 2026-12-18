@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
@@ -275,7 +276,10 @@ fun MhTubeShellScreen(
         // Top bar: the mode's own identity, then search and the way out.
         // (Mode switching moves into the profile in queue step 6; until then
         // this button is the only way back to MovieHouse besides Back.)
-        if (!inPip) {
+        // Search carries its own top bar (Flow's SearchTopBar); the
+        // shell identity bar stands aside while it is open - the
+        // 8dc65731 tour shot showed both bars stacked.
+        if (!inPip && !searchOpen) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -385,13 +389,15 @@ fun MhTubeShellScreen(
                 // a tap on a video row opens the watch page (a Short opens
                 // the reel at that video), a tap on a channel row opens the
                 // channel screen (fourth screen), Back closes it.
-                TubeSearchScreen(
-                    onOpenVideo = { video -> openHomeOrSearchVideo(video) },
-                    onOpenChannel = { channel -> onOpenChannel(channel.channelId, channel.name) },
-                    onOpenPlaylist = { playlist -> onOpenPlaylist(playlist.playlistId, playlist.title) },
-                    onOpenPost = onOpenPost,
-                    onBack = { searchOpen = false },
-                )
+                Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    TubeSearchScreen(
+                        onOpenVideo = { video -> openHomeOrSearchVideo(video) },
+                        onOpenChannel = { channel -> onOpenChannel(channel.channelId, channel.name) },
+                        onOpenPlaylist = { playlist -> onOpenPlaylist(playlist.playlistId, playlist.title) },
+                        onOpenPost = onOpenPost,
+                        onBack = { searchOpen = false },
+                    )
+                }
             } else if (tab == TubeTab.HOME) {
                 // The Home tab renders its real feed (step 5, first screen);
                 // a tap on a video row opens the watch page (second screen;
@@ -475,7 +481,7 @@ fun MhTubeShellScreen(
         // Settings pick (always by default, as this bar always was). The bar
         // pads itself above the system navigation bar (NavigationBar's own
         // window insets), so no manual bottom inset is added here.
-        if (!inPip) {
+        if (!inPip && !searchOpen) {
             NavigationBar(containerColor = MhBg) {
                 visibleTabs.forEach { entry ->
                     val selected = !searchOpen && tab == entry

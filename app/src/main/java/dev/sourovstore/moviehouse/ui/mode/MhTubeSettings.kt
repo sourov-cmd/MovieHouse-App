@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -150,6 +151,10 @@ fun TubeSettingsScreen(
         Modifier
             .fillMaxSize()
             .background(MhBg)
+            // Settings stands alone (no shell top bar above it), so it
+            // must clear the status bar itself - the 8dc65731 tour shot
+            // showed the back arrow drawn over the clock.
+            .statusBarsPadding()
             .verticalScroll(rememberScrollState()),
     ) {
         // Top bar: back, then the page's name — the shell's own shape.
