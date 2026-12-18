@@ -1571,11 +1571,6 @@ fun TubeWatchScreen(
                         tint = if (sleepMinutes > 0) MhTubeAccent else Color.White,
                         onClick = { cycleSleep() },
                     )
-                    TubeOverlayIconButton(
-                        icon = Icons.Outlined.ChatBubbleOutline,
-                        description = "Comments",
-                        onClick = { commentsSheetOpen = true },
-                    )
                     if (TubeSettingsStore.overlayLockButton) {
                         TubeOverlayIconButton(
                             icon = Icons.Rounded.Lock,
