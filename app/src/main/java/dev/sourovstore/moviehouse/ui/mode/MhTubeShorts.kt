@@ -20,6 +20,8 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -42,6 +44,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -112,6 +117,7 @@ import dev.sourovstore.moviehouse.data.TubeLikeStore
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubeCaptionTrack
 import dev.sourovstore.moviehouse.data.TubePlayback
+import dev.sourovstore.moviehouse.data.TubeStream
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.common.PauseWhenAway
@@ -499,6 +505,7 @@ private fun TubeShortPage(
     var moreOpen by remember(video.videoId) { mutableStateOf(false) }
     var downloadOpen by remember(video.videoId) { mutableStateOf(false) }
     var captionsOpen by remember(video.videoId) { mutableStateOf(false) }
+    var qualityOpen by remember(video.videoId) { mutableStateOf(false) }
     // Captions for this reel (Flow): the language last picked for a
     // Short comes back by itself; off stays off. The pick rides in
     // the media source, exactly as on the watch page.
@@ -541,6 +548,12 @@ private fun TubeShortPage(
     // opened it, when only the height is honestly known.
     var qualityPickedLabel by remember(video.videoId) {
         mutableStateOf<String?>(null)
+    }
+    // The picked form itself, so the quality list can check it; null
+    // while Auto opened the reel (the list then checks the tallest
+    // offered form, the one Auto is honestly nearest).
+    var qualityPickedItag by remember(video.videoId) {
+        mutableStateOf<Int?>(null)
     }
     // The rail counts (Flow): Like and Comments carry YouTube's printed
     // counts once the reel overlay answers; until then the plain words.
@@ -1351,34 +1364,38 @@ private fun TubeShortPage(
                 ?: playback?.muxedStreams?.maxOfOrNull { it.height })
                 ?.let { "${it}p" },
             onQuality = {
-                val pb = playback
-                if (pb != null) {
-                    val heights = pb.muxedStreams
-                        .filter { TubeDecoderCheck.offers(it) }
-                        .ifEmpty { pb.muxedStreams }
-                        .groupBy { it.height }
-                        .entries.sortedByDescending { it.key }
-                    if (heights.size > 1) {
-                        val current = qualityHeight ?: heights.first().key
-                        val idx = heights.indexOfFirst { it.key == current }
-                        val next = heights[(idx + 1) % heights.size]
-                        val stream = next.value.maxByOrNull { it.bitrate }
-                        if (stream != null) {
-                            qualityHeight = next.key
-                            qualityPickedLabel = stream.qualityOptionLabel
-                            val at = player.currentPosition
-                            tubeMediaSource(pb, stream, captionTrack)?.let { source ->
-                                player.setMediaSource(source, at)
-                                player.prepare()
-                                player.playWhenReady =
-                                    isCurrent && !userPaused
-                            }
-                        }
-                        moreOpen = false
-                    }
-                }
+                // Flow opens the Quality page; it does not cycle.
+                moreOpen = false
+                qualityOpen = true
             },
         )
+    }
+    if (qualityOpen && isCurrent) {
+        playback?.let { pb ->
+            TubeShortQualitySheet(
+                streams = pb.muxedStreams
+                    .filter { TubeDecoderCheck.offers(it) }
+                    .ifEmpty { pb.muxedStreams },
+                pickedItag = qualityPickedItag,
+                onDismiss = { qualityOpen = false },
+                onBack = {
+                    qualityOpen = false
+                    moreOpen = true
+                },
+                onPick = { stream ->
+                    qualityOpen = false
+                    qualityHeight = stream.height
+                    qualityPickedLabel = stream.qualityOptionLabel
+                    qualityPickedItag = stream.itag
+                    val at = player.currentPosition
+                    tubeMediaSource(pb, stream, captionTrack)?.let { source ->
+                        player.setMediaSource(source, at)
+                        player.prepare()
+                        player.playWhenReady = isCurrent && !userPaused
+                    }
+                },
+            )
+        }
     }
     if (captionsOpen && isCurrent) {
         TubeShortCaptionsSheet(
@@ -2003,6 +2020,187 @@ private fun TubeShortCaptionRow(label: String, picked: Boolean, onTap: () -> Uni
                 tint = MhTubeAccent,
                 modifier = Modifier.size(22.dp),
             )
+        }
+    }
+}
+
+/**
+ * Flow's Shorts Quality page as its own sheet: header with a back
+ * arrow to the More sheet, the word Quality and a close mark; then
+ * every offered form tallest first — plain checked rows, or, when
+ * the grouped selector setting is on, one row per resolution with
+ * codec chips inside (label 84dp, 12dp gap, picked row in the
+ * accent). No Auto row, as in Flow's Shorts list; the form playing
+ * carries the check. Picking reloads the reel at that form and
+ * closes the sheet.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TubeShortQualitySheet(
+    streams: List<TubeStream>,
+    pickedItag: Int?,
+    onDismiss: () -> Unit,
+    onBack: () -> Unit,
+    onPick: (TubeStream) -> Unit,
+) {
+    val forms = streams
+        .sortedWith(
+            compareByDescending<TubeStream> { it.height }
+                .thenBy { it.isHdr }
+                .thenBy { it.codecRank }
+                .thenByDescending { it.bitrate },
+        )
+        .distinctBy { Triple(it.qualityLabel, it.codecLabel, it.isHdr) }
+    val checkedItag = pickedItag ?: forms.firstOrNull()?.itag
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MhCard,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { onBack() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Text(
+                    text = "Quality",
+                    color = MhTextPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { onDismiss() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = "Close",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            if (forms.isEmpty()) {
+                Text(
+                    text = "No other quality is offered for this Short.",
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+            } else if (TubeSettingsStore.groupedQualitySelector) {
+                forms.groupBy { it.height }.entries
+                    .sortedByDescending { it.key }
+                    .forEach { (_, group) ->
+                        val rowPicked = group.any { it.itag == checkedItag }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = (group.first().qualityLabel
+                                    ?: "${group.first().height}p")
+                                    .replace(
+                                        Regex("(?i)\\s*HDR\\s*$"), "",
+                                    ),
+                                color = if (rowPicked) {
+                                    MhTubeAccent
+                                } else {
+                                    MhTextPrimary
+                                },
+                                fontSize = 15.sp,
+                                fontWeight = if (rowPicked) {
+                                    FontWeight.SemiBold
+                                } else {
+                                    FontWeight.Normal
+                                },
+                                maxLines = 1,
+                                modifier = Modifier.width(84.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Row(
+                                Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(rememberScrollState()),
+                            ) {
+                                group.forEach { stream ->
+                                    val picked = stream.itag == checkedItag
+                                    Box(
+                                        Modifier
+                                            .padding(end = 8.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(
+                                                if (picked) {
+                                                    MhTubeAccent
+                                                } else {
+                                                    MhBg
+                                                },
+                                            )
+                                            .clickable { onPick(stream) }
+                                            .padding(
+                                                horizontal = 12.dp,
+                                                vertical = 6.dp,
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = stream.codecLabel +
+                                                if (stream.isHdr) {
+                                                    " HDR"
+                                                } else {
+                                                    ""
+                                                },
+                                            color = if (picked) {
+                                                Color.White
+                                            } else {
+                                                MhTextPrimary
+                                            },
+                                            fontSize = 13.sp,
+                                            fontWeight = if (picked) {
+                                                FontWeight.Bold
+                                            } else {
+                                                FontWeight.Normal
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+            } else {
+                forms.forEach { stream ->
+                    TubeShortCaptionRow(
+                        label = stream.qualityOptionLabel,
+                        picked = stream.itag == checkedItag,
+                        onTap = { onPick(stream) },
+                    )
+                }
+            }
         }
     }
 }
