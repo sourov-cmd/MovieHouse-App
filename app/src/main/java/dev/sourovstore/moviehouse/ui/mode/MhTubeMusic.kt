@@ -188,6 +188,19 @@ fun TubeMusicScreen(
     var loading by remember { mutableStateOf(home == null && !TubeMusicMemory.failed) }
     var failed by remember { mutableStateOf(TubeMusicMemory.failed) }
     var paging by remember { mutableStateOf(false) }
+    // The moods tiles on the home (Flow): the first category's buttons
+    // under the Moods & genres header, each opening its mood page.
+    var moodTiles by remember {
+        mutableStateOf<List<dev.sourovstore.moviehouse.data.TubeMoodItem>>(
+            emptyList(),
+        )
+    }
+    LaunchedEffect(Unit) {
+        if (moodTiles.isEmpty()) {
+            moodTiles = TubeClient.musicMoods()
+                ?.firstOrNull()?.items.orEmpty()
+        }
+    }
 
     // The song now playing (or trying to): the bar shows while this is
     // set. The queue is the shelf it was tapped in.
@@ -549,6 +562,49 @@ fun TubeMusicScreen(
                     contentDescription = "Moods & genres",
                     tint = MhTextSecondary,
                 )
+            }
+            if (moodTiles.isNotEmpty()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 8.dp),
+                ) {
+                    items(moodTiles, key = { it.browseId + it.title }) { mood ->
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MhCard)
+                                .clickable {
+                                    onOpenSeeAll(
+                                        mood.browseId,
+                                        mood.params,
+                                        mood.title,
+                                    )
+                                }
+                                .padding(end = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier
+                                    .width(6.dp)
+                                    .height(36.dp)
+                                    .background(
+                                        mood.stripeColor
+                                            ?.let { Color(it.toInt()) }
+                                            ?: MhTubeAccent,
+                                    ),
+                            )
+                            Text(
+                                text = mood.title,
+                                color = MhTextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                modifier = Modifier.padding(start = 10.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
         Box(
