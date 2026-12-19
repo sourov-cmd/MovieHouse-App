@@ -3514,7 +3514,11 @@ object TubeClient {
         val channelId = avatar?.obj("rendererContext")?.obj("commandContext")
             ?.obj("onTap")?.obj("innertubeCommand")?.obj("browseEndpoint")
             ?.str("browseId")?.takeIf { it.isNotBlank() }
+        // A playlist or Mix poster can stand one level deeper, under
+        // the collection thumbnail's primary picture.
         val poster = lockup.obj("contentImage")?.obj("thumbnailViewModel")
+            ?: lockup.obj("contentImage")?.obj("collectionThumbnailViewModel")
+                ?.obj("primaryThumbnail")?.obj("thumbnailViewModel")
         val thumbnailUrl = poster?.obj("image")?.bestSourceUrl()
         // Metadata rows: [channel], [views (play-arrow icon), age], and a
         // badges row. A channel grid's row drops the channel and starts
@@ -3545,7 +3549,10 @@ object TubeClient {
         val badges = poster?.arr("overlays").orEmpty()
             .mapNotNull { it as? JsonObject }
             .flatMap { overlay ->
-                overlay.obj("thumbnailBottomOverlayViewModel")?.arr("badges")
+                // The badge row stands in either overlay shape.
+                (overlay.obj("thumbnailBottomOverlayViewModel")?.arr("badges")
+                    ?: overlay.obj("thumbnailOverlayBadgeViewModel")
+                        ?.arr("thumbnailBadges"))
                     .orEmpty().mapNotNull { it as? JsonObject }
             }
             .mapNotNull { it.obj("thumbnailBadgeViewModel") }
@@ -3562,6 +3569,22 @@ object TubeClient {
             ?.dropWhile { it !== viewsPart }?.getOrNull(1)
             ?.let { partText(it) }
         val allParts = rows.flatten().mapNotNull { partText(it) }
+        // A playlist or Mix's printed labels: the first metadata part
+        // is the byline (the channel, or the artists a Mix draws on),
+        // the rest are its details. The "View full playlist" part
+        // links to the playlist page the whole card opens, so it is
+        // left out whatever the language — told by its link, whose
+        // browse id carries the playlist-page prefix.
+        fun linksToPlaylistPage(part: JsonObject): Boolean =
+            part.obj("text")?.arr("commandRuns")?.firstOrNull()
+                ?.let { it as? JsonObject }?.obj("onTap")
+                ?.obj("innertubeCommand")?.obj("browseEndpoint")
+                ?.str("browseId")?.startsWith("VL") == true
+        val labelParts = rows.flatten()
+            .filterNot { linksToPlaylistPage(it) }
+            .mapNotNull { partText(it) }
+        val delimiter = meta?.obj("metadata")
+            ?.obj("contentMetadataViewModel")?.str("delimiter") ?: " \u2022 "
         return when (lockup.str("contentType")) {
             "LOCKUP_CONTENT_TYPE_VIDEO", "LOCKUP_CONTENT_TYPE_SHORTS" ->
                 TubeFeedItem.Video(
@@ -3586,11 +3609,20 @@ object TubeClient {
                     TubePlaylist(
                         playlistId = id,
                         title = title,
-                        channelName = channelName,
+                        channelName = labelParts.firstOrNull()
+                            ?: channelName,
                         thumbnailUrl = thumbnailUrl,
                         videoCountText = allParts.firstOrNull {
                             it.contains("video", ignoreCase = true)
                         },
+                        badgeText = badges.firstNotNullOfOrNull {
+                            it.str("text")?.takeIf { text ->
+                                text.isNotBlank()
+                            }
+                        },
+                        detailsText = labelParts.drop(1)
+                            .joinToString(delimiter)
+                            .takeIf { it.isNotEmpty() },
                     ),
                 )
             "LOCKUP_CONTENT_TYPE_CHANNEL" -> TubeFeedItem.Channel(

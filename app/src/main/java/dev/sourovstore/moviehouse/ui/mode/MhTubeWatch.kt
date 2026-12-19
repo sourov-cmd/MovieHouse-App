@@ -94,6 +94,7 @@ import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.WbTwilight
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -181,7 +182,9 @@ import dev.sourovstore.moviehouse.data.TubeNoteStore
 import dev.sourovstore.moviehouse.data.TubeNoteSubject
 import dev.sourovstore.moviehouse.data.TubePlayback
 import dev.sourovstore.moviehouse.data.TubeReaction
+import dev.sourovstore.moviehouse.data.TubePlaylist
 import dev.sourovstore.moviehouse.data.TubeRelatedCollection
+import dev.sourovstore.moviehouse.data.tubePlaylistBadgeText
 import dev.sourovstore.moviehouse.data.TubeReactionStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeTranslation
@@ -2788,8 +2791,17 @@ fun TubeWatchScreen(
                                 item(key = collection.key) {
                                     when (collection) {
                                         is TubeRelatedCollection.PlaylistCard ->
-                                            TubePlaylistRow(
-                                                collection.playlist,
+                                            TubeRelatedPlaylistCard(
+                                                playlist =
+                                                    collection.playlist,
+                                                // The card takes the
+                                                // shape of the video
+                                                // cards around it:
+                                                // stacked under Full
+                                                // Width, a row under
+                                                // Compact or the grid.
+                                                stacked = !relatedGrid &&
+                                                    !relatedCompact,
                                             ) {
                                                 onOpenPlaylist(
                                                     collection.playlist
@@ -3681,6 +3693,166 @@ private fun TubeCaptionRow(
 }
 
 /** One related video: small thumbnail, title, channel and views — tap opens it. Its three-dot menu carries the local hides, like a Home row. */
+/**
+ * A playlist or Mix among the related videos, drawn like the video
+ * cards around it: YouTube's own badge ("Mix", "25 videos") with the
+ * playlist mark where a video shows its length, then the title, the
+ * byline and the details lines YouTube sent. No menu button stands
+ * here, but its room does, so the text wraps where the videos' text
+ * wraps.
+ */
+@Composable
+private fun TubeRelatedPlaylistCard(
+    playlist: TubePlaylist,
+    stacked: Boolean,
+    onOpen: () -> Unit,
+) {
+    val badge = tubePlaylistBadgeText(playlist)
+    val byline = playlist.channelName.takeIf { it.isNotBlank() }
+    val details = playlist.detailsText?.takeIf { it.isNotBlank() }
+    if (stacked) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clickable { onOpen() }
+                .padding(horizontal = 12.dp),
+        ) {
+            TubeRelatedPlaylistThumb(playlist, badge, 12)
+            Row(Modifier.padding(12.dp)) {
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = playlist.title,
+                        color = MhTextPrimary,
+                        fontSize = 16.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val line = listOfNotNull(byline, details)
+                        .joinToString(" \u2022 ")
+                    if (line.isNotEmpty()) {
+                        Text(
+                            text = line,
+                            color = MhTextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(40.dp))
+            }
+        }
+    } else {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { onOpen() }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Box(Modifier.width(168.dp)) {
+                TubeRelatedPlaylistThumb(playlist, badge, 8)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = playlist.title,
+                    color = MhTextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(6.dp))
+                if (byline != null) {
+                    Text(
+                        text = byline,
+                        color = MhTextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (details != null) {
+                    Text(
+                        text = details,
+                        color = MhTextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.width(40.dp))
+        }
+    }
+}
+
+@Composable
+private fun TubeRelatedPlaylistThumb(
+    playlist: TubePlaylist,
+    badge: String?,
+    cornerDp: Int,
+) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(cornerDp.dp))
+            .background(MhCard),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!playlist.thumbnailUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = playlist.thumbnailUrl,
+                contentDescription = playlist.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
+                contentDescription = null,
+                tint = MhTextSecondary,
+                modifier = Modifier.size(32.dp),
+            )
+        }
+        if (!badge.isNullOrBlank()) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = badge,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun TubeRelatedRow(
     video: TubeVideo,

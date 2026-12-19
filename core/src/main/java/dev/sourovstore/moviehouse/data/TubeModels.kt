@@ -40,7 +40,33 @@ data class TubePlaylist(
     val channelName: String,
     val thumbnailUrl: String?,
     val videoCountText: String?,
+    /**
+     * YouTube's own thumbnail badge for this playlist or Mix ("Mix",
+     * "25 videos"), where a video shows its length. Null when the row
+     * sent none; the card then falls back to the known count.
+     */
+    val badgeText: String? = null,
+    /**
+     * The metadata lines under the byline ([channelName]), joined as
+     * YouTube sent them — never the "View full playlist" link, which
+     * the whole card already opens. Null when there are none.
+     */
+    val detailsText: String? = null,
 )
+
+/**
+ * The badge a playlist card prints on its thumbnail: YouTube's own
+ * badge when the row sent one, else the known video count worded as
+ * a count ("1 video", "25 videos"; a count already worded stands as
+ * sent). Null when neither is known — no badge is invented.
+ */
+fun tubePlaylistBadgeText(playlist: TubePlaylist): String? {
+    playlist.badgeText?.takeIf { it.isNotBlank() }?.let { return it }
+    val count = playlist.videoCountText?.trim()?.takeIf { it.isNotEmpty() }
+        ?: return null
+    val number = count.replace(",", "").toLongOrNull() ?: return count
+    return if (number == 1L) "1 video" else "$number videos"
+}
 
 /** One row of a feed: a video, a channel, a playlist, or a search strip. */
 sealed interface TubeFeedItem {

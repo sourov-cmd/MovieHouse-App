@@ -115,6 +115,15 @@ class TubeClientParseTest {
         val playlist = (feed?.items?.get(2) as TubeFeedItem.Playlist).playlist
         assertEquals("PLlockup", playlist.playlistId)
         assertEquals("12 videos", playlist.videoCountText)
+        // A Mix lockup: the poster stands under the collection
+        // thumbnail, YouTube's own "Mix" badge on it, the artists as
+        // the byline, and the "View full playlist" link left out of
+        // the details the card prints.
+        assertEquals("https://x/pl.jpg", playlist.thumbnailUrl)
+        assertEquals("Mix", playlist.badgeText)
+        assertEquals("Mix", tubePlaylistBadgeText(playlist))
+        assertEquals("Lockup Channel", playlist.channelName)
+        assertEquals("12 videos", playlist.detailsText)
 
         val channel = (feed?.items?.get(3) as TubeFeedItem.Channel).channel
         assertEquals("UCchanlockup", channel.channelId)
@@ -337,6 +346,9 @@ class TubeClientParseTest {
         val playlist = collections[0] as TubeRelatedCollection.PlaylistCard
         assertEquals(1, playlist.position)
         assertEquals("PLmix1", playlist.playlist.playlistId)
+        // The older playlist shape sends a bare count; the badge words
+        // it as a count, as Flow's known-count fallback does.
+        assertEquals("25 videos", tubePlaylistBadgeText(playlist.playlist))
         val shelf = collections[1] as TubeRelatedCollection.ShortsShelf
         assertEquals(1, shelf.position)
         assertEquals(listOf("short1"), shelf.shorts.map { it.videoId })
@@ -2090,13 +2102,19 @@ const val MUSIC_MOODS_JSON = """
             }}}},
             {"richItemRenderer":{"content":{"lockupViewModel":{
               "contentId":"PLlockup","contentType":"LOCKUP_CONTENT_TYPE_PLAYLIST",
-              "contentImage":{"thumbnailViewModel":{"image":{"sources":[
-                {"url":"https://x/pl.jpg","width":168,"height":94}]}}},
+              "contentImage":{"collectionThumbnailViewModel":{"primaryThumbnail":
+                {"thumbnailViewModel":{"image":{"sources":[
+                  {"url":"https://x/pl.jpg","width":168,"height":94}]},
+                 "overlays":[{"thumbnailOverlayBadgeViewModel":{"thumbnailBadges":[
+                   {"thumbnailBadgeViewModel":{"text":"Mix"}}]}}]}}}},
               "metadata":{"lockupMetadataViewModel":{
                 "title":{"content":"Lockup playlist"},
                 "metadata":{"contentMetadataViewModel":{"metadataRows":[
                   {"metadataParts":[{"text":{"content":"Lockup Channel"}}]},
-                  {"metadataParts":[{"text":{"content":"12 videos"}}]}
+                  {"metadataParts":[{"text":{"content":"12 videos"}}]},
+                  {"metadataParts":[{"text":{"content":"View full playlist",
+                    "commandRuns":[{"onTap":{"innertubeCommand":
+                      {"browseEndpoint":{"browseId":"VLPLlockup"}}}}]}}]}
                 ]}}
               }}
             }}}},
