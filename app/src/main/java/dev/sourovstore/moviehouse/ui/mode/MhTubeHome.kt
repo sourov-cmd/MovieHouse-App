@@ -32,6 +32,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
@@ -968,6 +971,156 @@ internal fun rememberTubeDisplayTitle(videoId: String, fallback: String): String
 }
 
 @Composable
+
+/**
+ * Flow's video quick-actions bottom sheet, in our own code: header
+ * with thumbnail, title and channel, then Save, Share, and the feed
+ * rows in Flow's order — I want more like this, Not interested, Mark
+ * as watched, Don't show this channel, View channel.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TubeVideoQuickActionsSheet(
+    video: TubeVideo,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+    onOpenChannel: ((TubeChannel) -> Unit)? = null,
+    onHideNotice: ((TubeHiddenNotice) -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val channelId = video.channelId?.takeIf { it.isNotBlank() }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MhSurface,
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!video.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = video.thumbnailUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(width = 96.dp, height = 54.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MhCard),
+                )
+                Spacer(Modifier.width(12.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = video.title,
+                    color = MhTextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = video.channelName,
+                    color = MhTextSecondary,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        TubeQuickActionRow("Save to playlist") { onSave() }
+        TubeQuickActionRow("Share") {
+            onDismiss()
+            val link = if (video.isShort) {
+                "https://www.youtube.com/shorts/${video.videoId}"
+            } else {
+                "https://www.youtube.com/watch?v=${video.videoId}"
+            }
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, link)
+            }
+            context.startActivity(Intent.createChooser(share, "Share video"))
+        }
+        TubeQuickActionRow("I want more like this") {
+            onDismiss()
+            TubeInterestStore.markInterested(video.channelName)
+            android.widget.Toast.makeText(
+                context,
+                "Got it! You'll see more content like this.",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+        if (onHideNotice != null) {
+            TubeQuickActionRow("Not interested") {
+                onDismiss()
+                TubeHiddenStore.hideVideo(video.videoId)
+                onHideNotice(
+                    TubeHiddenNotice(
+                        text = "Video hidden on this phone",
+                        videoId = video.videoId,
+                    ),
+                )
+            }
+        }
+        val watched = TubeHistoryStore.isWatched(video.videoId)
+        TubeQuickActionRow(
+            if (watched) "Mark as unwatched" else "Mark as watched",
+        ) {
+            onDismiss()
+            if (watched) {
+                TubeHistoryStore.markUnwatched(video.videoId)
+                android.widget.Toast.makeText(
+                    context, "Marked as unwatched",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            } else {
+                TubeHistoryStore.markWatched(
+                    videoId = video.videoId,
+                    title = video.title,
+                    channelName = video.channelName,
+                    thumbnailUrl = video.thumbnailUrl,
+                    durationMs = TubeArtworkMatch
+                        .durationSeconds(video.durationText) * 1000L,
+                )
+                android.widget.Toast.makeText(
+                    context, "Marked as watched",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+        if (onHideNotice != null && channelId != null) {
+            TubeQuickActionRow("Don't show this channel") {
+                onDismiss()
+                TubeHiddenStore.hideChannel(channelId, video.channelName)
+                onHideNotice(
+                    TubeHiddenNotice(
+                        text = "Channel hidden on this phone",
+                        channelId = channelId,
+                    ),
+                )
+            }
+        }
+        if (onOpenChannel != null && channelId != null) {
+            TubeQuickActionRow("View channel") {
+                onDismiss()
+                onOpenChannel(
+                    TubeChannel(
+                        channelId = channelId,
+                        name = video.channelName,
+                        thumbnailUrl = video.channelAvatarUrl,
+                        subscriberText = null,
+                        videoCountText = null,
+                    ),
+                )
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
 internal fun TubeVideoRow(
     video: TubeVideo,
     onOpenChannel: ((TubeChannel) -> Unit)? = null,
@@ -1101,93 +1254,17 @@ internal fun TubeVideoRow(
                         modifier = Modifier.size(20.dp),
                     )
                 }
-                DropdownMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
-                    modifier = Modifier.background(MhSurface),
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Save to playlist", color = MhTextPrimary, fontSize = 14.sp) },
-                        onClick = {
+                if (menuOpen) {
+                    TubeVideoQuickActionsSheet(
+                        video = video,
+                        onDismiss = { menuOpen = false },
+                        onSave = {
                             menuOpen = false
                             saveOpen = true
                         },
+                        onOpenChannel = onOpenChannel,
+                        onHideNotice = onHideNotice,
                     )
-                    DropdownMenuItem(
-                        text = { Text("Share", color = MhTextPrimary, fontSize = 14.sp) },
-                        onClick = {
-                            menuOpen = false
-                            val link = if (video.isShort) {
-                                "https://www.youtube.com/shorts/${video.videoId}"
-                            } else {
-                                "https://www.youtube.com/watch?v=${video.videoId}"
-                            }
-                            val share = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, link)
-                            }
-                            context.startActivity(Intent.createChooser(share, "Share video"))
-                        },
-                    )
-                    TubeInterestedMenuItem(
-                        channelName = video.channelName,
-                        onDone = { menuOpen = false },
-                    )
-                    TubeMarkWatchedMenuItem(
-                        videoId = video.videoId,
-                        title = video.title,
-                        channelName = video.channelName,
-                        thumbnailUrl = video.thumbnailUrl,
-                        durationText = video.durationText,
-                        onDone = { menuOpen = false },
-                    )
-                    if (onHideNotice != null) {
-                        DropdownMenuItem(
-                            text = { Text("Not interested", color = MhTextPrimary, fontSize = 14.sp) },
-                            onClick = {
-                                menuOpen = false
-                                TubeHiddenStore.hideVideo(video.videoId)
-                                onHideNotice(
-                                    TubeHiddenNotice(
-                                        text = "Video hidden on this phone",
-                                        videoId = video.videoId,
-                                    ),
-                                )
-                            },
-                        )
-                        if (channelId != null) {
-                            DropdownMenuItem(
-                                text = { Text("Don't show this channel", color = MhTextPrimary, fontSize = 14.sp) },
-                                onClick = {
-                                    menuOpen = false
-                                    TubeHiddenStore.hideChannel(channelId, video.channelName)
-                                    onHideNotice(
-                                        TubeHiddenNotice(
-                                            text = "Channel hidden on this phone",
-                                            channelId = channelId,
-                                        ),
-                                    )
-                                },
-                            )
-                        }
-                    }
-                    if (onOpenChannel != null && channelId != null) {
-                        DropdownMenuItem(
-                            text = { Text("View channel", color = MhTextPrimary, fontSize = 14.sp) },
-                            onClick = {
-                                menuOpen = false
-                                onOpenChannel(
-                                    TubeChannel(
-                                        channelId = channelId,
-                                        name = video.channelName,
-                                        thumbnailUrl = video.channelAvatarUrl,
-                                        subscriberText = null,
-                                        videoCountText = null,
-                                    ),
-                                )
-                            },
-                        )
-                    }
                 }
             }
         }
@@ -1485,6 +1562,22 @@ private fun TubeMixEmpty(
  * the Home mixes, and the toast answers in Flow's words.
  */
 @Composable
+@Composable
+internal fun TubeQuickActionRow(
+    label: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = MhTextPrimary, fontSize = 15.sp)
+    }
+}
+
 internal fun TubeInterestedMenuItem(channelName: String, onDone: () -> Unit) {
     val context = LocalContext.current
     DropdownMenuItem(
