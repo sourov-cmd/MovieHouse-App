@@ -196,6 +196,17 @@ data class TubeShortsPage(
     val continuation: String?,
 )
 
+/**
+ * The counts a Short's rail shows under Like and Comments, as YouTube
+ * prints them ("12K", "345"), from the reel overlay answer
+ * (`reel/reel_item_watch`). Either is null when the answer carries no
+ * count; the rail then keeps its plain word, never an invented number.
+ */
+data class TubeShortsOverlay(
+    val likeCountText: String?,
+    val commentCountText: String?,
+)
+
 /** One stream from the player answer: a plain URL the player can open as-is. */
 data class TubeStream(
     val itag: Int,

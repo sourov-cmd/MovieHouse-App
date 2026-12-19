@@ -479,6 +479,47 @@ object TubeClient {
         return android?.takeIf { it.shorts.isNotEmpty() } ?: ios ?: android
     }
 
+    /**
+     * The Like and Comments counts for the Short on screen (Flow's reel
+     * overlay): one `reel/reel_item_watch` for that reel, player answer
+     * disabled so the reply stays small. The counts are read wherever
+     * the answer prints them — the legacy like button and the comment
+     * count text — and either may be missing. Null when neither stands.
+     */
+    suspend fun shortsOverlay(videoId: String): TubeShortsOverlay? {
+        val extra = "\"playerRequest\":{\"videoId\":${q(videoId)}}," +
+            "\"disablePlayerResponse\":true"
+        val root = post("reel/reel_item_watch", TubeIdentity.WEB, extra) ?: return null
+        val like = findText(root, "likeCountText")
+            ?: findObject(root, "likeButtonRenderer")?.obj("likeCountText")?.text()
+        val comments = findText(root, "commentCountText")
+            ?: findObject(root, "commentCount")?.text()
+        if (like.isNullOrBlank() && comments.isNullOrBlank()) return null
+        return TubeShortsOverlay(
+            likeCountText = like?.takeIf { it.isNotBlank() },
+            commentCountText = comments?.takeIf { it.isNotBlank() },
+        )
+    }
+
+    /** First object anywhere in the tree standing under [key]. */
+    private fun findObject(node: JsonObject, key: String): JsonObject? {
+        node.obj(key)?.let { return it }
+        for (value in node.values) {
+            when (value) {
+                is JsonObject -> findObject(value, key)?.let { return it }
+                is JsonArray -> for (item in value) {
+                    (item as? JsonObject)?.let { findObject(it, key) }?.let { return it }
+                }
+                else -> Unit
+            }
+        }
+        return null
+    }
+
+    /** First printed text anywhere in the tree standing under [key]. */
+    private fun findText(node: JsonObject, key: String): String? =
+        findObject(node, key)?.text()
+
     /** The seedless reel chain's first page: YouTube's own token for it. */
     private const val SHORTS_FIRST_PAGE = "CA8%3D"
     private const val MUSIC_VIDEO_KNOWN_CAP = 300

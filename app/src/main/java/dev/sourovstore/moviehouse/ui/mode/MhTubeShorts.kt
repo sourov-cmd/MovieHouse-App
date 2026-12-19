@@ -507,6 +507,16 @@ private fun TubeShortPage(
     var durationMs by remember(video.videoId) { mutableLongStateOf(0L) }
     var seekFraction by remember(video.videoId) { mutableStateOf<Float?>(null) }
     var qualityHeight by remember(video.videoId) { mutableStateOf<Int?>(null) }
+    // The rail counts (Flow): Like and Comments carry YouTube's printed
+    // counts once the reel overlay answers; until then the plain words.
+    var overlay by remember(video.videoId) {
+        mutableStateOf<dev.sourovstore.moviehouse.data.TubeShortsOverlay?>(null)
+    }
+    LaunchedEffect(isCurrent, video.videoId) {
+        if (isCurrent && overlay == null) {
+            overlay = TubeClient.shortsOverlay(video.videoId)
+        }
+    }
     LaunchedEffect(indicatorVisible) {
         if (indicatorVisible) {
             delay(600)
@@ -1055,7 +1065,7 @@ private fun TubeShortPage(
                 TubeShortRailAction(
                     icon = if (liked) Icons.Filled.ThumbUp
                         else Icons.Outlined.ThumbUp,
-                    label = "Like",
+                    label = overlay?.likeCountText ?: "Like",
                     tint = if (liked) MhTubeAccent else Color.White,
                 ) {
                     TubeLikeStore.toggle(
@@ -1066,7 +1076,7 @@ private fun TubeShortPage(
                 }
                 TubeShortRailAction(
                     icon = Icons.Outlined.ChatBubbleOutline,
-                    label = "Comments",
+                    label = overlay?.commentCountText ?: "Comments",
                 ) {
                     if (isCurrent) commentsOpen = true
                 }
