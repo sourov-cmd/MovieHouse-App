@@ -1841,7 +1841,7 @@ private fun TubeSearchShortCard(video: TubeVideo, onOpen: () -> Unit) {
         if (video.title.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
             Text(
-                text = video.title,
+                text = rememberTubeDisplayTitle(video),
                 color = MhTextPrimary,
                 fontSize = 14.sp,
                 lineHeight = 18.sp,
@@ -2329,7 +2329,7 @@ internal fun TubeSearchGridCard(video: TubeVideo, onOpen: () -> Unit) {
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            text = video.title,
+            text = rememberTubeDisplayTitle(video),
             color = MhTextPrimary,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,

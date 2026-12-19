@@ -1494,8 +1494,10 @@ fun TubeWatchScreen(
                         Modifier.weight(1f).clickable { descriptionOpen = true },
                     ) {
                         Text(
-                            text = playback?.title?.ifBlank { titleHint }
-                                ?: titleHint,
+                            text = rememberTubeDisplayTitle(
+                                videoId,
+                                playback?.title?.ifBlank { titleHint } ?: titleHint,
+                            ),
                             color = Color.White,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -2218,7 +2220,10 @@ fun TubeWatchScreen(
                             item {
                                 Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                                     Text(
-                                        text = pb.title.ifBlank { titleHint },
+                                        text = rememberTubeDisplayTitle(
+                                            videoId,
+                                            pb.title.ifBlank { titleHint },
+                                        ),
                                         color = MhTextPrimary,
                                         fontSize = 18.sp,
                                         fontWeight = FontWeight.Bold,
@@ -3504,7 +3509,7 @@ private fun TubeRelatedRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = video.title,
+                text = rememberTubeDisplayTitle(video),
                 color = MhTextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,

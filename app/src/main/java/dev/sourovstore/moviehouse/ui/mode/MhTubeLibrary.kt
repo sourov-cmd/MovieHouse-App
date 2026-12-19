@@ -359,7 +359,7 @@ fun TubeLibraryScreen(
                     ) {
                         items(liked, key = { it.videoId }) { video ->
                             TubeLibraryArtCard(
-                                title = video.title,
+                                title = rememberTubeDisplayTitle(video),
                                 subtitle = video.channelName,
                                 thumbnailUrl = video.thumbnailUrl,
                                 width = 128.dp,
@@ -480,7 +480,7 @@ private fun TubeLibraryVideoCard(
     onRemove: (() -> Unit)? = null,
 ) {
     TubeLibraryArtCard(
-        title = video.title,
+        title = rememberTubeDisplayTitle(video),
         subtitle = subtitle,
         thumbnailUrl = video.thumbnailUrl,
         width = 220.dp,

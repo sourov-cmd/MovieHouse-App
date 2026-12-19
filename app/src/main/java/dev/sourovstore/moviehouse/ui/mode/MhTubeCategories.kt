@@ -1387,7 +1387,7 @@ private fun TubeShelfGridCard(
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.Top) {
             Text(
-                text = video.title,
+                text = rememberTubeDisplayTitle(video),
                 color = MhTextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,

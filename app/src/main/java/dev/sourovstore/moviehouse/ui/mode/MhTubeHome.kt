@@ -878,7 +878,7 @@ private fun TubeShortsShelf(
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = video.title,
+                        text = rememberTubeDisplayTitle(video),
                         color = MhTextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
@@ -930,13 +930,26 @@ private fun TubeShortsShelf(
  * feed's title until then, and whenever the switch is off.
  */
 @Composable
-internal fun rememberTubeDisplayTitle(video: TubeVideo): String {
-    if (!TubeSettingsStore.originalTitles) return video.title
-    var title by remember(video.videoId) {
-        mutableStateOf(TubeOriginalTitles.cached(video.videoId) ?: video.title)
+internal fun rememberTubeDisplayTitle(video: TubeVideo): String =
+    rememberTubeDisplayTitle(video.videoId, video.title)
+
+/**
+ * The same rule by id, for the watch page and cards that hold only a
+ * stored title: Flow's watch page picks up the title a card already
+ * looked up, and a page opened with the switch on asks for it here.
+ */
+@Composable
+internal fun rememberTubeDisplayTitle(videoId: String, fallback: String): String {
+    val enabled = TubeSettingsStore.originalTitles && videoId.isNotBlank()
+    var title by remember(videoId, enabled) {
+        mutableStateOf(
+            if (enabled) TubeOriginalTitles.cached(videoId) ?: fallback else fallback,
+        )
     }
-    LaunchedEffect(video.videoId) {
-        TubeOriginalTitles.originalTitle(video.videoId)?.let { title = it }
+    LaunchedEffect(videoId, enabled) {
+        if (enabled) {
+            TubeOriginalTitles.originalTitle(videoId)?.let { title = it }
+        }
     }
     return title
 }
