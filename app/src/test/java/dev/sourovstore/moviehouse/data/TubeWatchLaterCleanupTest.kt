@@ -9,9 +9,10 @@ class TubeWatchLaterCleanupTest {
 
     @Test
     fun `almost finished is the watched line`() {
-        // Long video: 90% alone is not enough while over a minute remains.
-        assertFalse(TubeWatchLaterCleanup.isWatched(540_000, 600_000))
-        assertTrue(TubeWatchLaterCleanup.isWatched(545_000, 600_000))
+        // Long video: 90% alone is not enough while over a minute remains;
+        // exactly the last minute counts, as Flow's line reads.
+        assertFalse(TubeWatchLaterCleanup.isWatched(1_080_000, 1_200_000))
+        assertTrue(TubeWatchLaterCleanup.isWatched(540_000, 600_000))
         // Short video: 90% of a minute counts, the start does not.
         assertFalse(TubeWatchLaterCleanup.isWatched(1_000, 60_000))
         assertTrue(TubeWatchLaterCleanup.isWatched(54_000, 60_000))
@@ -31,7 +32,7 @@ class TubeWatchLaterCleanupTest {
         assertTrue(TubeWatchedLine.isWatched(
             TubeWatchedLine.PERCENT_99, 595_000, 600_000, false))
         assertFalse(TubeWatchedLine.isWatched(
-            TubeWatchedLine.ALMOST_FINISHED, 540_000, 600_000, false))
+            TubeWatchedLine.ALMOST_FINISHED, 1_080_000, 1_200_000, false))
         // An imported row counts only when the viewer counts imports.
         assertFalse(TubeWatchedLine.isWatched(
             TubeWatchedLine.ALMOST_FINISHED, 0, 0, false))
