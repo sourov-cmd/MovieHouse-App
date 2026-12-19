@@ -186,15 +186,25 @@ fun TubeDownloadSheet(
     val audioStreams = remember(playback.videoId) {
         playback.audioStreams.sortedByDescending { it.bitrate }
     }
-    // Opens on the tallest height up to 720p, as the muxed-only sheet
-    // did — the tall heights are one tap away, not a surprise download.
+    // Opens on the tallest height up to the Download quality setting
+    // (Flow's preselect; 720p until changed) — taller heights are one
+    // tap away, not a surprise download.
     var chosenHeight by remember(playback.videoId) {
         mutableStateOf(
-            byHeight.firstOrNull { it.key <= 720 }?.key
-                ?: byHeight.lastOrNull()?.key,
+            byHeight.firstOrNull {
+                it.key <= TubeSettingsStore.defaultDownloadHeight
+            }?.key ?: byHeight.lastOrNull()?.key,
         )
     }
-    var chosenCodec by remember(playback.videoId) { mutableStateOf<String?>(null) }
+    // And in the Default Download Codec when that height offers it;
+    // Auto leaves the sheet's own first stream standing.
+    var chosenCodec by remember(playback.videoId) {
+        mutableStateOf<String?>(
+            TubeSettingsStore.defaultDownloadCodec
+                .takeIf { it != TubeSettingsStore.DOWNLOAD_CODEC_AUTO }
+                ?.replace("H.264", "H264"),
+        )
+    }
     var chosenAudio by remember(playback.videoId) { mutableStateOf<TubeStream?>(null) }
     var subtitleChoice by remember(playback.videoId) {
         mutableStateOf<TubeCaptionTrack?>(
@@ -384,6 +394,12 @@ fun TubeDownloadSheet(
                             onClick = {
                                 chosenHeight = height
                                 chosenAudio = null
+                                chosenCodec = TubeSettingsStore
+                                    .defaultDownloadCodec
+                                    .takeIf {
+                                        it != TubeSettingsStore
+                                            .DOWNLOAD_CODEC_AUTO
+                                    }?.replace("H.264", "H264")
                             },
                             modifier = modifier,
                         )

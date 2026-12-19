@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.util.UnstableApi
 import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeVideo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,13 +17,15 @@ import kotlinx.coroutines.launch
  * MH TUBE — PLAYLIST "DOWNLOAD ALL" (Flow parity, round 75)
  * =============================================================================
  * Flow queues a whole playlist with no per-video dialog, at the default
- * download quality (720p until a setting says otherwise), skipping what
+ * download quality and codec from Settings > Downloads, skipping what
  * is already downloaded or queued, and the batch outlives the screen
  * that asked so leaving the playlist does not drop the rest. This is
  * the same shape in our own code: each video's player answer is asked
  * when its turn comes (signed URLs die within hours, so a long batch
  * never runs on stale ones), the stream taken is the best picture at
- * or under 720p — the smallest above it when nothing stands under —
+ * or under the download quality setting — the smallest above it when
+ * nothing stands under — in the default codec when offered, else
+ * Flow's download priority (VP9, then H264, then AV1),
  * and every copy carries its [TubeCollectionRef] so the Downloads
  * page can stand the playlist as one item.
  *
@@ -71,9 +74,27 @@ object TubeCollectionDownloads {
                         val stream = playback?.videoStreams
                             ?.filter { it.height > 0 }
                             ?.let { streams ->
-                                streams.filter { it.height <= DEFAULT_HEIGHT }
-                                    .maxByOrNull { it.height }
-                                    ?: streams.minByOrNull { it.height }
+                                val cap = TubeSettingsStore
+                                    .defaultDownloadHeight
+                                val height = streams
+                                    .filter { it.height <= cap }
+                                    .maxOfOrNull { it.height }
+                                    ?: streams.minOf { it.height }
+                                val atHeight = streams
+                                    .filter { it.height == height }
+                                val wanted = TubeSettingsStore
+                                    .defaultDownloadCodec
+                                atHeight.firstOrNull {
+                                    codecKey(it.mimeType) ==
+                                        codecKey(wanted)
+                                } ?: atHeight.minByOrNull {
+                                    when (codecKey(it.mimeType)) {
+                                        "vp9" -> 0
+                                        "h264" -> 1
+                                        "av1" -> 2
+                                        else -> 3
+                                    }
+                                }
                             }
                         if (playback != null && stream != null) {
                             queued = TubeDownloads.start(
@@ -91,6 +112,14 @@ object TubeCollectionDownloads {
         }
     }
 
-    /** Flow's default download quality until MH Tube grows the setting. */
-    private const val DEFAULT_HEIGHT = 720
+    /** A stream's or a setting's codec as one comparable key. */
+    private fun codecKey(value: String): String {
+        val v = value.lowercase()
+        return when {
+            "av01" in v || v == "av1" -> "av1"
+            "vp9" in v || "vp09" in v -> "vp9"
+            "avc1" in v || "mp4v" in v || "h.264" in v -> "h264"
+            else -> v
+        }
+    }
 }

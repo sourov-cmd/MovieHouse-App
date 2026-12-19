@@ -925,6 +925,28 @@ fun TubeSettingsScreen(
                         "using the app's own copy.",
                     onTap = { downloadFolderPicker.launch(null) },
                 )
+                TubeSettingsChoiceRow(
+                    title = "Download quality",
+                    body = "Selected first when you download",
+                    options = TubeSettingsStore.DOWNLOAD_QUALITIES,
+                    selected = TubeSettingsStore.defaultDownloadQuality,
+                    onPick = { TubeSettingsStore.setDefaultDownloadQuality(it) },
+                )
+                TubeSettingsChoiceRow(
+                    title = "Default Download Codec",
+                    body = "Auto uses your last choice or the current " +
+                        "video's codec",
+                    options = TubeSettingsStore.DOWNLOAD_CODECS,
+                    selected = TubeSettingsStore.defaultDownloadCodec,
+                    onPick = { TubeSettingsStore.setDefaultDownloadCodec(it) },
+                )
+                TubeSettingsChoiceRow(
+                    title = "Song download quality",
+                    body = "Used for songs, albums and music playlists",
+                    options = TubeSettingsStore.MUSIC_DOWNLOAD_QUALITIES,
+                    selected = TubeSettingsStore.musicDownloadQuality,
+                    onPick = { TubeSettingsStore.setMusicDownloadQuality(it) },
+                )
                 if (TubeSettingsStore.downloadLocationTree.isNotBlank()) {
                     TubeSettingsNavRow(
                         title = "Use the app's folder",

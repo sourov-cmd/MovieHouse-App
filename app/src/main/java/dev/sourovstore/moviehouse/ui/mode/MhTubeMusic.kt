@@ -1438,7 +1438,9 @@ internal fun TubeMusicSongRow(
                             ).show()
                             scope.launch {
                                 val playback = TubeClient.player(song.videoId)
-                                val stream = playback?.bestAudio
+                                val stream = playback?.let {
+                                    TubeSettingsStore.downloadAudioStream(it)
+                                }
                                 val started = playback != null && stream != null &&
                                     TubeDownloads.start(
                                         context, playback, stream,

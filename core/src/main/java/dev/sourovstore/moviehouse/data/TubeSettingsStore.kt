@@ -127,6 +127,9 @@ object TubeSettingsStore {
     private val _showSavedShortsShelf = mutableStateOf(true)
     private val _downloadLocationTree = mutableStateOf("")
     private val _downloadLocationName = mutableStateOf("")
+    private val _defaultDownloadQuality = mutableStateOf(DOWNLOAD_QUALITY_DEFAULT)
+    private val _defaultDownloadCodec = mutableStateOf(DOWNLOAD_CODEC_AUTO)
+    private val _musicDownloadQuality = mutableStateOf(MUSIC_DOWNLOAD_HIGH)
     private val _shortsCaptionChoice = mutableStateOf("")
     private val _deepFlowOn = mutableStateOf(false)
     private val _deepFlowActivatedAt = mutableStateOf(0L)
@@ -303,6 +306,19 @@ object TubeSettingsStore {
 
     /** The picked folder's display name, for when its path cannot be read. */
     val downloadLocationName: String get() = _downloadLocationName.value
+
+    /** Quality selected first when downloading (Flow default: 720p). */
+    val defaultDownloadQuality: String get() = _defaultDownloadQuality.value
+
+    /** That quality as a height cap; the tallest at or under it opens. */
+    val defaultDownloadHeight: Int
+        get() = _defaultDownloadQuality.value.removeSuffix("p").toIntOrNull() ?: 720
+
+    /** Codec a download opens in (Flow default: Auto). */
+    val defaultDownloadCodec: String get() = _defaultDownloadCodec.value
+
+    /** Quality songs download in (Flow default: High; no Auto). */
+    val musicDownloadQuality: String get() = _musicDownloadQuality.value
 
     /** Deep Flow is running and its timer has not run out (Flow's mode). */
     val deepFlowActive: Boolean
@@ -566,6 +582,15 @@ object TubeSettingsStore {
         _showSavedShortsShelf.value = sp.getBoolean(K_SHELF_SAVED_SHORTS, true)
         _downloadLocationTree.value = sp.getString(K_DOWNLOAD_LOCATION_TREE, "") ?: ""
         _downloadLocationName.value = sp.getString(K_DOWNLOAD_LOCATION_NAME, "") ?: ""
+        _defaultDownloadQuality.value =
+            sp.getString(K_DEFAULT_DOWNLOAD_QUALITY, DOWNLOAD_QUALITY_DEFAULT)
+                ?.takeIf { it in DOWNLOAD_QUALITIES } ?: DOWNLOAD_QUALITY_DEFAULT
+        _defaultDownloadCodec.value =
+            sp.getString(K_DEFAULT_DOWNLOAD_CODEC, DOWNLOAD_CODEC_AUTO)
+                ?.takeIf { it in DOWNLOAD_CODECS } ?: DOWNLOAD_CODEC_AUTO
+        _musicDownloadQuality.value =
+            sp.getString(K_MUSIC_DOWNLOAD_QUALITY, MUSIC_DOWNLOAD_HIGH)
+                ?.takeIf { it in MUSIC_DOWNLOAD_QUALITIES } ?: MUSIC_DOWNLOAD_HIGH
         _deepFlowOn.value = sp.getBoolean(K_DEEP_FLOW_ON, false)
         _deepFlowActivatedAt.value = sp.getLong(K_DEEP_FLOW_ACTIVATED_AT, 0L)
         _deepFlowExpireHours.value = sp.getInt(K_DEEP_FLOW_EXPIRE_HOURS, 4)
@@ -893,6 +918,42 @@ object TubeSettingsStore {
         }
     }
 
+    fun setDefaultDownloadQuality(quality: String) {
+        if (quality !in DOWNLOAD_QUALITIES) return
+        _defaultDownloadQuality.value = quality
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_DEFAULT_DOWNLOAD_QUALITY, quality).apply()
+        }
+    }
+
+    fun setDefaultDownloadCodec(codec: String) {
+        if (codec !in DOWNLOAD_CODECS) return
+        _defaultDownloadCodec.value = codec
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_DEFAULT_DOWNLOAD_CODEC, codec).apply()
+        }
+    }
+
+    fun setMusicDownloadQuality(quality: String) {
+        if (quality !in MUSIC_DOWNLOAD_QUALITIES) return
+        _musicDownloadQuality.value = quality
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_MUSIC_DOWNLOAD_QUALITY, quality).apply()
+        }
+    }
+
+    /**
+     * The audio a song download takes, Flow's rule: High the best,
+     * Medium nearest 128 kbps, Low the lightest.
+     */
+    fun downloadAudioStream(pb: TubePlayback): TubeStream? = when (musicDownloadQuality) {
+        MUSIC_DOWNLOAD_MEDIUM -> pb.audioStreams.minByOrNull {
+            kotlin.math.abs(it.bitrate - 128_000)
+        }
+        MUSIC_DOWNLOAD_LOW -> pb.audioStreams.minByOrNull { it.bitrate }
+        else -> pb.bestAudio
+    }
+
     /** Deep Flow on stamps the start its timer counts from; off clears it. */
     fun setDeepFlow(on: Boolean) {
         _deepFlowOn.value = on
@@ -1117,6 +1178,21 @@ object TubeSettingsStore {
     const val QUALITY_AUTO = "Auto"
     val QUALITIES: List<String> = listOf(QUALITY_AUTO, "1080p", "720p", "480p", "360p")
 
+    const val DOWNLOAD_QUALITY_DEFAULT = "720p"
+    val DOWNLOAD_QUALITIES: List<String> = listOf(
+        "2160p", "1440p", "1080p", "720p", "480p", "360p", "240p", "144p",
+    )
+
+    const val DOWNLOAD_CODEC_AUTO = "Auto"
+    val DOWNLOAD_CODECS: List<String> =
+        listOf(DOWNLOAD_CODEC_AUTO, "H.264", "VP9", "AV1")
+
+    const val MUSIC_DOWNLOAD_HIGH = "High"
+    const val MUSIC_DOWNLOAD_MEDIUM = "Medium"
+    const val MUSIC_DOWNLOAD_LOW = "Low"
+    val MUSIC_DOWNLOAD_QUALITIES: List<String> =
+        listOf(MUSIC_DOWNLOAD_HIGH, MUSIC_DOWNLOAD_MEDIUM, MUSIC_DOWNLOAD_LOW)
+
     const val AUDIO_BEST = "Best"
     const val AUDIO_DATA_SAVER = "Data saver"
     val AUDIO_OPTIONS: List<String> = listOf(AUDIO_BEST, AUDIO_DATA_SAVER)
@@ -1195,6 +1271,9 @@ object TubeSettingsStore {
     private const val K_SHELF_SAVED_SHORTS = "shelf_saved_shorts"
     private const val K_DOWNLOAD_LOCATION_TREE = "download_location_tree"
     private const val K_DOWNLOAD_LOCATION_NAME = "download_location_name"
+    private const val K_DEFAULT_DOWNLOAD_QUALITY = "default_download_quality"
+    private const val K_DEFAULT_DOWNLOAD_CODEC = "default_download_codec"
+    private const val K_MUSIC_DOWNLOAD_QUALITY = "music_download_quality"
     private const val K_DEEP_FLOW_ON = "deep_flow_on"
     private const val K_DEEP_FLOW_ACTIVATED_AT = "deep_flow_activated_at"
     private const val K_DEEP_FLOW_EXPIRE_HOURS = "deep_flow_expire_hours"
