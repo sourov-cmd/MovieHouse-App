@@ -35,6 +35,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.DropdownMenuItem
@@ -173,6 +174,7 @@ import kotlinx.coroutines.launch
  * [TubeClient.channelMore], because a fallback page's token is a browse
  * continuation, not a home one.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TubeHomeFeed(
     reselectTick: Int = 0,
@@ -185,6 +187,9 @@ fun TubeHomeFeed(
     var continuation by remember { mutableStateOf(TubeHomeMemory.continuation) }
     var fallback by remember { mutableStateOf(TubeHomeMemory.fallback) }
     var loading by remember { mutableStateOf(false) }
+    // Pull-to-refresh (Flow): its own flag, so the feed stays on
+    // screen under the indicator instead of the skeleton.
+    var refreshing by remember { mutableStateOf(false) }
     var paging by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(TubeHomeMemory.failed) }
     // The picked filter chip, kept across tab switches like the feed.
@@ -250,8 +255,8 @@ fun TubeHomeFeed(
     // Reselect refresh (Flow): a fresh first page replaces the feed;
     // a failed refresh keeps what is already showing.
     suspend fun refreshFirst() {
-        if (loading) return
-        loading = true
+        if (loading || refreshing) return
+        refreshing = true
         val feed = TubeClient.homeFeed()
         if (feed != null) {
             items = feed.items
@@ -261,7 +266,39 @@ fun TubeHomeFeed(
             chipPages = 0
             TubeHomeMemory.put(items, continuation, failed, fallback)
         }
-        loading = false
+        refreshing = false
+    }
+
+    // Pull on a topic or mix chip refreshes that chip's page (Flow
+    // refreshSelectedChip); a failed refresh keeps what is showing.
+    suspend fun refreshTopic(wanted: TubeTopic) {
+        if (topicLoading || refreshing) return
+        refreshing = true
+        val got = TubeClient.search(wanted.query)
+        if (got != null) {
+            TubeHomeMemory.putTopic(wanted, got.items, got.continuation, failed = false)
+            if (TubeHomeMemory.topic == wanted) {
+                topicItems = got.items
+                topicContinuation = got.continuation
+                topicFailed = false
+            }
+        }
+        refreshing = false
+    }
+
+    suspend fun refreshMix(wanted: TubeHomeMix) {
+        if (mixLoading || refreshing) return
+        refreshing = true
+        val got = TubeClient.search(wanted.query)
+        if (got != null) {
+            TubeHomeMemory.putMix(wanted.id, got.items, got.continuation, failed = false)
+            if (TubeHomeMemory.mixId == wanted.id) {
+                mixItems = got.items
+                mixContinuation = got.continuation
+                mixFailed = false
+            }
+        }
+        refreshing = false
     }
 
     suspend fun loadMore() {
@@ -578,7 +615,22 @@ fun TubeHomeFeed(
                     paging = paging,
                     onLoadMore = { scope.launch { loadMore() } },
                 )
-                else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                else -> PullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = {
+                        scope.launch {
+                            val wantedTopic = activeTopic
+                            val wantedMix = activeMix
+                            when {
+                                wantedTopic != null -> refreshTopic(wantedTopic)
+                                wantedMix != null -> refreshMix(wantedMix)
+                                else -> refreshFirst()
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
                     // The feed stands by the same plan Flow gives every
                     // feed: Grid fills as many columns as the width and
                     // the Feed columns setting say (one on a phone),
@@ -705,6 +757,7 @@ fun TubeHomeFeed(
                             }
                         }
                     }
+                }
                 }
             }
         }

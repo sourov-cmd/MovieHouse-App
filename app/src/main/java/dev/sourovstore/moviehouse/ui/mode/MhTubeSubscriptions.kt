@@ -52,6 +52,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -127,6 +129,7 @@ import kotlinx.coroutines.launch
  * paging with [TubeClient.channelMore]; new uploads are noted into
  * [TubeNotificationStore]; the tab is kept in [TubeSubscriptionsMemory].
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TubeSubscriptionsScreen(
     reselectTick: Int = 0,
@@ -167,24 +170,30 @@ fun TubeSubscriptionsScreen(
         )
     }
     var postsLoading by remember { mutableStateOf(false) }
+    var postsRefreshing by remember { mutableStateOf(false) }
+    suspend fun loadPosts() {
+        if (postsLoading) return
+        postsLoading = true
+        val all = mutableListOf<TubeCommunityPost>()
+        for (channel in TubeFollowStore.followedChannels()) {
+            TubeClient.communityPosts(
+                channel.channelId,
+                channel.name,
+                channel.thumbnailUrl,
+            )?.posts?.let { all += it }
+        }
+        posts = all.sortedBy {
+            TubeRelativeAge.minutesAgo(it.publishedTimeText)
+                ?: Long.MAX_VALUE
+        }
+        TubeSubsPostsMemory.posts = posts
+        TubeSubsPostsMemory.at = System.currentTimeMillis()
+        postsLoading = false
+        postsRefreshing = false
+    }
     LaunchedEffect(selectedGroup) {
         if (selectedGroup == POSTS && posts == null && !postsLoading) {
-            postsLoading = true
-            val all = mutableListOf<TubeCommunityPost>()
-            for (channel in TubeFollowStore.followedChannels()) {
-                TubeClient.communityPosts(
-                    channel.channelId,
-                    channel.name,
-                    channel.thumbnailUrl,
-                )?.posts?.let { all += it }
-            }
-            posts = all.sortedBy {
-                TubeRelativeAge.minutesAgo(it.publishedTimeText)
-                    ?: Long.MAX_VALUE
-            }
-            TubeSubsPostsMemory.posts = posts
-            TubeSubsPostsMemory.at = System.currentTimeMillis()
-            postsLoading = false
+            loadPosts()
         }
     }
     var undo by remember { mutableStateOf<TubeSubUndo?>(null) }
@@ -351,7 +360,18 @@ fun TubeSubscriptionsScreen(
             failedAll -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 TubeSubscriptionsError(onRetry = { scope.launch { loadAll(followedSorted) } })
             }
-            pickedGroup == POSTS -> LazyColumn(Modifier.fillMaxSize()) {
+            pickedGroup == POSTS -> PullToRefreshBox(
+                isRefreshing = postsRefreshing,
+                onRefresh = {
+                    // Flow forgets the cached posts on pull.
+                    postsRefreshing = true
+                    TubeSubsPostsMemory.posts = null
+                    TubeSubsPostsMemory.at = 0L
+                    scope.launch { loadPosts() }
+                },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+            LazyColumn(Modifier.fillMaxSize()) {
                 item {
                     TubeSubsFeedHeader(
                         channels = followedChannels,
@@ -416,7 +436,13 @@ fun TubeSubscriptionsScreen(
                     }
                 }
             }
-            else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+            }
+            else -> PullToRefreshBox(
+                isRefreshing = loading && sections.isNotEmpty(),
+                onRefresh = { scope.launch { loadAll(followedSorted) } },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
                 // One flattened grid by Flow's subscriptions plan: rows
                 // by default, full-width cards when the toggle says so;
                 // the header, each channel's heading and its Show more
@@ -627,6 +653,7 @@ fun TubeSubscriptionsScreen(
                         }
                     }
                 }
+            }
             }
         }
 
