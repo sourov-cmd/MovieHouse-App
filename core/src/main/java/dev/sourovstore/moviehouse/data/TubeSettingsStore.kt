@@ -56,6 +56,8 @@ object TubeSettingsStore {
     private val _crossfade = mutableStateOf(CROSSFADE_OFF)
     private val _musicSpeed = mutableStateOf(1f)
     private val _musicPitchSemitones = mutableStateOf(0f)
+    private val _videoNormalizeVolume = mutableStateOf(true)
+    private val _stableVolume = mutableStateOf(false)
     private val _musicNormalizeVolume = mutableStateOf(true)
     private val _musicAudioOffload = mutableStateOf(false)
     private val _animatedArtwork = mutableStateOf(false)
@@ -174,6 +176,12 @@ object TubeSettingsStore {
 
     /** The music player's pitch shift in semitones, -12 to 12 (Flow's sheet). */
     val musicPitchSemitones: Float get() = _musicPitchSemitones.value
+
+    /** Loud videos turn down to the same level (Flow's switch, on). */
+    val videoNormalizeVolume: Boolean get() = _videoNormalizeVolume.value
+
+    /** Videos play YouTube's DRC copy (Flow's Stable volume, off). */
+    val stableVolume: Boolean get() = _stableVolume.value
 
     /** Songs level to the loudness target (Flow's switch, on). */
     val musicNormalizeVolume: Boolean get() = _musicNormalizeVolume.value
@@ -543,6 +551,9 @@ object TubeSettingsStore {
             .takeIf { it in MIN_SPEED..MAX_SLIDER_SPEED } ?: 1f
         _musicPitchSemitones.value =
             sp.getFloat(K_MUSIC_PITCH, 0f).coerceIn(-12f, 12f)
+        _videoNormalizeVolume.value =
+            sp.getBoolean(K_VIDEO_NORMALIZE_VOLUME, true)
+        _stableVolume.value = sp.getBoolean(K_STABLE_VOLUME, false)
         _musicNormalizeVolume.value =
             sp.getBoolean(K_MUSIC_NORMALIZE_VOLUME, true)
         _musicAudioOffload.value =
@@ -746,6 +757,20 @@ object TubeSettingsStore {
         _musicPitchSemitones.value = held
         if (persist && ::sp.isInitialized) {
             sp.edit().putFloat(K_MUSIC_PITCH, held).apply()
+        }
+    }
+
+    fun setVideoNormalizeVolume(on: Boolean) {
+        _videoNormalizeVolume.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_VIDEO_NORMALIZE_VOLUME, on).apply()
+        }
+    }
+
+    fun setStableVolume(on: Boolean) {
+        _stableVolume.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_STABLE_VOLUME, on).apply()
         }
     }
 
@@ -1550,6 +1575,8 @@ object TubeSettingsStore {
     private const val K_CROSSFADE = "crossfade"
     private const val K_MUSIC_SPEED = "music_speed"
     private const val K_MUSIC_PITCH = "music_pitch_semitones"
+    private const val K_VIDEO_NORMALIZE_VOLUME = "video_normalize_volume"
+    private const val K_STABLE_VOLUME = "stable_volume"
     private const val K_MUSIC_NORMALIZE_VOLUME = "music_normalize_volume"
     private const val K_MUSIC_AUDIO_OFFLOAD = "music_audio_offload"
     private const val K_ANIMATED_ARTWORK = "animated_artwork"

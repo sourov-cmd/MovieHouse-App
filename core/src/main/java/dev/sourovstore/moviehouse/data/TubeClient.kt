@@ -3867,7 +3867,67 @@ object TubeClient {
             ),
             loudnessDb = o.dbl("loudnessDb"),
             trackAbsoluteLoudnessLkfs = o.dbl("trackAbsoluteLoudnessLkfs"),
+            audioTrackId = o.obj("audioTrack")?.str("id")
+                ?.takeIf { it.isNotBlank() },
+            isDrc = o.bool("isDrc") == true ||
+                decodeAudioTags(o.str("xtags"))["drc"] == "1",
+            audioTagKeys = decodeAudioTags(o.str("xtags")).keys,
         )
+    }
+
+    /**
+     * The `xtags` blob on an adaptive audio format: a base64url
+     * protobuf of repeated key/value string pairs (`acont`,
+     * `drc`, `lang` in practice) — the only signal separating a
+     * DRC copy from its plain twin. Read directly, in our own
+     * code; anything malformed reads as no tags.
+     */
+    private fun decodeAudioTags(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val bytes = runCatching {
+            android.util.Base64.decode(
+                raw, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP,
+            )
+        }.getOrNull() ?: return emptyMap()
+        fun varint(at: Int): Pair<Int, Int>? {
+            var result = 0
+            var shift = 0
+            var i = at
+            while (i < bytes.size && shift <= 28) {
+                val b = bytes[i].toInt() and 0xFF
+                result = result or ((b and 0x7F) shl shift)
+                i++
+                if (b and 0x80 == 0) return result to i
+                shift += 7
+            }
+            return null
+        }
+        val tags = mutableMapOf<String, String>()
+        var offset = 0
+        while (offset < bytes.size) {
+            if (bytes[offset].toInt() and 0xFF != 0x0A) break
+            val (length, start) = varint(offset + 1) ?: break
+            val end = start + length
+            if (end > bytes.size) break
+            var i = start
+            var key: String? = null
+            var value: String? = null
+            var ok = true
+            while (i < end) {
+                val field = bytes[i].toInt() and 0xFF
+                if (field != 0x0A && field != 0x12) { ok = false; break }
+                val parsed = varint(i + 1)
+                if (parsed == null) { ok = false; break }
+                val (len, at) = parsed
+                if (at + len > end) { ok = false; break }
+                val text = String(bytes, at, len, Charsets.UTF_8)
+                if (field == 0x0A) key = text else value = text
+                i = at + len
+            }
+            if (ok && key != null && value != null) tags[key] = value
+            offset = end
+        }
+        return tags
     }
 
     // ------------------------------------------------------------ json helpers

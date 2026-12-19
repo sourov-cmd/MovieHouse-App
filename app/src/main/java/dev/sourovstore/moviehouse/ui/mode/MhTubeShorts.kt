@@ -703,8 +703,26 @@ private fun TubeShortPage(
         }
     }
 
+    // Normalize volume rides the reel too (Flow's pool does the
+    // same): the sound copy's loudness turns the player down.
+    LaunchedEffect(
+        playback,
+        TubeSettingsStore.videoNormalizeVolume,
+        TubeSettingsStore.stableVolume,
+    ) {
+        val pb = playback
+        player.volume = if (pb == null ||
+            !TubeSettingsStore.videoNormalizeVolume
+        ) {
+            1f
+        } else {
+            pb.loudnessVolume(
+                pb.bestAudioFor(TubeSettingsStore.stableVolume),
+            )
+        }
+    }
     // A new answer starts the player; leaving the page, or a tap, pauses it.
-    LaunchedEffect(playback, captionTrack) {
+    LaunchedEffect(playback, captionTrack, TubeSettingsStore.stableVolume) {
         val pb = playback ?: return@LaunchedEffect
         val at = if (player.playbackState == Player.STATE_IDLE) {
             null

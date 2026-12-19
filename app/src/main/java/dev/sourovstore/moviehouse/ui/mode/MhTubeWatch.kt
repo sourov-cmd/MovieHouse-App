@@ -1126,7 +1126,30 @@ fun TubeWatchScreen(
     // A new answer, or a new quality pick, (re)starts the player — from where
     // it had got to when only the quality changed.
     var sourceStarted by remember(videoId) { mutableStateOf(false) }
-    LaunchedEffect(playback, chosenQuality, captionTrack, offlineCopy) {
+    // Normalize volume (Flow, on by default): the playing copy's
+    // loudness turns the player down, never up; off, or no level
+    // named, is full volume. A muxed pick carries its own level;
+    // an adaptive picture takes the sound copy's.
+    LaunchedEffect(
+        playback, chosenQuality,
+        TubeSettingsStore.videoNormalizeVolume,
+        TubeSettingsStore.stableVolume,
+    ) {
+        val pb = playback
+        player.volume = if (pb == null ||
+            !TubeSettingsStore.videoNormalizeVolume
+        ) {
+            1f
+        } else {
+            val stream = chosenQuality?.takeIf { it.isMuxed }
+                ?: pb.bestAudioFor(TubeSettingsStore.stableVolume)
+            pb.loudnessVolume(stream)
+        }
+    }
+    LaunchedEffect(
+        playback, chosenQuality, captionTrack, offlineCopy,
+        TubeSettingsStore.stableVolume,
+    ) {
         val pb = playback ?: return@LaunchedEffect
         // Auto with a finished saved copy plays the file itself, never
         // the network (night queue 1). A quality or caption pick is the
@@ -3433,13 +3456,15 @@ internal fun tubeMediaSource(
     if (video != null && video.playable) {
         val videoSource = picture(video.url!!)
         if (video.isMuxed) return videoSource
-        val audio = pb.bestAudio ?: return videoSource
+        val audio = pb.bestAudioFor(TubeSettingsStore.stableVolume)
+            ?: return videoSource
         return MergingMediaSource(videoSource, single(audio.url!!))
     }
     // No muxed stream at all: best separate picture + sound.
     val v = autoPick(pb.videoStreams.filter { !it.isMuxed }) ?: return null
     val videoSource = picture(v.url!!)
-    val audio = pb.bestAudio ?: return videoSource
+    val audio = pb.bestAudioFor(TubeSettingsStore.stableVolume)
+        ?: return videoSource
     return MergingMediaSource(videoSource, single(audio.url!!))
 }
 

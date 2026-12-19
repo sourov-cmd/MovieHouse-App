@@ -243,6 +243,18 @@ data class TubeStream(
     val loudnessDb: Double? = null,
     /** This format's absolute loudness (`trackAbsoluteLoudnessLkfs`). */
     val trackAbsoluteLoudnessLkfs: Double? = null,
+    /** The audio track this copy belongs to (`audioTrack.id`), when named. */
+    val audioTrackId: String? = null,
+    /**
+     * True for YouTube's dynamic-range-compressed copy of this audio
+     * (Flow's Stable volume): `isDrc`, or `drc=1` in the format's
+     * `xtags`. The plain and DRC copies share itag and track and
+     * differ by a few bytes/s of bitrate, so nothing else tells
+     * them apart.
+     */
+    val isDrc: Boolean = false,
+    /** The `xtags` keys this format carries (`acont`, `lang`, `drc`). */
+    val audioTagKeys: Set<String> = emptySet(),
 ) {
     /** A stream the player can open as-is, with no deciphering step. */
     val playable: Boolean get() = !url.isNullOrBlank()
@@ -395,13 +407,44 @@ data class TubePlayback(
         } ?: 1f
 
     val videoStreams: List<TubeStream> get() = streams.filter { !it.isAudioOnly && it.playable }
-    val audioStreams: List<TubeStream> get() = streams.filter { it.isAudioOnly && it.playable }
+
+    /**
+     * The sound-only streams with one copy kept per itag and track,
+     * as Flow keeps them: the plain copy normally, the DRC copy
+     * when Stable volume is on. A copy whose tags name more than
+     * the plain keys (`acont`, `lang`) — or, for DRC, those plus
+     * `drc` — stands last in both orders, never first.
+     */
+    fun audioStreamsFor(stable: Boolean): List<TubeStream> {
+        val plainKeys = setOf("acont", "lang")
+        fun rank(s: TubeStream): Int = when {
+            s.isDrc && (plainKeys + "drc").containsAll(s.audioTagKeys) ->
+                if (stable) 0 else 1
+            !s.isDrc && plainKeys.containsAll(s.audioTagKeys) ->
+                if (stable) 1 else 0
+            else -> 2
+        }
+        return streams.filter { it.isAudioOnly && it.playable }
+            .groupBy { it.itag to it.audioTrackId }
+            .values.map { group -> group.minByOrNull(::rank)!! }
+    }
+
+    /** The plain copies — what music and downloads take. */
+    val audioStreams: List<TubeStream> get() = audioStreamsFor(stable = false)
+
+    /** True when this answer offers a DRC copy to switch to. */
+    val hasStableVariant: Boolean
+        get() = streams.any { it.isAudioOnly && it.playable && it.isDrc }
     /** Muxed (picture + sound) streams, best picture first — what the player opens alone. */
     val muxedStreams: List<TubeStream> get() = videoStreams.filter { it.isMuxed }
     val bestMuxed: TubeStream? get() = muxedStreams.maxByOrNull { it.height }
     /** Picture-only adaptive streams, best picture first — played merged with [bestAudio]. */
     val bestVideoOnly: TubeStream? get() = videoStreams.filter { !it.isMuxed }.maxByOrNull { it.height }
     val bestAudio: TubeStream? get() = audioStreams.maxByOrNull { it.bitrate }
+
+    /** The best sound copy for the Stable-volume pick. */
+    fun bestAudioFor(stable: Boolean): TubeStream? =
+        audioStreamsFor(stable).maxByOrNull { it.bitrate }
 }
 
 /**

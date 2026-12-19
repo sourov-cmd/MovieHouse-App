@@ -511,6 +511,9 @@ fun TubeSettingsScreen(
                     selected = TubeSettingsStore.musicAudio,
                     onPick = { TubeSettingsStore.setMusicAudio(it) },
                 )
+                // Flow's Sound group: the equalizer, then Normalize
+                // volume and Stable volume, in Flow's order and words.
+                TubeSettingsSection("Sound")
                 // Equalizer: the phone's own equalizer on the Tube
                 // players' sound — the row shows the pick now playing,
                 // and opens the page. The probe is read once for this
@@ -527,6 +530,25 @@ fun TubeSettingsScreen(
                     title = "Equalizer",
                     body = "The sound of videos, Shorts and music here — $eqSummary.",
                     onTap = onOpenEqualizer,
+                )
+                TubeSettingsSwitchRow(
+                    title = "Normalize volume",
+                    body = "Turn loud videos down to the same level, like youtube.com",
+                    checked = TubeSettingsStore.videoNormalizeVolume,
+                    onChange = { TubeSettingsStore.setVideoNormalizeVolume(it) },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Stable volume",
+                    body = "Even out loud and quiet parts",
+                    checked = TubeSettingsStore.stableVolume,
+                    onChange = { TubeSettingsStore.setStableVolume(it) },
+                )
+                TubeSettingsSection("Music")
+                TubeSettingsSwitchRow(
+                    title = "Normalize volume",
+                    body = "Level every track to the YouTube Music loudness target",
+                    checked = TubeSettingsStore.musicNormalizeVolume,
+                    onChange = { TubeSettingsStore.setMusicNormalizeVolume(it) },
                 )
             }
 
