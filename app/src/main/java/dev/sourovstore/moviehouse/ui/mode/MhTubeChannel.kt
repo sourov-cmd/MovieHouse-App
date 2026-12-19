@@ -139,6 +139,9 @@ fun TubeChannelScreen(
     onOpenPlaylist: (playlistId: String, title: String) -> Unit = { _, _ -> },
     onOpenChannel: (channelId: String, name: String) -> Unit = { _, _ -> },
 ) {
+    val searchStale = remember(channelId) {
+        TubeChannelMemory.clearIfStale(TubeSettingsStore.contentEpoch)
+    }
     val restored = TubeChannelMemory.channelId == channelId
     var page by remember(channelId) { mutableStateOf(if (restored) TubeChannelMemory.page else null) }
     var videos by remember(channelId) { mutableStateOf(if (restored) TubeChannelMemory.videos else emptyList()) }
@@ -298,6 +301,11 @@ fun TubeChannelScreen(
 
     LaunchedEffect(channelId) {
         if (page == null && !failed) loadChannel()
+        // The held search results were dropped for a language/country
+        // switch: the same words are asked again in the new language.
+        if (searchStale && searchOpen && searchSubmitted.isNotBlank()) {
+            runChannelSearch(searchSubmitted)
+        }
     }
     // The Shorts tab is asked when it is first opened, not before.
     LaunchedEffect(tab, page) {
@@ -1302,5 +1310,36 @@ internal object TubeChannelMemory {
         shortsContinuation = continuation
         shortsLoaded = loaded
         shortsFailed = failed
+    }
+
+    private var epoch: Int = -1
+
+    /**
+     * A language/country switch drops the held page, videos, Shorts
+     * grid and search results, keeping the search words. True when it
+     * dropped a finished in-channel search, so the screen asks again
+     * in the new language at once.
+     */
+    fun clearIfStale(currentEpoch: Int): Boolean {
+        if (epoch == currentEpoch) return false
+        epoch = currentEpoch
+        val hadSearch = searchOpen && searchSubmitted.isNotBlank() &&
+            (searchItems.isNotEmpty() || searchFailed)
+        page = null
+        videos = emptyList()
+        continuation = null
+        failed = false
+        scrollIndex = 0
+        scrollOffset = 0
+        searchItems = emptyList()
+        searchContinuation = null
+        searchFailed = false
+        searchScrollIndex = 0
+        searchScrollOffset = 0
+        shorts = emptyList()
+        shortsContinuation = null
+        shortsLoaded = false
+        shortsFailed = false
+        return hadSearch
     }
 }

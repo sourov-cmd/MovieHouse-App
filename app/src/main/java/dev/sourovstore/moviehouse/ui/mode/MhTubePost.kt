@@ -55,6 +55,7 @@ import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeCommunityPost
 import dev.sourovstore.moviehouse.data.TubePostAttachment
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
@@ -98,6 +99,7 @@ fun TubeCommunityList(
     onOpenPlaylist: (playlistId: String, title: String) -> Unit,
     onOpenChannel: (channelId: String, name: String) -> Unit,
 ) {
+    TubeCommunityMemory.clearIfStale(TubeSettingsStore.contentEpoch)
     val restored = TubeCommunityMemory.channelId == channelId
     var posts by remember(channelId) { mutableStateOf(if (restored) TubeCommunityMemory.posts else emptyList()) }
     var continuation by remember(channelId) { mutableStateOf(if (restored) TubeCommunityMemory.continuation else null) }
@@ -608,5 +610,18 @@ internal object TubeCommunityMemory {
         this.posts = posts
         this.continuation = continuation
         this.failed = failed
+    }
+
+    private var epoch: Int = -1
+
+    /** A language/country switch drops the held posts. */
+    fun clearIfStale(currentEpoch: Int) {
+        if (epoch == currentEpoch) return
+        epoch = currentEpoch
+        posts = emptyList()
+        continuation = null
+        failed = false
+        scrollIndex = 0
+        scrollOffset = 0
     }
 }

@@ -53,6 +53,7 @@ import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubePlaylistPage
 import dev.sourovstore.moviehouse.data.TubePlaylistQueue
 import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -92,6 +93,7 @@ fun TubePlaylistScreen(
     onBack: () -> Unit,
     onOpenVideo: (videoId: String, title: String) -> Unit,
 ) {
+    TubePlaylistMemory.clearIfStale(TubeSettingsStore.contentEpoch)
     val restored = TubePlaylistMemory.playlistId == playlistId
     var page by remember(playlistId) { mutableStateOf(if (restored) TubePlaylistMemory.page else null) }
     var videos by remember(playlistId) { mutableStateOf(if (restored) TubePlaylistMemory.videos else emptyList()) }
@@ -507,6 +509,20 @@ internal object TubePlaylistMemory {
         this.videos = videos
         this.continuation = continuation
         this.failed = failed
+    }
+
+    private var epoch: Int = -1
+
+    /** A language/country switch drops the held playlist page. */
+    fun clearIfStale(currentEpoch: Int) {
+        if (epoch == currentEpoch) return
+        epoch = currentEpoch
+        page = null
+        videos = emptyList()
+        continuation = null
+        failed = false
+        scrollIndex = 0
+        scrollOffset = 0
     }
 }
 

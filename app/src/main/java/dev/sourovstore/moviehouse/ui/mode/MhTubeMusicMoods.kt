@@ -45,6 +45,7 @@ import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeMoodCategory
 import dev.sourovstore.moviehouse.data.TubeMusicBrowsePage
 import dev.sourovstore.moviehouse.data.TubeMusicBrowseShelf
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -85,6 +86,17 @@ internal object TubeMusicMoodsMemory {
     var failed: Boolean = false
     var scrollIndex: Int = 0
     var scrollOffset: Int = 0
+    private var epoch: Int = -1
+
+    /** A language/country switch drops the held mood buttons. */
+    fun clearIfStale(currentEpoch: Int) {
+        if (epoch == currentEpoch) return
+        epoch = currentEpoch
+        categories = null
+        failed = false
+        scrollIndex = 0
+        scrollOffset = 0
+    }
 }
 
 @Composable
@@ -93,6 +105,7 @@ fun TubeMusicMoodsScreen(
     onBack: () -> Unit,
     onOpenMood: (browseId: String, params: String, title: String) -> Unit,
 ) {
+    TubeMusicMoodsMemory.clearIfStale(TubeSettingsStore.contentEpoch)
     var categories by remember { mutableStateOf(TubeMusicMoodsMemory.categories) }
     var loading by remember { mutableStateOf(categories == null && !TubeMusicMoodsMemory.failed) }
     var failed by remember { mutableStateOf(TubeMusicMoodsMemory.failed) }
@@ -254,6 +267,20 @@ internal object TubeMusicBrowseMemory {
         this.continuation = continuation
         this.failed = failed
     }
+
+    private var epoch: Int = -1
+
+    /** A language/country switch drops the held browse page. */
+    fun clearIfStale(currentEpoch: Int) {
+        if (epoch == currentEpoch) return
+        epoch = currentEpoch
+        page = null
+        shelves = emptyList()
+        continuation = null
+        failed = false
+        scrollIndex = 0
+        scrollOffset = 0
+    }
 }
 
 @Composable
@@ -270,6 +297,7 @@ fun TubeMusicBrowseScreen(
         { _, _, _ -> },
 ) {
     val key = browseId + "|" + params
+    TubeMusicBrowseMemory.clearIfStale(TubeSettingsStore.contentEpoch)
     val restored = TubeMusicBrowseMemory.key == key
     var page by remember(key) { mutableStateOf(if (restored) TubeMusicBrowseMemory.page else null) }
     var shelves by remember(key) {

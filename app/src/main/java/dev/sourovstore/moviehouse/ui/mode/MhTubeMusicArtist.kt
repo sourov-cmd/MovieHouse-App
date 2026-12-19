@@ -52,6 +52,7 @@ import dev.sourovstore.moviehouse.data.TubeMusicAlbumPage
 import dev.sourovstore.moviehouse.data.TubeMusicArtistPage
 import dev.sourovstore.moviehouse.data.TubeMusicBrowseShelf
 import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -119,6 +120,21 @@ internal object TubeMusicArtistMemory {
         this.continuation = continuation
         this.failed = failed
     }
+
+    private var epoch: Int = -1
+
+    /** A language/country switch drops the held artist page. */
+    fun clearIfStale(currentEpoch: Int) {
+        if (epoch == currentEpoch) return
+        epoch = currentEpoch
+        page = null
+        songs = emptyList()
+        albums = emptyList()
+        continuation = null
+        failed = false
+        scrollIndex = 0
+        scrollOffset = 0
+    }
 }
 
 @Composable
@@ -132,6 +148,7 @@ fun TubeMusicArtistScreen(
     onOpenPlaylist: (playlistId: String, title: String) -> Unit,
     onOpenSeeAll: (browseId: String, params: String?, title: String) -> Unit,
 ) {
+    TubeMusicArtistMemory.clearIfStale(TubeSettingsStore.contentEpoch)
     val restored = TubeMusicArtistMemory.browseId == browseId
     var page by remember(browseId) { mutableStateOf(if (restored) TubeMusicArtistMemory.page else null) }
     var songs by remember(browseId) { mutableStateOf(if (restored) TubeMusicArtistMemory.songs else emptyList()) }
@@ -534,6 +551,20 @@ internal object TubeMusicAlbumMemory {
         this.continuation = continuation
         this.failed = failed
     }
+
+    private var epoch: Int = -1
+
+    /** A language/country switch drops the held album page. */
+    fun clearIfStale(currentEpoch: Int) {
+        if (epoch == currentEpoch) return
+        epoch = currentEpoch
+        page = null
+        songs = emptyList()
+        continuation = null
+        failed = false
+        scrollIndex = 0
+        scrollOffset = 0
+    }
 }
 
 @Composable
@@ -548,6 +579,7 @@ fun TubeMusicAlbumScreen(
     onOpenSeeAll: (browseId: String, params: String?, title: String) -> Unit =
         { _, _, _ -> },
 ) {
+    TubeMusicAlbumMemory.clearIfStale(TubeSettingsStore.contentEpoch)
     val restored = TubeMusicAlbumMemory.browseId == browseId
     var page by remember(browseId) { mutableStateOf(if (restored) TubeMusicAlbumMemory.page else null) }
     var songs by remember(browseId) { mutableStateOf(if (restored) TubeMusicAlbumMemory.songs else emptyList()) }
