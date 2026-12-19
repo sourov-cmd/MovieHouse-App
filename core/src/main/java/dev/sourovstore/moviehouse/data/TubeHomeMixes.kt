@@ -54,6 +54,7 @@ object TubeHomeMixes {
     fun build(
         history: List<TubeHistoryEntry>,
         followedNames: List<String>,
+        interestedCounts: Map<String, Int> = emptyMap(),
     ): List<TubeHomeMix> {
         // One row per channel: watches, where the newest watch stands
         // (lower is newer), followed or not, and the name to show.
@@ -62,8 +63,10 @@ object TubeHomeMixes {
             val watches: Int,
             val newest: Int,
             val followed: Boolean,
+            val interests: Int = 0,
         ) {
-            val score: Int get() = watches + if (followed) FOLLOW_WEIGHT else 0
+            val score: Int
+                get() = watches + interests + if (followed) FOLLOW_WEIGHT else 0
         }
 
         val byKey = LinkedHashMap<String, Channel>()
@@ -92,8 +95,25 @@ object TubeHomeMixes {
             }
         }
 
+        interestedCounts.forEach { (raw, count) ->
+            val name = raw.trim()
+            if (name.isEmpty() || count <= 0) return@forEach
+            val key = name.lowercase()
+            val old = byKey[key]
+            byKey[key] = if (old == null) {
+                // Marked but never watched here: behind watched channels
+                // of the same score, like a follow.
+                Channel(
+                    name, watches = 0, newest = Int.MAX_VALUE,
+                    followed = false, interests = count,
+                )
+            } else {
+                old.copy(interests = old.interests + count)
+            }
+        }
+
         val qualifying = byKey.values
-            .filter { it.watches >= MIN_WATCHES || it.followed }
+            .filter { it.watches + it.interests >= MIN_WATCHES || it.followed }
             .sortedWith(
                 compareByDescending<Channel> { it.score }
                     .thenBy { it.newest }

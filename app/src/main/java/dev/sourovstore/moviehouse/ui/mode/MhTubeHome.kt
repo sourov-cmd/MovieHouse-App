@@ -67,6 +67,7 @@ import dev.sourovstore.moviehouse.data.TubeFollowStore
 import dev.sourovstore.moviehouse.data.TubeHiddenRows
 import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
+import dev.sourovstore.moviehouse.data.TubeInterestStore
 import dev.sourovstore.moviehouse.data.TubeHomeChip
 import dev.sourovstore.moviehouse.data.TubeHomeChips
 import dev.sourovstore.moviehouse.data.TubeHomeMix
@@ -195,6 +196,7 @@ fun TubeHomeFeed(
     val mixes = TubeHomeMixes.build(
         history = TubeHistoryStore.history,
         followedNames = TubeFollowStore.followedChannels().map { it.name },
+        interestedCounts = TubeInterestStore.interests,
     )
     var mixId by remember { mutableStateOf(TubeHomeMemory.mixId) }
     val activeMix = mixes.firstOrNull { it.id == mixId }
@@ -1127,6 +1129,10 @@ internal fun TubeVideoRow(
                             context.startActivity(Intent.createChooser(share, "Share video"))
                         },
                     )
+                    TubeInterestedMenuItem(
+                        channelName = video.channelName,
+                        onDone = { menuOpen = false },
+                    )
                     TubeMarkWatchedMenuItem(
                         videoId = video.videoId,
                         title = video.title,
@@ -1474,6 +1480,28 @@ private fun TubeMixEmpty(
 }
 
 /**
+ * Flow's "I want more like this" quick action, shared by every video
+ * row menu: the mark counts one stated interest in the channel for
+ * the Home mixes, and the toast answers in Flow's words.
+ */
+@Composable
+internal fun TubeInterestedMenuItem(channelName: String, onDone: () -> Unit) {
+    val context = LocalContext.current
+    DropdownMenuItem(
+        text = { Text("I want more like this", color = MhTextPrimary, fontSize = 14.sp) },
+        onClick = {
+            onDone()
+            TubeInterestStore.markInterested(channelName)
+            android.widget.Toast.makeText(
+                context,
+                "Got it! You'll see more content like this.",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        },
+    )
+}
+
+/**
  * Flow's Mark as watched / Mark as unwatched quick action, shared by
  * every video row menu: the label flips at 90% of the kept progress,
  * marking writes the whole length into history (a never-opened video
@@ -1575,6 +1603,10 @@ internal fun TubeHideMenuButton(
                             ),
                         )
                     },
+                )
+                TubeInterestedMenuItem(
+                    channelName = channelName,
+                    onDone = { menuOpen = false },
                 )
                 TubeMarkWatchedMenuItem(
                     videoId = videoId,

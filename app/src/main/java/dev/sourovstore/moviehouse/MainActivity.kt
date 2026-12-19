@@ -69,6 +69,7 @@ import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFollowStore
 import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
+import dev.sourovstore.moviehouse.data.TubeInterestStore
 import dev.sourovstore.moviehouse.data.TubeWidgetDestination
 import dev.sourovstore.moviehouse.data.TubeWidgetRules
 import dev.sourovstore.moviehouse.data.TubeLikeStore
@@ -502,6 +503,9 @@ class MainActivity : FragmentActivity() {
         // MH Tube's watch history (queue step 5, Library screen): the
         // local history store, so the Library tab shows what was watched.
         TubeHistoryStore.init(applicationContext)
+        // MH Tube's "I want more like this" marks: the local interest
+        // counts the Home mixes read as stated taste.
+        TubeInterestStore.init(applicationContext)
         // MH Tube's recent searches (queue step 5, search refinements):
         // the local list the search panel shows before typing.
         TubeRecentSearchStore.init(applicationContext)

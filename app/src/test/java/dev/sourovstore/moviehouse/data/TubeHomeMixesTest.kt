@@ -85,6 +85,18 @@ class TubeHomeMixesTest {
     }
 
     @Test
+    fun `stated interests count as taste beside watches`() {
+        // One watch plus one "I want more like this" earns the mix;
+        // two marks alone earn it too; one mark alone does not.
+        val mixes = TubeHomeMixes.build(
+            history = listOf(watched("Alpha", 1L)),
+            followedNames = emptyList(),
+            interestedCounts = mapOf("alpha" to 1, "Beta" to 2, "Gamma" to 1),
+        )
+        assertEquals(listOf("Alpha Mix", "Beta Mix"), mixes.map { it.label })
+    }
+
+    @Test
     fun `mixes are capped and blank channels never stand`() {
         val history = mutableListOf<TubeHistoryEntry>()
         var at = 100L
