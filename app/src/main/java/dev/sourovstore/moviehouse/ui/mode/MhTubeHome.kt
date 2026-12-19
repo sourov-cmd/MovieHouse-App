@@ -1121,6 +1121,7 @@ internal fun TubeVideoQuickActionsSheet(
     }
 }
 
+@Composable
 internal fun TubeVideoRow(
     video: TubeVideo,
     onOpenChannel: ((TubeChannel) -> Unit)? = null,
@@ -1562,7 +1563,6 @@ private fun TubeMixEmpty(
  * the Home mixes, and the toast answers in Flow's words.
  */
 @Composable
-@Composable
 internal fun TubeQuickActionRow(
     label: String,
     onClick: () -> Unit,
@@ -1578,6 +1578,7 @@ internal fun TubeQuickActionRow(
     }
 }
 
+@Composable
 internal fun TubeInterestedMenuItem(channelName: String, onDone: () -> Unit) {
     val context = LocalContext.current
     DropdownMenuItem(
