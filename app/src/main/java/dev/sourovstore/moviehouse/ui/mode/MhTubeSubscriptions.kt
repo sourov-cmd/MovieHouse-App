@@ -158,7 +158,14 @@ fun TubeSubscriptionsScreen(
     var groupsDialog by remember { mutableStateOf(false) }
     // Flow's Posts view: every followed channel's community posts,
     // merged newest first by their printed relative time.
-    var posts by remember { mutableStateOf<List<TubeCommunityPost>?>(null) }
+    var posts by remember {
+        mutableStateOf(
+            TubeSubsPostsMemory.posts?.takeIf {
+                System.currentTimeMillis() - TubeSubsPostsMemory.at <
+                    30 * 60_000L
+            },
+        )
+    }
     var postsLoading by remember { mutableStateOf(false) }
     LaunchedEffect(selectedGroup) {
         if (selectedGroup == POSTS && posts == null && !postsLoading) {
@@ -175,6 +182,8 @@ fun TubeSubscriptionsScreen(
                 TubeRelativeAge.minutesAgo(it.publishedTimeText)
                     ?: Long.MAX_VALUE
             }
+            TubeSubsPostsMemory.posts = posts
+            TubeSubsPostsMemory.at = System.currentTimeMillis()
             postsLoading = false
         }
     }
@@ -667,6 +676,13 @@ fun TubeSubscriptionsScreen(
 
 private const val UNGROUPED = "__ungrouped__"
 private const val POSTS = "__posts__"
+
+/** Flow keeps each channel's posts thirty minutes; the merged list
+ *  keeps the same thirty minutes here. */
+internal object TubeSubsPostsMemory {
+    var posts: List<TubeCommunityPost>? = null
+    var at: Long = 0L
+}
 
 /** One flattened row of the subscriptions grid. */
 private sealed interface TubeSubEntry {
