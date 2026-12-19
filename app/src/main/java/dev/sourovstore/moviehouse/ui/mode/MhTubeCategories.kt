@@ -4,7 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,8 +42,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -72,6 +78,8 @@ import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeMusicHome
 import dev.sourovstore.moviehouse.data.TubeMusicShelf
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.tubeFilterRegions
+import dev.sourovstore.moviehouse.data.tubeSortedRegions
 import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -187,6 +195,16 @@ internal object TubeCategoriesMemory {
             (category to TubeExploreCache(items, posts, shelves, continuation, tabs, failed))
     }
 
+    /** A region change: nothing held describes the new country. */
+    fun clear() {
+        explorePages = emptyMap()
+        musicShelves = emptyList()
+        musicContinuation = null
+        musicFailed = false
+        scrollIndex = 0
+        scrollOffset = 0
+    }
+
     fun putMusic(
         shelves: List<TubeMusicShelf>,
         continuation: String?,
@@ -250,6 +268,7 @@ fun TubeCategoriesScreen(
     var gridFailed by remember(selected) { mutableStateOf(false) }
     var gridPagingFailed by remember(selected) { mutableStateOf(false) }
     BackHandler(enabled = openShelf != null) { openShelf = null }
+    var showRegionDialog by remember { mutableStateOf(false) }
 
     // The last row hide, for the Undo bar under the list. It stands a
     // few seconds, then goes on its own; a new destination starts
@@ -448,6 +467,18 @@ fun TubeCategoriesScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            // Flow's region button, left of the view toggle: the
+            // globe opens the country picker; the pick is the
+            // content country of every call, and the page reloads.
+            IconButton(onClick = { showRegionDialog = true }) {
+                Icon(
+                    imageVector = Icons.Outlined.Language,
+                    contentDescription = "Change trending region (current: " +
+                        TubeSettingsStore.trendingRegion + ")",
+                    tint = MhTextPrimary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
             // Flow's view toggle: thumbnail-left rows, or cards. It
             // governs the shelf see-all grid and the loading skeleton;
             // the shelf page itself follows the feed columns.
@@ -473,6 +504,39 @@ fun TubeCategoriesScreen(
                     modifier = Modifier.size(22.dp),
                 )
             }
+        }
+
+        if (showRegionDialog) {
+            TubeRegionDialog(
+                selected = TubeSettingsStore.trendingRegion,
+                onDismiss = { showRegionDialog = false },
+                onSelect = { code ->
+                    showRegionDialog = false
+                    if (code != TubeSettingsStore.trendingRegion) {
+                        TubeSettingsStore.setTrendingRegion(code)
+                        // Every destination honours the region, so
+                        // nothing held still describes this country.
+                        TubeCategoriesMemory.clear()
+                        openShelf = null
+                        items = emptyList()
+                        posts = emptyList()
+                        shelves = emptyList()
+                        continuation = null
+                        tabs = emptyList()
+                        failed = false
+                        musicShelves = emptyList()
+                        musicContinuation = null
+                        musicFailed = false
+                        scope.launch {
+                            if (selected == TubeCategory.MUSIC) {
+                                loadMusic()
+                            } else {
+                                loadExplore(selected.browseId, selected.params)
+                            }
+                        }
+                    }
+                },
+            )
         }
 
         // The destinations: one pill each, the picked one in the Tube blue.
@@ -1353,4 +1417,80 @@ private fun TubeShelfGridCard(
             )
         }
     }
+}
+
+/**
+ * Flow's region picker: "Select Region", a search field over the long
+ * country list (names alphabetical), the standing country checked,
+ * the list capped at Flow's 260dp and opened at the standing country.
+ * Picking applies and closes; Cancel is the only other way out.
+ */
+@Composable
+private fun TubeRegionDialog(
+    selected: String,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val visible = remember(query) { tubeFilterRegions(query) }
+    val all = remember { tubeSortedRegions() }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex =
+            all.indexOfFirst { it.first == selected }.coerceAtLeast(0),
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MhCard,
+        title = {
+            Text("Select Region", color = MhTextPrimary, fontWeight = FontWeight.Bold)
+        },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search", color = MhTextSecondary) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.heightIn(max = 260.dp),
+                ) {
+                    items(visible, key = { it.first }) { (code, name) ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelect(code) }
+                                .padding(horizontal = 8.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = name,
+                                color = MhTextPrimary,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (code == selected) {
+                                Icon(
+                                    Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = MhTubeAccent,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = MhTextPrimary)
+            }
+        },
+    )
 }

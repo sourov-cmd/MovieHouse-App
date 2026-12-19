@@ -87,6 +87,7 @@ object TubeSettingsStore {
     private val _channelGridView = mutableStateOf(false)
     private val _subsFullWidthView = mutableStateOf(false)
     private val _categoriesListView = mutableStateOf(false)
+    private val _trendingRegion = mutableStateOf("US")
     private val _searchAutoKeyboard = mutableStateOf(true)
     private val _refreshHomeOnReselect = mutableStateOf(true)
     private val _loadingAnimation = mutableStateOf(LOADING_ANIMATION_PULSE)
@@ -180,6 +181,9 @@ object TubeSettingsStore {
     /** Categories stand as thumbnail-left rows; off is cards. Until the
      * toggle is touched it follows the Home view, as Flow's does. */
     val categoriesListView: Boolean get() = _categoriesListView.value
+
+    /** The content country every innertube call asks as (Flow's region). */
+    val trendingRegion: String get() = _trendingRegion.value
 
     /** Opening Search raises the keyboard by itself (Flow's default: on). */
     val searchAutoKeyboard: Boolean get() = _searchAutoKeyboard.value
@@ -392,6 +396,8 @@ object TubeSettingsStore {
         } else {
             _homeViewMode.value == HOME_VIEW_LIST
         }
+        _trendingRegion.value =
+            tubeNormalizeRegion(sp.getString(K_TRENDING_REGION, "US")) ?: "US"
         _searchAutoKeyboard.value = sp.getBoolean(K_SEARCH_AUTO_KEYBOARD, true)
         _refreshHomeOnReselect.value =
             sp.getBoolean(K_REFRESH_HOME_ON_RESELECT, true)
@@ -535,6 +541,14 @@ object TubeSettingsStore {
         _categoriesListView.value = on
         if (::sp.isInitialized) {
             sp.edit().putBoolean(K_CATEGORIES_LIST_VIEW, on).apply()
+        }
+    }
+
+    fun setTrendingRegion(code: String) {
+        val region = tubeNormalizeRegion(code) ?: return
+        _trendingRegion.value = region
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_TRENDING_REGION, region).apply()
         }
     }
 
@@ -862,6 +876,7 @@ object TubeSettingsStore {
     private const val K_CHANNEL_GRID_VIEW = "channel_grid_view"
     private const val K_SUBS_FULL_WIDTH_VIEW = "subs_full_width_view"
     private const val K_CATEGORIES_LIST_VIEW = "categories_list_view"
+    private const val K_TRENDING_REGION = "trending_region"
     private const val K_SEARCH_AUTO_KEYBOARD = "search_auto_keyboard"
     private const val K_REFRESH_HOME_ON_RESELECT = "refresh_home_on_reselect"
     private const val K_LOADING_ANIMATION = "loading_animation"
