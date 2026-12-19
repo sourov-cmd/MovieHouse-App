@@ -54,6 +54,10 @@ object TubeSettingsStore {
     private val _saveHistory = mutableStateOf(true)
     private val _musicAudio = mutableStateOf(AUDIO_BEST)
     private val _crossfade = mutableStateOf(CROSSFADE_OFF)
+    private val _musicSpeed = mutableStateOf(1f)
+    private val _musicPitchSemitones = mutableStateOf(0f)
+    private val _musicNormalizeVolume = mutableStateOf(true)
+    private val _musicAudioOffload = mutableStateOf(false)
     private val _animatedArtwork = mutableStateOf(false)
     private val _artworkSource = mutableStateOf(ARTWORK_SOURCE_APPLE)
     private val _artworkWifiOnly = mutableStateOf(true)
@@ -164,6 +168,18 @@ object TubeSettingsStore {
 
     /** How long the next song fades in over the ending one; Off is the plain change. */
     val crossfade: String get() = _crossfade.value
+
+    /** The music player's own tempo (Flow's Audio Settings, apart from watch). */
+    val musicSpeed: Float get() = _musicSpeed.value
+
+    /** The music player's pitch shift in semitones, -12 to 12 (Flow's sheet). */
+    val musicPitchSemitones: Float get() = _musicPitchSemitones.value
+
+    /** Songs level to the loudness target (Flow's switch, on). */
+    val musicNormalizeVolume: Boolean get() = _musicNormalizeVolume.value
+
+    /** Offloaded audio decoding where it can stand (Flow's switch, off). */
+    val musicAudioOffload: Boolean get() = _musicAudioOffload.value
 
     /** The full music player shows motion artwork over the poster; off until asked. */
     val animatedArtwork: Boolean get() = _animatedArtwork.value
@@ -523,6 +539,14 @@ object TubeSettingsStore {
         _musicAudio.value = sp.getString(K_MUSIC_AUDIO, AUDIO_BEST) ?: AUDIO_BEST
         _crossfade.value = sp.getString(K_CROSSFADE, CROSSFADE_OFF)
             ?.takeIf { it in CROSSFADE_OPTIONS } ?: CROSSFADE_OFF
+        _musicSpeed.value = sp.getFloat(K_MUSIC_SPEED, 1f)
+            .takeIf { it in MIN_SPEED..MAX_SLIDER_SPEED } ?: 1f
+        _musicPitchSemitones.value =
+            sp.getFloat(K_MUSIC_PITCH, 0f).coerceIn(-12f, 12f)
+        _musicNormalizeVolume.value =
+            sp.getBoolean(K_MUSIC_NORMALIZE_VOLUME, true)
+        _musicAudioOffload.value =
+            sp.getBoolean(K_MUSIC_AUDIO_OFFLOAD, false)
         _animatedArtwork.value = sp.getBoolean(K_ANIMATED_ARTWORK, false)
         _artworkSource.value = sp.getString(K_ARTWORK_SOURCE, ARTWORK_SOURCE_APPLE)
             ?.takeIf { it in ARTWORK_SOURCE_OPTIONS } ?: ARTWORK_SOURCE_APPLE
@@ -702,6 +726,41 @@ object TubeSettingsStore {
         if (option !in CROSSFADE_OPTIONS) return
         _crossfade.value = option
         if (::sp.isInitialized) sp.edit().putString(K_CROSSFADE, option).apply()
+    }
+
+    /**
+     * The music tempo pick; a slider drag passes [persist] false and
+     * saves once on release, as Flow's sheet does.
+     */
+    fun setMusicSpeed(speed: Float, persist: Boolean = true) {
+        val held = speed.coerceIn(MIN_SPEED, MAX_SLIDER_SPEED)
+        _musicSpeed.value = held
+        if (persist && ::sp.isInitialized) {
+            sp.edit().putFloat(K_MUSIC_SPEED, held).apply()
+        }
+    }
+
+    /** The music pitch pick in semitones; drags save on release only. */
+    fun setMusicPitch(semitones: Float, persist: Boolean = true) {
+        val held = semitones.coerceIn(-12f, 12f)
+        _musicPitchSemitones.value = held
+        if (persist && ::sp.isInitialized) {
+            sp.edit().putFloat(K_MUSIC_PITCH, held).apply()
+        }
+    }
+
+    fun setMusicNormalizeVolume(on: Boolean) {
+        _musicNormalizeVolume.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_MUSIC_NORMALIZE_VOLUME, on).apply()
+        }
+    }
+
+    fun setMusicAudioOffload(on: Boolean) {
+        _musicAudioOffload.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_MUSIC_AUDIO_OFFLOAD, on).apply()
+        }
     }
 
     /** The crossfade pick in milliseconds; 0 when it is off. */
@@ -1489,6 +1548,10 @@ object TubeSettingsStore {
     private const val K_SAVE_HISTORY = "save_history"
     private const val K_MUSIC_AUDIO = "music_audio"
     private const val K_CROSSFADE = "crossfade"
+    private const val K_MUSIC_SPEED = "music_speed"
+    private const val K_MUSIC_PITCH = "music_pitch_semitones"
+    private const val K_MUSIC_NORMALIZE_VOLUME = "music_normalize_volume"
+    private const val K_MUSIC_AUDIO_OFFLOAD = "music_audio_offload"
     private const val K_ANIMATED_ARTWORK = "animated_artwork"
     private const val K_ARTWORK_SOURCE = "artwork_source"
     private const val K_ARTWORK_WIFI_ONLY = "artwork_wifi_only"

@@ -55,6 +55,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -64,6 +66,7 @@ import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeCrossfade
 import dev.sourovstore.moviehouse.data.TubeEq
+import dev.sourovstore.moviehouse.data.TubeEqStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeLyricLine
 import dev.sourovstore.moviehouse.data.TubeLyrics
@@ -110,6 +113,11 @@ private class TubeCrossfadeRun {
     var target: TubeSong? = null
     var playback: TubePlayback? = null
     var fading: Boolean = false
+    // Each player's Normalize-volume level for the song it holds
+    // (1 when the answer named no loudness); the switch decides
+    // whether it sounds, the crossfade gains multiply over it.
+    var loudnessVolumeA: Float = 1f
+    var loudnessVolumeB: Float = 1f
     var failedPair: String? = null
     var audioOption: String? = null
     var adoptedId: String? = null
@@ -226,6 +234,7 @@ fun TubeAudioMiniPlayer(
     var loadedSong by remember { mutableStateOf<TubeSong?>(null) }
     var fullOpen by remember { mutableStateOf(false) }
     var saveOpen by remember { mutableStateOf(false) }
+    var audioSettingsOpen by remember { mutableStateOf(false) }
     var repeat by remember { mutableStateOf(TubeRepeatMode.OFF) }
     var shuffle by remember { mutableStateOf(false) }
     var shuffledSongs by remember { mutableStateOf<List<TubeSong>?>(null) }
@@ -291,6 +300,81 @@ fun TubeAudioMiniPlayer(
     var activePlayer by remember { mutableStateOf(playerA) }
     val player = activePlayer
     val standbyPlayer = if (player === playerA) playerB else playerA
+
+    // The volume a player stands at outside a fade: its song's
+    // Normalize-volume level while that switch is on, else full.
+    fun baseVolume(p: ExoPlayer): Float =
+        if (!TubeSettingsStore.musicNormalizeVolume) {
+            1f
+        } else if (p === playerA) {
+            fadeRun.loudnessVolumeA
+        } else {
+            fadeRun.loudnessVolumeB
+        }
+
+    fun setLoudnessVolume(p: ExoPlayer, volume: Float) {
+        if (p === playerA) fadeRun.loudnessVolumeA = volume
+        else fadeRun.loudnessVolumeB = volume
+    }
+
+    // Tempo & Pitch (Flow's Audio Settings): both players carry the
+    // pick, so a crossfade handover never changes the sound's speed
+    // or pitch mid-song. Pitch semitones become the player's ratio.
+    val musicSpeed = TubeSettingsStore.musicSpeed
+    val musicPitch = TubeSettingsStore.musicPitchSemitones
+    LaunchedEffect(musicSpeed, musicPitch) {
+        val pitch = Math.pow(2.0, musicPitch / 12.0).toFloat()
+        playerA.playbackParameters = PlaybackParameters(musicSpeed, pitch)
+        playerB.playbackParameters = PlaybackParameters(musicSpeed, pitch)
+    }
+
+    // Normalize volume toggled mid-song: the standing song levels
+    // (or unlevels) at once; mid-fade the monitor's next tick
+    // multiplies the fade gains over the new base.
+    val musicNormalize = TubeSettingsStore.musicNormalizeVolume
+    LaunchedEffect(musicNormalize) {
+        if (!fadeRun.fading) {
+            player.volume = baseVolume(player)
+            standbyPlayer.volume = baseVolume(standbyPlayer)
+        }
+    }
+
+    // Audio offload (Flow's switch): allowed only while the
+    // equalizer leaves the sound untouched, tempo and pitch stand
+    // at Normal, and no crossfade will overlap songs — offloaded
+    // audio bypasses every processor. Gapless stays required.
+    val musicOffload = TubeSettingsStore.musicAudioOffload
+    val eqPreset = TubeEqStore.preset
+    val crossfadePick = TubeSettingsStore.crossfade
+    LaunchedEffect(musicOffload, eqPreset, musicSpeed, musicPitch, crossfadePick) {
+        val allowed = musicOffload &&
+            eqPreset == TubeEqStore.PRESET_OFF &&
+            kotlin.math.abs(musicSpeed - 1f) < 0.0001f &&
+            kotlin.math.abs(musicPitch) < 0.0001f &&
+            TubeSettingsStore.crossfadeMs() == 0L
+        for (p in listOf(playerA, playerB)) {
+            p.trackSelectionParameters = p.trackSelectionParameters
+                .buildUpon()
+                .setAudioOffloadPreferences(
+                    TrackSelectionParameters.AudioOffloadPreferences
+                        .Builder()
+                        .setAudioOffloadMode(
+                            if (allowed) {
+                                TrackSelectionParameters
+                                    .AudioOffloadPreferences
+                                    .AUDIO_OFFLOAD_MODE_ENABLED
+                            } else {
+                                TrackSelectionParameters
+                                    .AudioOffloadPreferences
+                                    .AUDIO_OFFLOAD_MODE_DISABLED
+                            },
+                        )
+                        .setIsGaplessSupportRequired(true)
+                        .build(),
+                )
+                .build()
+        }
+    }
     var isPlaying by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(false) }
 
@@ -346,8 +430,8 @@ fun TubeAudioMiniPlayer(
     // song changing under it — goes through here.
     fun discardCrossfade() {
         standbyRef.value.stop()
-        standbyRef.value.volume = 1f
-        playerRef.value.volume = 1f
+        standbyRef.value.volume = baseVolume(standbyRef.value)
+        playerRef.value.volume = baseVolume(playerRef.value)
         fadeRun.target = null
         fadeRun.playback = null
         fadeRun.fading = false
@@ -370,8 +454,8 @@ fun TubeAudioMiniPlayer(
         fadeRun.adoptedPlayback = fadeRun.playback
         fadeRun.playback = null
         outgoing.stop()
-        outgoing.volume = 1f
-        incoming.volume = 1f
+        outgoing.volume = baseVolume(outgoing)
+        incoming.volume = baseVolume(incoming)
         if (TubeSettingsStore.allowsWatchHistory()) {
             TubeHistoryStore.record(target.videoId, target.title, target.artist, target.thumbnailUrl)
         }
@@ -552,7 +636,11 @@ fun TubeAudioMiniPlayer(
                     val active = playerRef.value
                     val atMs = active.currentPosition.coerceAtLeast(0)
                     val playWhenReady = active.playWhenReady
-                    active.volume = 1f
+                    setLoudnessVolume(
+                        active,
+                        pb.loudnessVolume(pb.bestVideoOnly ?: pb.bestMuxed),
+                    )
+                    active.volume = baseVolume(active)
                     active.setMediaSource(source)
                     active.prepare()
                     if (atMs > 0) active.seekTo(atMs)
@@ -599,12 +687,13 @@ fun TubeAudioMiniPlayer(
             scope.launch {
                 val pb = TubeClient.player(s.videoId)
                 if (songRef.value?.videoId != s.videoId || videoModeRef.value) return@launch
-                val audioUrl = pb?.let { TubeSettingsStore.preferredAudio(it) }?.url
-                    ?: return@launch
+                val audio = pb?.let { TubeSettingsStore.preferredAudio(it) }
+                val audioUrl = audio?.url ?: return@launch
                 val active = playerRef.value
                 val atMs = active.currentPosition.coerceAtLeast(0)
                 val playWhenReady = active.playWhenReady
-                active.volume = 1f
+                if (pb != null) setLoudnessVolume(active, pb.loudnessVolume(audio))
+                active.volume = baseVolume(active)
                 active.setMediaSource(
                     ProgressiveMediaSource.Factory(DefaultHttpDataSource.Factory())
                         .createMediaSource(MediaItem.fromUri(audioUrl)),
@@ -758,7 +847,8 @@ fun TubeAudioMiniPlayer(
             }
             val source = ProgressiveMediaSource.Factory(DefaultHttpDataSource.Factory())
                 .createMediaSource(MediaItem.fromUri(audioUrl))
-            player.volume = 1f
+            setLoudnessVolume(player, pb.loudnessVolume(audio))
+            player.volume = baseVolume(player)
             player.setMediaSource(source)
             player.prepare()
             player.playWhenReady = true
@@ -850,7 +940,8 @@ fun TubeAudioMiniPlayer(
             ) {
                 val pb = TubeClient.player(target.videoId)
                 if (songRef.value?.videoId != from.videoId) return@LaunchedEffect
-                val audioUrl = pb?.let { TubeSettingsStore.preferredAudio(it) }?.url
+                val audio = pb?.let { TubeSettingsStore.preferredAudio(it) }
+                val audioUrl = audio?.url
                 // The queue may have moved while the fetch ran; a song
                 // that is no longer next is not prepared.
                 val qNow = queueRef.value
@@ -862,6 +953,7 @@ fun TubeAudioMiniPlayer(
                     continue
                 }
                 if (targetNow?.videoId != target.videoId) continue
+                if (pb != null) setLoudnessVolume(standby, pb.loudnessVolume(audio))
                 standby.volume = 0f
                 standby.setMediaSource(
                     ProgressiveMediaSource.Factory(DefaultHttpDataSource.Factory())
@@ -907,8 +999,8 @@ fun TubeAudioMiniPlayer(
                 }
                 val progress = TubeCrossfade.progress(remainingMs, effectiveMs)
                 val (outGain, inGain) = TubeCrossfade.gains(progress)
-                active.volume = outGain
-                standby.volume = inGain
+                active.volume = outGain * baseVolume(active)
+                standby.volume = inGain * baseVolume(standby)
                 if (remainingMs <= 0 || progress >= 1f) {
                     completeCrossfade()
                     return@LaunchedEffect
@@ -1111,6 +1203,7 @@ fun TubeAudioMiniPlayer(
             onSelectVideoMode = { selectVideoMode(it) },
             onToggleRadio = { toggleRadio(s) },
             onSaveSong = { saveOpen = true },
+            onAudioEffects = { audioSettingsOpen = true },
             onDismiss = { fullOpen = false },
             onTogglePlay = { togglePlayPause() },
             onSeek = {
@@ -1148,6 +1241,10 @@ fun TubeAudioMiniPlayer(
     // Save to a local playlist: the watch page's sheet, the song as
     // the video it is. It stands over the full player; closing it
     // lands back on the player, still playing.
+    if (audioSettingsOpen) {
+        TubeAudioSettingsSheet(onDismiss = { audioSettingsOpen = false })
+    }
+
     if (saveOpen) {
         TubeSaveSheet(
             video = TubeVideo(
@@ -1200,6 +1297,7 @@ private fun TubeFullPlayerDialog(
     onSelectVideoMode: (Boolean) -> Unit,
     onToggleRadio: () -> Unit,
     onSaveSong: () -> Unit,
+    onAudioEffects: () -> Unit,
     onDismiss: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
@@ -1470,6 +1568,18 @@ private fun TubeFullPlayerDialog(
                         modifier = Modifier
                             .weight(1f)
                             .clickable { onSaveSong() }
+                            .padding(vertical = 8.dp),
+                    )
+                    // Audio Effects (Flow's player menu row): opens
+                    // the Audio Settings sheet over this player.
+                    Text(
+                        text = "Audio Effects",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onAudioEffects() }
                             .padding(vertical = 8.dp),
                     )
                 }

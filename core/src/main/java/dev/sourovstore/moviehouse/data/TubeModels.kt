@@ -239,6 +239,10 @@ data class TubeStream(
     val isMuxed: Boolean = false,
     /** HDR picture (PQ or HLG transfer), as Flow reads colorInfo. */
     val isHdr: Boolean = false,
+    /** This format's own loudness (`loudnessDb`), when the answer names it. */
+    val loudnessDb: Double? = null,
+    /** This format's absolute loudness (`trackAbsoluteLoudnessLkfs`). */
+    val trackAbsoluteLoudnessLkfs: Double? = null,
 ) {
     /** A stream the player can open as-is, with no deciphering step. */
     val playable: Boolean get() = !url.isNullOrBlank()
@@ -355,7 +359,41 @@ data class TubePlayback(
     val description: String = "",
     /** The video's category (`playerMicroformatRenderer.category`). */
     val category: String? = null,
+    // The answer's `playerConfig.audioConfig` loudness fields, as
+    // Flow reads them for Normalize volume; all null when absent.
+    val audioLoudnessDb: Double? = null,
+    val audioPerceptualLoudnessDb: Double? = null,
+    val audioLoudnessTargetLkfs: Double? = null,
+    val audioPerFormatLoudness: Boolean? = null,
+    val audioTrackAbsoluteLoudnessLkfs: Double? = null,
 ) {
+    /**
+     * The Normalize-volume gain in dB for [stream], Flow's order in
+     * our own code: the format's absolute level against the
+     * answer's target (-14 LKFS when unnamed) first, then the
+     * format's own level (unless per-format loudness is off), then
+     * the original track's levels. Loud tracks turn down, quiet
+     * ones stay: the gain never rises above 0 and never falls
+     * below -20. Null when the answer names no level at all.
+     */
+    fun loudnessGainDb(stream: TubeStream?): Float? {
+        val target = audioLoudnessTargetLkfs ?: -14.0
+        val gain = stream?.trackAbsoluteLoudnessLkfs?.let { target - it }
+            ?: stream?.loudnessDb?.takeIf { audioPerFormatLoudness != false }
+                ?.let { -it }
+            ?: audioTrackAbsoluteLoudnessLkfs?.let { target - it }
+            ?: audioPerceptualLoudnessDb?.let { target - it }
+            ?: audioLoudnessDb?.let { -it }
+            ?: return null
+        return gain.toFloat().coerceIn(-20f, 0f) + 0f
+    }
+
+    /** The player volume for [stream]'s gain; 1 when none applies. */
+    fun loudnessVolume(stream: TubeStream?): Float =
+        loudnessGainDb(stream)?.let {
+            kotlin.math.pow(10.0, it / 20.0).toFloat()
+        } ?: 1f
+
     val videoStreams: List<TubeStream> get() = streams.filter { !it.isAudioOnly && it.playable }
     val audioStreams: List<TubeStream> get() = streams.filter { it.isAudioOnly && it.playable }
     /** Muxed (picture + sound) streams, best picture first — what the player opens alone. */

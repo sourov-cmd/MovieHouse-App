@@ -1273,6 +1273,16 @@ object TubeClient {
             description = details.str("shortDescription") ?: "",
             category = root.obj("microformat")
                 ?.obj("playerMicroformatRenderer")?.str("category"),
+            audioLoudnessDb = root.obj("playerConfig")?.obj("audioConfig")
+                ?.dbl("loudnessDb"),
+            audioPerceptualLoudnessDb = root.obj("playerConfig")
+                ?.obj("audioConfig")?.dbl("perceptualLoudnessDb"),
+            audioLoudnessTargetLkfs = root.obj("playerConfig")
+                ?.obj("audioConfig")?.dbl("loudnessTargetLkfs"),
+            audioPerFormatLoudness = root.obj("playerConfig")
+                ?.obj("audioConfig")?.bool("enablePerFormatLoudness"),
+            audioTrackAbsoluteLoudnessLkfs = root.obj("playerConfig")
+                ?.obj("audioConfig")?.dbl("trackAbsoluteLoudnessLkfs"),
         )
     }
 
@@ -3855,6 +3865,8 @@ object TubeClient {
                 "COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
                 "COLOR_TRANSFER_CHARACTERISTICS_ARIB_STD_B67",
             ),
+            loudnessDb = o.dbl("loudnessDb"),
+            trackAbsoluteLoudnessLkfs = o.dbl("trackAbsoluteLoudnessLkfs"),
         )
     }
 
@@ -3873,6 +3885,9 @@ object TubeClient {
 
     private fun JsonObject.bool(key: String): Boolean? =
         (get(key) as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
+
+    private fun JsonObject.dbl(key: String): Double? =
+        (get(key) as? JsonPrimitive)?.content?.toDoubleOrNull()
 
     /** {"simpleText": "..."} or {"runs": [{"text": "..."}]} → the plain text. */
     private fun JsonObject?.text(): String? {
