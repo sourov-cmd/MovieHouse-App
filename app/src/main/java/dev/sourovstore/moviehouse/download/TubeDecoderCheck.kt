@@ -32,6 +32,8 @@ object TubeDecoderCheck {
 
     private val answers = ConcurrentHashMap<String, Boolean>()
 
+    private val hardwareDecoders = ConcurrentHashMap<String, Boolean>()
+
     @Volatile
     private var screenHdr: Boolean? = null
 
@@ -79,6 +81,43 @@ object TubeDecoderCheck {
             Handler(Looper.getMainLooper()),
         )
     }
+
+    /**
+     * What Auto may climb to, like Flow's forAuto: the streams this
+     * device decodes smoothly, or all of them when it says none is,
+     * without HDR when the screen cannot show it. A manual pick is
+     * never filtered, so any stream can still be forced.
+     */
+    fun autoCandidates(
+        context: Context,
+        streams: List<TubeStream>,
+    ): List<TubeStream> {
+        val decodable = streams.filter { playsSmoothly(context, it) }
+            .ifEmpty { streams }
+        if (screenShowsHdr(context)) return decodable
+        return decodable.filterNot { it.isHdr }.ifEmpty { decodable }
+    }
+
+    /**
+     * Whether a stream is listed in the quality pickers and taken by
+     * a pick by height, like Flow's offers: AV1 only on a device
+     * that decodes it in hardware — software AV1 stutters even
+     * small, so it is not offered at all there.
+     */
+    fun offers(stream: TubeStream): Boolean =
+        !stream.mimeType.contains("av01", ignoreCase = true) ||
+            hasHardwareDecoder(MimeTypes.VIDEO_AV1)
+
+    /** True when the device cannot be asked, so nothing is hidden on a guess. */
+    private fun hasHardwareDecoder(mime: String): Boolean =
+        hardwareDecoders.getOrPut(mime) {
+            try {
+                MediaCodecUtil.getDecoderInfos(mime, false, false)
+                    .any { it.hardwareAccelerated }
+            } catch (e: Exception) {
+                true
+            }
+        }
 
     fun playsSmoothly(context: Context, stream: TubeStream): Boolean {
         if (stream.width <= 0 || stream.height <= 0) return true

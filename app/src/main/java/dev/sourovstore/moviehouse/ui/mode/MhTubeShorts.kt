@@ -102,6 +102,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.common.util.UnstableApi
 import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.download.TubeDecoderCheck
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeFeedItem
@@ -1348,6 +1349,8 @@ private fun TubeShortPage(
                 val pb = playback
                 if (pb != null) {
                     val heights = pb.muxedStreams
+                        .filter { TubeDecoderCheck.offers(it) }
+                        .ifEmpty { pb.muxedStreams }
                         .groupBy { it.height }
                         .entries.sortedByDescending { it.key }
                     if (heights.size > 1) {

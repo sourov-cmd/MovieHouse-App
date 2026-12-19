@@ -718,7 +718,13 @@ fun TubeWatchScreen(
             // is the viewer asking for the network stream instead.
             offlineCopy = TubeDownloads.completedFor(context, videoId) != null
             chosenQuality = if (offlineCopy || got.isLiveNow) null
-                else TubeSettingsStore.preferredStream(got)
+                else TubeSettingsStore.preferredStream(got)?.let { first ->
+                    val atHeight = got.videoStreams
+                        .filter { it.qualityLabel == first.qualityLabel }
+                        .sortedBy { it.isHdr }
+                    atHeight.firstOrNull { TubeDecoderCheck.offers(it) }
+                        ?: first
+                }
             // The viewer opened this video: it goes into the local watch
             // history (Library tab), newest first — unless the viewer
             // switched history off in the Tube's settings. Recorded on the
@@ -1308,7 +1314,7 @@ fun TubeWatchScreen(
         emptyList()
     } else {
         playback?.videoStreams.orEmpty()
-    }.filter { it.qualityLabel != null }
+    }.filter { it.qualityLabel != null && TubeDecoderCheck.offers(it) }
         .sortedByDescending { it.height }
         .distinctBy { it.qualityLabel }
     fun cycleQuality() {
@@ -3337,15 +3343,16 @@ internal fun tubeMediaSource(
         return DefaultMediaSourceFactory(DefaultHttpDataSource.Factory())
             .createMediaSource(item)
     }
-    // Auto on a screen that cannot show HDR leaves HDR streams for a
-    // manual pick, like Flow's forAuto: tone-mapped down at best,
-    // washed out at worst — unless the video has nothing else. A
-    // picked stream is never filtered.
-    val sdrScreen = chosen == null && context != null &&
-        !TubeDecoderCheck.screenShowsHdr(context)
+    // Auto climbs only to streams this device decodes smoothly and,
+    // on a screen that cannot show HDR, leaves HDR for a manual
+    // pick — Flow's forAuto rule, unless the video has nothing
+    // else. A picked stream is never filtered.
     fun autoPick(pool: List<TubeStream>): TubeStream? =
-        (if (sdrScreen) pool.filterNot { it.isHdr }.ifEmpty { pool } else pool)
-            .maxByOrNull { it.height }
+        (if (chosen == null && context != null) {
+            TubeDecoderCheck.autoCandidates(context, pool)
+        } else {
+            pool
+        }).maxByOrNull { it.height }
     val video = chosen ?: autoPick(pb.muxedStreams)
     if (video != null && video.playable) {
         val videoSource = picture(video.url!!)
