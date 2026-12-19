@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.TubeArtworkMatch
 import dev.sourovstore.moviehouse.data.TubeChannel
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
@@ -880,6 +881,9 @@ internal fun TubeShortsShelf(
                                 channelId = video.channelId,
                                 channelName = video.channelName,
                                 onHideNotice = onHideNotice,
+                                videoTitle = video.title,
+                                thumbnailUrl = video.thumbnailUrl,
+                                durationText = video.durationText,
                             )
                         }
                     }
@@ -1122,6 +1126,14 @@ internal fun TubeVideoRow(
                             }
                             context.startActivity(Intent.createChooser(share, "Share video"))
                         },
+                    )
+                    TubeMarkWatchedMenuItem(
+                        videoId = video.videoId,
+                        title = video.title,
+                        channelName = video.channelName,
+                        thumbnailUrl = video.thumbnailUrl,
+                        durationText = video.durationText,
+                        onDone = { menuOpen = false },
                     )
                     if (onHideNotice != null) {
                         DropdownMenuItem(
@@ -1462,6 +1474,55 @@ private fun TubeMixEmpty(
 }
 
 /**
+ * Flow's Mark as watched / Mark as unwatched quick action, shared by
+ * every video row menu: the label flips at 90% of the kept progress,
+ * marking writes the whole length into history (a never-opened video
+ * gains its row from the card), unmarking clears the progress and
+ * keeps the row, and the toast says which way it went.
+ */
+@Composable
+internal fun TubeMarkWatchedMenuItem(
+    videoId: String,
+    title: String,
+    channelName: String,
+    thumbnailUrl: String?,
+    durationText: String?,
+    onDone: () -> Unit,
+) {
+    val context = LocalContext.current
+    val watched = TubeHistoryStore.isWatched(videoId)
+    DropdownMenuItem(
+        text = {
+            Text(
+                if (watched) "Mark as unwatched" else "Mark as watched",
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+            )
+        },
+        onClick = {
+            onDone()
+            if (watched) {
+                TubeHistoryStore.markUnwatched(videoId)
+                android.widget.Toast.makeText(
+                    context, "Marked as unwatched", android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            } else {
+                TubeHistoryStore.markWatched(
+                    videoId = videoId,
+                    title = title,
+                    channelName = channelName,
+                    thumbnailUrl = thumbnailUrl,
+                    durationMs = TubeArtworkMatch.durationSeconds(durationText) * 1000L,
+                )
+                android.widget.Toast.makeText(
+                    context, "Marked as watched", android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        },
+    )
+}
+
+/**
  * The three-dot hide menu for a row whose menu holds only the local
  * hides: a channel row, a watch page related row, a Categories grid
  * card, a Categories chart song. Not interested stands when the row
@@ -1476,6 +1537,9 @@ internal fun TubeHideMenuButton(
     channelId: String?,
     channelName: String,
     onHideNotice: (TubeHiddenNotice) -> Unit,
+    videoTitle: String = "",
+    thumbnailUrl: String? = null,
+    durationText: String? = null,
 ) {
     var menuOpen by remember(videoId, channelId) { mutableStateOf(false) }
     Box {
@@ -1511,6 +1575,14 @@ internal fun TubeHideMenuButton(
                             ),
                         )
                     },
+                )
+                TubeMarkWatchedMenuItem(
+                    videoId = videoId,
+                    title = videoTitle,
+                    channelName = channelName,
+                    thumbnailUrl = thumbnailUrl,
+                    durationText = durationText,
+                    onDone = { menuOpen = false },
                 )
             }
             if (!channelId.isNullOrBlank()) {

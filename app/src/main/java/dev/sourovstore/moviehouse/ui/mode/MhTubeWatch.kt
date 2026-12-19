@@ -4066,6 +4066,9 @@ private fun TubeRelatedRow(
             channelId = video.channelId,
             channelName = video.channelName,
             onHideNotice = onHideNotice,
+            videoTitle = video.title,
+            thumbnailUrl = video.thumbnailUrl,
+            durationText = video.durationText,
         )
     }
 }

@@ -893,6 +893,9 @@ internal fun TubeMusicSongRow(
                 channelId = song.artistBrowseId,
                 channelName = song.artist,
                 onHideNotice = onHideNotice,
+                videoTitle = song.title,
+                thumbnailUrl = song.thumbnailUrl,
+                durationText = song.durationText,
             )
         } else {
             IconButton(onClick = { showMenu = true }) {

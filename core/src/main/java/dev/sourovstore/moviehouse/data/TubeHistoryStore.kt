@@ -95,6 +95,79 @@ object TubeHistoryStore {
         persist()
     }
 
+    /**
+     * Whether [videoId] reads as watched on its card: Flow's quick-actions
+     * row flips between Mark as watched and Mark as unwatched at 90% of
+     * the kept progress.
+     */
+    fun isWatched(videoId: String): Boolean {
+        val row = history.firstOrNull { it.videoId == videoId } ?: return false
+        if (row.durationMs <= 0L) return false
+        return row.positionMs * 10L >= row.durationMs * 9L
+    }
+
+    /**
+     * Marks [videoId] fully watched, Flow's quick action: the kept
+     * position becomes the whole length (the row's own length when it
+     * stands, else [durationMs], else one second so the row still reads
+     * watched), and a video never opened gains a history row from the
+     * card's own title, channel and poster. Watch Later cleanup hears
+     * about the finish the same way a played-to-the-end video reports it.
+     */
+    fun markWatched(
+        videoId: String,
+        title: String,
+        channelName: String,
+        thumbnailUrl: String?,
+        durationMs: Long,
+    ) {
+        if (videoId.isBlank()) return
+        val before = history.firstOrNull { it.videoId == videoId }
+        val length = when {
+            before != null && before.durationMs > 0L -> before.durationMs
+            durationMs > 0L -> durationMs
+            else -> 1000L
+        }
+        val entry = TubeHistoryEntry(
+            videoId = videoId,
+            title = before?.title ?: title.ifBlank { "Untitled video" },
+            channelName = before?.channelName ?: channelName,
+            thumbnailUrl = before?.thumbnailUrl ?: thumbnailUrl?.takeIf { it.isNotBlank() },
+            watchedAt = before?.watchedAt ?: System.currentTimeMillis(),
+            positionMs = length,
+            durationMs = length,
+        )
+        history = if (before == null) {
+            (listOf(entry) + history).take(MAX)
+        } else {
+            history.map { if (it.videoId == videoId) entry else it }
+        }
+        persist()
+        TubeWatchLaterCleanup.onFinished(videoId)
+    }
+
+    /**
+     * Clears the progress that makes [videoId] read as watched, Flow's
+     * Mark as unwatched: the history row stays, its position returns to
+     * the start, and a row with no kept length keeps a one-millisecond
+     * length so it cannot read watched by accident.
+     */
+    fun markUnwatched(videoId: String) {
+        val row = history.firstOrNull { it.videoId == videoId } ?: return
+        if (row.positionMs == 0L && row.durationMs > 0L) return
+        history = history.map {
+            if (it.videoId == videoId) {
+                it.copy(
+                    positionMs = 0L,
+                    durationMs = if (it.durationMs == 0L) 1L else it.durationMs,
+                )
+            } else {
+                it
+            }
+        }
+        persist()
+    }
+
     /** Removes one video from the history. */
     fun remove(videoId: String) {
         if (history.none { it.videoId == videoId }) return

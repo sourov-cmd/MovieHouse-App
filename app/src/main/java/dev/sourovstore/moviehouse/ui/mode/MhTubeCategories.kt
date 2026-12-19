@@ -1585,6 +1585,9 @@ private fun TubeCategoryShortsShelf(
                                 channelId = video.channelId,
                                 channelName = video.channelName,
                                 onHideNotice = onHideNotice,
+                                videoTitle = video.title,
+                                thumbnailUrl = video.thumbnailUrl,
+                                durationText = video.durationText,
                             )
                         }
                     }
@@ -1785,6 +1788,9 @@ private fun TubeCategoryListRow(
             channelId = video.channelId,
             channelName = video.channelName,
             onHideNotice = onHideNotice,
+            videoTitle = video.title,
+            thumbnailUrl = video.thumbnailUrl,
+            durationText = video.durationText,
         )
     }
 }
@@ -2018,6 +2024,9 @@ private fun TubeShelfGridCard(
                 channelId = video.channelId,
                 channelName = video.channelName,
                 onHideNotice = onHideNotice,
+                videoTitle = video.title,
+                thumbnailUrl = video.thumbnailUrl,
+                durationText = video.durationText,
             )
         }
         val meta = listOfNotNull(
