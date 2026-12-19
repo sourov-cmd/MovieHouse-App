@@ -34,13 +34,16 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +61,7 @@ import dev.sourovstore.moviehouse.ui.theme.MhSurface
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -92,6 +96,7 @@ private fun localMediaPermissions(): Array<String> = when {
     else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TubeLocalMediaPage(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -104,6 +109,11 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
         )
     }
     var files by remember { mutableStateOf<List<TubeLocalFile>?>(null) }
+    // Pull-to-refresh (Flow LocalMediaContent: the box wraps the list,
+    // isRefreshing is the repository's own flag, onRefresh rescans).
+    // The old list stays on screen while the rescan runs.
+    var refreshing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf("All") }
     var query by remember { mutableStateOf("") }
     val launcher = rememberLauncherForActivityResult(
@@ -213,6 +223,21 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                         }
                     }
                 }
+                PullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = {
+                        if (!refreshing) {
+                            refreshing = true
+                            scope.launch {
+                                files = withContext(Dispatchers.IO) {
+                                    scanLocalMedia(context)
+                                }
+                                refreshing = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
                 LazyColumn(Modifier.fillMaxSize()) {
                 items(
                     files.orEmpty().filter {
@@ -285,6 +310,7 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                         }
                     }
                     HorizontalDivider(color = MhCard)
+                }
                 }
                 }
             }
