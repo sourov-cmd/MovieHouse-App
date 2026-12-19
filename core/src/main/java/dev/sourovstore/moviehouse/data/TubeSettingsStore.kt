@@ -92,6 +92,9 @@ object TubeSettingsStore {
     private val _timedCommentsFollow = mutableStateOf(true)
     private val _ambientMode = mutableStateOf(false)
     private val _groupedQualitySelector = mutableStateOf(false)
+    private val _customSpeedsEnabled = mutableStateOf(false)
+    private val _customSpeedPresets = mutableStateOf("")
+    private val _speedSliderEnabled = mutableStateOf(false)
     private val _lastDownloadSubtitleLanguage = mutableStateOf("")
     private val _searchGridMode = mutableStateOf(false)
     private val _feedColumns = mutableStateOf(FEED_COLUMNS_AUTO)
@@ -381,6 +384,15 @@ object TubeSettingsStore {
     /** The speed a watch page opens at; a pick on the page is kept here. */
     val playbackSpeed: Float get() = _playbackSpeed.value
 
+    /** Own speed presets replace the offered list (Flow's switch, off). */
+    val customSpeedsEnabled: Boolean get() = _customSpeedsEnabled.value
+
+    /** The saved presets as typed, comma joined; empty means none yet. */
+    val customSpeedPresetsRaw: String get() = _customSpeedPresets.value
+
+    /** The speed picker is a continuous slider, not a list (Flow, off). */
+    val speedSliderEnabled: Boolean get() = _speedSliderEnabled.value
+
     /** Leaving the app keeps the sound going, with media controls. */
     val backgroundPlay: Boolean get() = _backgroundPlay.value
 
@@ -505,7 +517,13 @@ object TubeSettingsStore {
         _relatedCardStyle.value = sp.getString(K_RELATED_CARD_STYLE, RELATED_CARD_FULL_WIDTH)
             ?.takeIf { it in RELATED_CARD_OPTIONS } ?: RELATED_CARD_FULL_WIDTH
         _playbackSpeed.value = sp.getFloat(K_PLAYBACK_SPEED, 1f)
-            .takeIf { it in SPEEDS } ?: 1f
+            .takeIf { it in MIN_SPEED..MAX_SPEED } ?: 1f
+        _customSpeedsEnabled.value =
+            sp.getBoolean(K_CUSTOM_SPEEDS_ENABLED, false)
+        _customSpeedPresets.value =
+            sp.getString(K_CUSTOM_SPEED_PRESETS, "") ?: ""
+        _speedSliderEnabled.value =
+            sp.getBoolean(K_SPEED_SLIDER_ENABLED, false)
         _backgroundPlay.value = sp.getBoolean(K_BACKGROUND_PLAY, false)
         _pictureInPicture.value = sp.getBoolean(K_PICTURE_IN_PICTURE, true)
         _lockScreenPlayer.value = sp.getBoolean(K_LOCK_SCREEN_PLAYER, false)
@@ -596,7 +614,7 @@ object TubeSettingsStore {
             sp.getString(K_SHORTS_CAPTION_CHOICE, "") ?: ""
         _shortsPlaybackSpeed.value =
             sp.getFloat(K_SHORTS_PLAYBACK_SPEED, 1f)
-                .takeIf { it in SHORTS_SPEEDS } ?: 1f
+                .takeIf { it in MIN_SPEED..MAX_SPEED } ?: 1f
         _overlayPipButton.value = sp.getBoolean(K_OVERLAY_PIP_BUTTON, true)
         _overlayLockButton.value = sp.getBoolean(K_OVERLAY_LOCK_BUTTON, true)
         _overlayCommentsButton.value =
@@ -886,7 +904,7 @@ object TubeSettingsStore {
     }
 
     fun setShortsPlaybackSpeed(speed: Float) {
-        if (speed !in SHORTS_SPEEDS) return
+        if (speed !in MIN_SPEED..MAX_SPEED) return
         _shortsPlaybackSpeed.value = speed
         if (::sp.isInitialized) {
             sp.edit().putFloat(K_SHORTS_PLAYBACK_SPEED, speed).apply()
@@ -894,8 +912,7 @@ object TubeSettingsStore {
     }
 
     /** Flow's speed words: "Normal" at 1, else "1.5\u00d7" as picked. */
-    fun shortsSpeedLabel(speed: Float): String =
-        if (speed == 1f) "Normal" else "${speed}\u00d7"
+    fun shortsSpeedLabel(speed: Float): String = speedLabel(speed)
 
     fun setOverlayCaptionsButton(on: Boolean) {
         _overlayCaptionsButton.value = on
@@ -1205,15 +1222,87 @@ object TubeSettingsStore {
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        if (speed !in SPEEDS) return
+        if (speed !in MIN_SPEED..MAX_SPEED) return
         _playbackSpeed.value = speed
         if (::sp.isInitialized) sp.edit().putFloat(K_PLAYBACK_SPEED, speed).apply()
     }
 
-    /** "1x", "0.5x", "1.25x" — the label the speed chips and settings show. */
+    fun setCustomSpeedsEnabled(on: Boolean) {
+        _customSpeedsEnabled.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_CUSTOM_SPEEDS_ENABLED, on).apply()
+        }
+    }
+
+    fun setSpeedSliderEnabled(on: Boolean) {
+        _speedSliderEnabled.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_SPEED_SLIDER_ENABLED, on).apply()
+        }
+    }
+
+    /** The saved presets, slowest first, each once, usable ones only. */
+    fun customSpeedPresetList(): List<Float> = _customSpeedPresets.value
+        .split(",")
+        .mapNotNull { it.trim().toFloatOrNull() }
+        .filter { it in MIN_SPEED..MAX_SPEED }
+        .distinct()
+        .sorted()
+
+    fun addCustomSpeedPreset(speed: Float) {
+        if (speed !in MIN_SPEED..MAX_SPEED) return
+        saveCustomSpeedPresets(customSpeedPresetList() + speed)
+    }
+
+    fun removeCustomSpeedPreset(speed: Float) {
+        saveCustomSpeedPresets(customSpeedPresetList() - speed)
+    }
+
+    private fun saveCustomSpeedPresets(presets: List<Float>) {
+        val raw = presets.distinct().sorted().joinToString(",")
+        _customSpeedPresets.value = raw
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_CUSTOM_SPEED_PRESETS, raw).apply()
+        }
+    }
+
+    /** A typed preset, either decimal mark, or null when unusable. */
+    fun parseSpeedInput(input: String): Float? = input
+        .trim()
+        .replace(',', '.')
+        .toFloatOrNull()
+        ?.takeIf { it in MIN_SPEED..MAX_SPEED }
+
+    /**
+     * The speeds every picker offers (Flow's rule): the viewer's own
+     * presets while that switch is on and some are saved, else the
+     * standing list slowest first.
+     */
+    fun speedOptions(): List<Float> {
+        if (!_customSpeedsEnabled.value) return SPEEDS
+        return customSpeedPresetList().ifEmpty { SPEEDS }
+    }
+
+    /**
+     * The quick chips under the speed slider (Flow's rule): own
+     * presets the slider can reach while that switch is on, else the
+     * standing six around Normal.
+     */
+    fun sliderSpeedPresets(): List<Float> =
+        if (_customSpeedsEnabled.value) {
+            speedOptions().filter { it <= MAX_SLIDER_SPEED }
+        } else {
+            SLIDER_PRESETS
+        }
+
+    /** Flow's speed words: "Normal" at 1, else "1.5\u00d7" as picked. */
     fun speedLabel(speed: Float): String =
-        (if (speed == speed.toInt().toFloat()) speed.toInt().toString()
-        else speed.toString().trimEnd('0').trimEnd('.')) + "x"
+        if (speed == 1f) {
+            "Normal"
+        } else {
+            (if (speed == speed.toInt().toFloat()) speed.toInt().toString()
+            else speed.toString().trimEnd('0').trimEnd('.')) + "\u00d7"
+        }
 
     /**
      * The stream a watch page opens with for this answer: the first video
@@ -1303,6 +1392,9 @@ object TubeSettingsStore {
     private const val K_TIMED_COMMENTS_FOLLOW = "timed_comments_follow"
     private const val K_AMBIENT_MODE = "ambient_mode"
     private const val K_GROUPED_QUALITY_SELECTOR = "grouped_quality_selector"
+    private const val K_CUSTOM_SPEEDS_ENABLED = "custom_speeds_enabled"
+    private const val K_CUSTOM_SPEED_PRESETS = "custom_speed_presets"
+    private const val K_SPEED_SLIDER_ENABLED = "speed_slider_enabled"
     private const val K_LAST_DOWNLOAD_SUBTITLE = "last_download_subtitle_language"
     private const val K_SEARCH_GRID_MODE = "search_grid_mode"
     private const val K_FEED_COLUMNS = "feed_columns"
@@ -1434,14 +1526,27 @@ object TubeSettingsStore {
         CONTROLS_HIDE_5S, CONTROLS_HIDE_NEVER,
     )
 
-    /** The speeds the watch page offers, slowest first. */
-    val SPEEDS: List<Float> = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+    /** The slowest speed a preset or the slider may name. */
+    const val MIN_SPEED = 0.1f
 
-    /** The speeds the Shorts page offers (Flow's list), slowest first. */
-    val SHORTS_SPEEDS: List<Float> = listOf(
+    /** The fastest speed a preset may name. */
+    const val MAX_SPEED = 10f
+
+    /** The fastest speed the slider reaches. */
+    const val MAX_SLIDER_SPEED = 4f
+
+    /** The speeds the pickers offer (Flow's list), slowest first. */
+    val SPEEDS: List<Float> = listOf(
         0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f,
         1.75f, 2f, 2.5f, 3f, 3.5f, 4f,
     )
+
+    /** The speeds the Shorts page offers: the same standing list. */
+    val SHORTS_SPEEDS: List<Float> = SPEEDS
+
+    /** The quick chips under the slider while no presets are saved. */
+    val SLIDER_PRESETS: List<Float> =
+        listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 }
 
 /**

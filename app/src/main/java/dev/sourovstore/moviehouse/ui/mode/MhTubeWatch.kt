@@ -1332,7 +1332,7 @@ fun TubeWatchScreen(
             else qualityStreams[idx + 1]
     }
     fun cycleSpeed() {
-        val speeds = TubeSettingsStore.SPEEDS
+        val speeds = TubeSettingsStore.speedOptions()
         val next = speeds[(speeds.indexOf(speed) + 1) % speeds.size]
         speed = next
         TubeSettingsStore.setPlaybackSpeed(next)
@@ -3689,12 +3689,20 @@ private fun TubeFullscreenSettingsPanel(
                     }
                 }
             }
-            "speed" -> TubeSettingsStore.SPEEDS.forEach { option ->
-                TubeSettingsPickRow(
-                    TubeSettingsStore.speedLabel(option), option == speed,
-                ) {
-                    onSpeedPick(option)
-                    page = "main"
+            // Flow's picker: the slider while Speed Slider Mode is
+            // on (it stays open while dragging), else the checked
+            // list of offered speeds, own presets included.
+            "speed" -> if (TubeSettingsStore.speedSliderEnabled) {
+                TubeSpeedSlider(speed = speed, onSpeed = onSpeedPick)
+            } else {
+                TubeSettingsStore.speedOptions().forEach { option ->
+                    TubeSettingsPickRow(
+                        TubeSettingsStore.speedLabel(option),
+                        option == speed,
+                    ) {
+                        onSpeedPick(option)
+                        page = "main"
+                    }
                 }
             }
             "captions" -> captionLabels.forEachIndexed { idx, label ->
@@ -4039,7 +4047,7 @@ private fun TubeSpeedRow(speed: Float, onPick: (Float) -> Unit) {
             fontSize = 13.sp,
             modifier = Modifier.padding(end = 10.dp),
         )
-        TubeSettingsStore.SPEEDS.forEach { option ->
+        TubeSettingsStore.speedOptions().forEach { option ->
             TubeQualityChip(
                 label = TubeSettingsStore.speedLabel(option),
                 selected = speed == option,

@@ -20,14 +20,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
@@ -45,7 +53,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.CrashTrap
@@ -360,13 +372,29 @@ fun TubeSettingsScreen(
                 TubeSettingsChoiceRow(
                     title = "Playback speed",
                     body = "The speed a video opens at. A pick on the watch page is kept here.",
-                    options = TubeSettingsStore.SPEEDS.map { TubeSettingsStore.speedLabel(it) },
+                    options = TubeSettingsStore.speedOptions()
+                        .map { TubeSettingsStore.speedLabel(it) },
                     selected = TubeSettingsStore.speedLabel(TubeSettingsStore.playbackSpeed),
                     onPick = { label ->
-                        TubeSettingsStore.SPEEDS
+                        TubeSettingsStore.speedOptions()
                             .firstOrNull { TubeSettingsStore.speedLabel(it) == label }
                             ?.let { TubeSettingsStore.setPlaybackSpeed(it) }
                     },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Custom Playback Speeds",
+                    body = "Set your own speed presets for the player",
+                    checked = TubeSettingsStore.customSpeedsEnabled,
+                    onChange = { TubeSettingsStore.setCustomSpeedsEnabled(it) },
+                )
+                if (TubeSettingsStore.customSpeedsEnabled) {
+                    TubeSpeedPresetEditor()
+                }
+                TubeSettingsSwitchRow(
+                    title = "Speed Slider Mode",
+                    body = "Use a continuous slider to set any playback speed",
+                    checked = TubeSettingsStore.speedSliderEnabled,
+                    onChange = { TubeSettingsStore.setSpeedSliderEnabled(it) },
                 )
                 TubeSettingsSwitchRow(
                     title = "Background play",
@@ -1533,6 +1561,109 @@ private fun contentSummary(): String {
 }
 
 /** A section's heading, in the shell's dim small style. */
+/**
+ * Flow's custom speed presets editor, in our own code: the saved
+ * presets as removable chips under the Speed Presets words, the
+ * empty line while none stand, and a field with an add button for
+ * another; a speed outside 0.1 to 10.0 names its error under the
+ * field and saves nothing.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TubeSpeedPresetEditor() {
+    val presets = TubeSettingsStore.customSpeedPresetList()
+    var input by rememberSaveable { mutableStateOf("") }
+    var invalid by rememberSaveable { mutableStateOf(false) }
+    fun add() {
+        val speed = TubeSettingsStore.parseSpeedInput(input)
+        if (speed == null) {
+            invalid = true
+        } else {
+            TubeSettingsStore.addCustomSpeedPreset(speed)
+            input = ""
+            invalid = false
+        }
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MhCard)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = "Speed Presets",
+            color = MhTextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        if (presets.isEmpty()) {
+            Text(
+                text = "No presets added. Add one below.",
+                color = MhTextSecondary,
+                fontSize = 14.sp,
+            )
+        } else {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                presets.forEach { speed ->
+                    InputChip(
+                        selected = false,
+                        onClick = {
+                            TubeSettingsStore.removeCustomSpeedPreset(speed)
+                        },
+                        label = {
+                            Text(TubeSettingsStore.speedLabel(speed))
+                        },
+                        trailingIcon = {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "Remove",
+                                modifier = Modifier.size(
+                                    InputChipDefaults.IconSize,
+                                ),
+                            )
+                        },
+                    )
+                }
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = {
+                    input = it
+                    invalid = false
+                },
+                placeholder = { Text("e.g. 1.35") },
+                isError = invalid,
+                supportingText = if (invalid) {
+                    { Text("Enter a valid speed between 0.1 and 10.0") }
+                } else {
+                    null
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { add() }),
+                modifier = Modifier.weight(1f),
+            )
+            FilledTonalIconButton(
+                onClick = { add() },
+                enabled = input.isNotBlank(),
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = "Add preset")
+            }
+        }
+    }
+}
+
 @Composable
 private fun TubeSettingsSection(title: String) {
     Text(

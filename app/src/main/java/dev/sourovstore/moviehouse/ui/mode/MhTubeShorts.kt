@@ -1417,6 +1417,10 @@ private fun TubeShortPage(
                 speed = picked
                 TubeSettingsStore.setShortsPlaybackSpeed(picked)
             },
+            onSpeedLive = { picked ->
+                speed = picked
+                TubeSettingsStore.setShortsPlaybackSpeed(picked)
+            },
         )
     }
     if (captionsOpen && isCurrent) {
@@ -2241,6 +2245,7 @@ private fun TubeShortSpeedSheet(
     onDismiss: () -> Unit,
     onBack: () -> Unit,
     onPick: (Float) -> Unit,
+    onSpeedLive: (Float) -> Unit = onPick,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -2294,12 +2299,19 @@ private fun TubeShortSpeedSheet(
                     )
                 }
             }
-            TubeSettingsStore.SHORTS_SPEEDS.forEach { option ->
-                TubeShortCaptionRow(
-                    label = TubeSettingsStore.shortsSpeedLabel(option),
-                    picked = option == speed,
-                    onTap = { onPick(option) },
-                )
+            // Flow's picker: the slider while Speed Slider Mode is
+            // on (dragging applies and the sheet stays), else the
+            // checked list, own presets included, pick closes.
+            if (TubeSettingsStore.speedSliderEnabled) {
+                TubeSpeedSlider(speed = speed, onSpeed = onSpeedLive)
+            } else {
+                TubeSettingsStore.speedOptions().forEach { option ->
+                    TubeShortCaptionRow(
+                        label = TubeSettingsStore.shortsSpeedLabel(option),
+                        picked = option == speed,
+                        onTap = { onPick(option) },
+                    )
+                }
             }
         }
     }
