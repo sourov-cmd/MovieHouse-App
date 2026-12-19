@@ -57,6 +57,31 @@ class TubeFeedGridPlanTest {
     }
 
     @Test
+    fun relatedGridRowsFillThenTrailSingles() {
+        assertEquals(
+            listOf(listOf(0, 1), listOf(2, 3), listOf(4)),
+            tubeRelatedGridRows(5, 2),
+        )
+        assertEquals(
+            listOf(listOf(0, 1, 2), listOf(3), listOf(4)),
+            tubeRelatedGridRows(5, 3),
+        )
+        assertEquals(listOf(listOf(0), listOf(1)), tubeRelatedGridRows(2, 1))
+        assertEquals(emptyList<List<Int>>(), tubeRelatedGridRows(0, 3))
+    }
+
+    @Test
+    fun relatedGridDecisionFollowsWindowAndStyle() {
+        // Medium window grids in either style.
+        assertTrue(tubeRelatedUsesGrid(true, compactStyle = true, columns = 1))
+        assertTrue(tubeRelatedUsesGrid(true, compactStyle = false, columns = 2))
+        // Phone: only Full Width with more than one column.
+        assertTrue(tubeRelatedUsesGrid(false, compactStyle = false, columns = 2))
+        assertFalse(tubeRelatedUsesGrid(false, compactStyle = false, columns = 1))
+        assertFalse(tubeRelatedUsesGrid(false, compactStyle = true, columns = 3))
+    }
+
+    @Test
     fun partialRowsTrailEachRunBetweenFullWidthRows() {
         // 3 columns: run of 4 then a hero, then a run of 2 at the end.
         val spans = listOf(false, false, false, false, true, false, false)

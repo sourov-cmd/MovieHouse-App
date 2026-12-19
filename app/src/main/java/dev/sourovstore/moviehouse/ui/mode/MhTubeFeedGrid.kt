@@ -110,6 +110,31 @@ internal fun tubePartialRows(
     return partial
 }
 
+/**
+ * Rows for the watch page's related grid: full rows of [columns]
+ * indices, then each trailing index a full row cannot hold on a row
+ * of its own (those stand thumbnail-left, one grid column wide).
+ */
+internal fun tubeRelatedGridRows(count: Int, columns: Int): List<List<Int>> {
+    if (count <= 0) return emptyList()
+    val cols = columns.coerceAtLeast(1)
+    val fullCount = count - count % cols
+    return (0 until fullCount).chunked(cols) +
+        (fullCount until count).map { listOf(it) }
+}
+
+/**
+ * Whether the related list lays out as a grid: always on a medium
+ * (non-compact) window, and on a phone once the Full Width card style
+ * asks for more than one column. The Compact style never grids on a
+ * phone; on a medium window it grids as one thumbnail-left column.
+ */
+internal fun tubeRelatedUsesGrid(
+    isMediumWindow: Boolean,
+    compactStyle: Boolean,
+    columns: Int,
+): Boolean = isMediumWindow || (!compactStyle && columns > 1)
+
 /** The standing feed-columns choice, for callers that just need the plan. */
 internal fun tubeFeedGridPlan(
     widthDp: Float,
