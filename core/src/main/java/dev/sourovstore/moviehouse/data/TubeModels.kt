@@ -237,6 +237,8 @@ data class TubeStream(
      * is playable, because a muxed file is the one that just plays.
      */
     val isMuxed: Boolean = false,
+    /** HDR picture (PQ or HLG transfer), as Flow reads colorInfo. */
+    val isHdr: Boolean = false,
 ) {
     /** A stream the player can open as-is, with no deciphering step. */
     val playable: Boolean get() = !url.isNullOrBlank()

@@ -3849,6 +3849,10 @@ object TubeClient {
             cipher = o.str("signatureCipher"),
             isAudioOnly = mime.startsWith("audio/"),
             isMuxed = muxed,
+            isHdr = o.obj("colorInfo")?.str("transferCharacteristics") in setOf(
+                "COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+                "COLOR_TRANSFER_CHARACTERISTICS_ARIB_STD_B67",
+            ),
         )
     }
 

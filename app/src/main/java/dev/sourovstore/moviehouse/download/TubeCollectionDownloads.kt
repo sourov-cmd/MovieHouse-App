@@ -100,17 +100,24 @@ object TubeCollectionDownloads {
                                         it != TubeSettingsStore
                                             .DOWNLOAD_CODEC_AUTO
                                     } ?: TubeSettingsStore.lastDownloadCodec
-                                atHeight.firstOrNull {
-                                    codecKey(it.mimeType) ==
-                                        codecKey(wanted)
-                                } ?: atHeight.minByOrNull {
+                                // Flow's option pick takes the SDR
+                                // form of the wanted codec; HDR is
+                                // a manual pick, not the batch's.
+                                atHeight.filterNot { it.isHdr }
+                                    .ifEmpty { atHeight }
+                                    .let { sdrFirst ->
+                                        sdrFirst.firstOrNull {
+                                            codecKey(it.mimeType) ==
+                                                codecKey(wanted)
+                                        } ?: sdrFirst.minByOrNull {
                                     when (codecKey(it.mimeType)) {
                                         "vp9" -> 0
                                         "h264" -> 1
                                         "av1" -> 2
-                                        else -> 3
+                                            else -> 3
+                                        }
                                     }
-                                }
+                                    }
                             }
                         if (playback != null && stream != null) {
                             queued = TubeDownloads.start(

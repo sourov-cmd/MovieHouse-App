@@ -179,7 +179,14 @@ fun TubeDownloadSheet(
     val byHeight = remember(playback.videoId) {
         playback.videoStreams
             .groupBy { it.height }
-            .mapValues { (_, same) -> same.sortedByDescending { it.bitrate } }
+            .mapValues { (_, same) ->
+                // Flow's ladder puts SDR before HDR at a height, so
+                // the sheet opens on the SDR form unless picked.
+                same.sortedWith(
+                    compareBy<TubeStream> { it.isHdr }
+                        .thenByDescending { it.bitrate },
+                )
+            }
             .entries.sortedByDescending { it.key }
     }
     // Which of the sheet's formats this device plays smoothly, by
@@ -537,7 +544,8 @@ fun TubeDownloadSheet(
                             }
                             if (!stream.isAudioOnly) {
                                 TubeSettingsStore.setLastDownloadCodec(
-                                    tubeCodecLabel(stream),
+                                    tubeCodecLabel(stream)
+                                        .removeSuffix(" HDR"),
                                 )
                             }
                             onDismiss()
@@ -716,9 +724,13 @@ private fun TubeDownloadDropdown(
 private fun tubeQualityLabel(stream: TubeStream): String =
     stream.qualityLabel?.takeIf { it.isNotBlank() } ?: "${stream.height}p"
 
-/** The codec a stream carries, from its mime type: H264, VP9 or AV1. */
+/**
+ * The codec option a stream is, as Flow lists them: codec and HDR
+ * together ("VP9", "VP9 HDR"), so each form is picked by name.
+ */
 private fun tubeCodecLabel(stream: TubeStream): String =
-    tubeCodecLabelFromMime(stream.mimeType)
+    tubeCodecLabelFromMime(stream.mimeType) +
+        if (stream.isHdr) " HDR" else ""
 
 private fun tubeCodecLabelFromMime(mimeType: String): String {
     val mime = mimeType.lowercase()
