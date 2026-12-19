@@ -7,8 +7,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.graphics.ColorUtils
 import androidx.palette.graphics.Palette
 import coil3.SingletonImageLoader
 import coil3.request.CachePolicy
@@ -63,6 +68,70 @@ internal fun rememberTubeArtworkAccent(thumbnailUrl: String?): Color? {
         accent = swatch
     }
     return accent
+}
+
+/**
+ * The playing row's colours, keyed to its own cover the way Flow
+ * derives them: the cover's vivid hue carried at the theme's
+ * container tone for the row, at the on-container tone for its words
+ * (moved until the words clear 4.5:1 on the row), and at the primary
+ * tone for the waveform and track number (moved until it clears
+ * 3:1). Null until the cover colour is known; the row then stands
+ * in the plain card tone, as it did before.
+ */
+@Immutable
+internal data class TubeArtworkColors(
+    val container: Color,
+    val onContainer: Color,
+    val accent: Color,
+)
+
+@Composable
+internal fun rememberTubeArtworkColors(thumbnailUrl: String?): TubeArtworkColors? {
+    val seed = rememberTubeArtworkAccent(thumbnailUrl) ?: return null
+    val scheme = MaterialTheme.colorScheme
+    return remember(seed, scheme) {
+        val container = seed.atTone(scheme.primaryContainer.tone())
+        TubeArtworkColors(
+            container = container,
+            onContainer = seed.atTone(scheme.onPrimaryContainer.tone())
+                .movedUntilReadableOn(container, 4.5f),
+            accent = seed.atTone(scheme.primary.tone())
+                .movedUntilReadableOn(container, 3f),
+        )
+    }
+}
+
+private fun Color.tone(): Double {
+    val lab = DoubleArray(3)
+    ColorUtils.colorToLAB(toArgb(), lab)
+    return lab[0]
+}
+
+private fun Color.atTone(tone: Double): Color {
+    val lab = DoubleArray(3)
+    ColorUtils.colorToLAB(toArgb(), lab)
+    return Color(ColorUtils.LABToColor(tone.coerceIn(0.0, 100.0), lab[1], lab[2]))
+}
+
+private fun Color.contrastAgainst(other: Color): Float {
+    val mine = luminance() + 0.05f
+    val theirs = other.luminance() + 0.05f
+    return maxOf(mine, theirs) / minOf(mine, theirs)
+}
+
+/** Steps this colour's tone away from [surface] until it reads on it. */
+private fun Color.movedUntilReadableOn(surface: Color, minRatio: Float): Color {
+    val lighten = surface.tone() < 50.0
+    var candidate = this
+    var tone = candidate.tone()
+    while (candidate.contrastAgainst(surface) < minRatio &&
+        if (lighten) tone < 98.0 else tone > 2.0
+    ) {
+        tone += if (lighten) 4.0 else -4.0
+        candidate = candidate.atTone(tone)
+    }
+    return candidate
 }
 
 private const val TUBE_ACCENT_SAMPLE_PX = 64

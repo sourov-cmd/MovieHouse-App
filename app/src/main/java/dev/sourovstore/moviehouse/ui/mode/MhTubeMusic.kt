@@ -1184,11 +1184,29 @@ internal fun TubeMusicSongRow(
     var showSave by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // Flow: the playing row takes its container and text colours from
+    // its own cover, so the highlight is the record's colour rather
+    // than the theme's. The colour is read from the image cache, so
+    // it is asked for only once the cover itself has loaded.
+    var coverLoaded by remember(song.thumbnailUrl) { mutableStateOf(false) }
+    val highlight = if (playing) {
+        rememberTubeArtworkColors(song.thumbnailUrl.takeIf { coverLoaded })
+    } else {
+        null
+    }
+    val titleColor = highlight?.onContainer ?: MhTextPrimary
+    val subtitleColor = highlight?.onContainer?.copy(alpha = 0.8f) ?: MhTextSecondary
     Row(
         Modifier
             .fillMaxWidth()
             .height(72.dp)
-            .background(if (playing) MhCard else Color.Transparent)
+            .background(
+                when {
+                    highlight != null -> highlight.container
+                    playing -> MhCard
+                    else -> Color.Transparent
+                },
+            )
             .combinedClickable(onClick = onOpen, onLongClick = { showMenu = true })
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1196,7 +1214,7 @@ internal fun TubeMusicSongRow(
         if (number != null) {
             Text(
                 text = "$number",
-                color = MhTextSecondary,
+                color = highlight?.accent ?: MhTextSecondary,
                 fontSize = 16.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.width(32.dp),
@@ -1216,6 +1234,7 @@ internal fun TubeMusicSongRow(
                     contentDescription = song.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
+                    onSuccess = { coverLoaded = true },
                 )
             }
             if (playing) {
@@ -1236,7 +1255,7 @@ internal fun TubeMusicSongRow(
                                     .width(3.dp)
                                     .height(barHeight.dp)
                                     .clip(RoundedCornerShape(2.dp))
-                                    .background(MhTubeAccent),
+                                    .background(highlight?.accent ?: MhTubeAccent),
                             )
                         }
                     }
@@ -1247,7 +1266,7 @@ internal fun TubeMusicSongRow(
         Column(Modifier.weight(1f)) {
             Text(
                 text = song.title,
-                color = MhTextPrimary,
+                color = titleColor,
                 fontSize = 16.sp,
                 fontWeight = if (playing) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
@@ -1277,7 +1296,7 @@ internal fun TubeMusicSongRow(
                 if (hasLink) {
                     ClickableText(
                         text = annotated,
-                        style = TextStyle(color = MhTextSecondary, fontSize = 12.sp),
+                        style = TextStyle(color = subtitleColor, fontSize = 12.sp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         onClick = { offset ->
@@ -1290,7 +1309,7 @@ internal fun TubeMusicSongRow(
                 } else {
                     Text(
                         text = annotated.text,
-                        color = MhTextSecondary,
+                        color = subtitleColor,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1313,7 +1332,7 @@ internal fun TubeMusicSongRow(
                 Icon(
                     Icons.Filled.MoreVert,
                     contentDescription = "More options",
-                    tint = MhTextSecondary,
+                    tint = highlight?.onContainer ?: MhTextSecondary,
                 )
             }
         }
