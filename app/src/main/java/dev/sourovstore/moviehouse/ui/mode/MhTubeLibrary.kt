@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.StickyNote2
@@ -125,6 +126,7 @@ fun TubeLibraryScreen(
     var createOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
     var playlistsOpen by remember { mutableStateOf(false) }
+    var localMediaOpen by remember { mutableStateOf(false) }
     var currentSong by remember { mutableStateOf<TubeSong?>(null) }
     var queueSongs by remember { mutableStateOf<List<TubeSong>>(emptyList()) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -153,6 +155,10 @@ fun TubeLibraryScreen(
             onBack = { historyOpen = false },
             onOpenVideo = onOpenVideo,
         )
+        return
+    }
+    if (localMediaOpen) {
+        TubeLocalMediaPage(onBack = { localMediaOpen = false })
         return
     }
     if (playlistsOpen) {
@@ -483,6 +489,18 @@ fun TubeLibraryScreen(
                             )
                         }
                     }
+                }
+            }
+
+            // Local media shelf door (Flow): phone videos and songs.
+            item {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    TubeLibraryNavRow(
+                        icon = Icons.Outlined.FolderOpen,
+                        title = "Local media",
+                        subtitle = "Videos and songs on this phone",
+                        onClick = { localMediaOpen = true },
+                    )
                 }
             }
 
