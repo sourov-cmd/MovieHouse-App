@@ -119,6 +119,7 @@ import dev.sourovstore.moviehouse.data.TubeHiddenRows
 import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubePlaylist
+import dev.sourovstore.moviehouse.data.TubePlaylistQueue
 import dev.sourovstore.moviehouse.data.TubePostAttachment
 import dev.sourovstore.moviehouse.data.TubeRecentSearch
 import dev.sourovstore.moviehouse.data.TubeRecentSearchStore
@@ -358,6 +359,21 @@ fun TubeSearchScreen(
                     )
                     return
                 }
+                // A watch link from inside a playlist plays with that
+                // playlist as its queue, standing at the linked video
+                // (Flow); account lists and mixes play alone, and so
+                // does a list that cannot be read or does not hold it.
+                val queueListId = if (link.isShort) null
+                    else tubeWatchLinkQueueId(link.playlistId)
+                if (queueListId != null) {
+                    scope.launch {
+                        openWatchLinkQueue(link.videoId, queueListId) { video ->
+                            onOpenVideo(video)
+                        }
+                    }
+                    return
+                }
+                TubePlaylistQueueMemory.clear()
                 onOpenVideo(
                     TubeVideo(
                         videoId = link.videoId, title = "", channelName = "",
@@ -2409,6 +2425,61 @@ internal fun TubeSearchGridCard(video: TubeVideo, onOpen: () -> Unit) {
  * the account's own (LL/WL/LM), which no visitor answer can read. */
 internal fun tubeMusicLinkQueueId(playlistId: String?): String? =
     playlistId?.takeUnless { it in setOf("LL", "WL", "LM") }
+
+/** The queue a plain watch link carries: its list, unless it is one of
+ * the account's own (LL/WL/LM) or a mix YouTube builds around the video
+ * (RD…, bar the RDCLAK radio lists), which play alone (Flow). */
+internal fun tubeWatchLinkQueueId(playlistId: String?): String? =
+    playlistId?.takeUnless {
+        it in setOf("LL", "WL", "LM") ||
+            (it.startsWith("RD") && !it.startsWith("RDCLAK"))
+    }
+
+/**
+ * Opens a watch link's video with its playlist as the queue: the list
+ * is read a page at a time (bounded, Flow's ten pages) until the linked
+ * video stands in it, then the queue memory holds the rows read so far
+ * plus the continuation, so the watch page pages on as the end nears.
+ * A list that cannot be read, or never holds the video, opens it alone.
+ */
+private suspend fun openWatchLinkQueue(
+    videoId: String,
+    playlistId: String,
+    open: (TubeVideo) -> Unit,
+) {
+    fun alone() {
+        TubePlaylistQueueMemory.clear()
+        open(
+            TubeVideo(
+                videoId = videoId, title = "", channelName = "",
+                channelId = null, thumbnailUrl = null, durationText = null,
+                viewCountText = null, publishedText = null, isShort = false,
+            ),
+        )
+    }
+    val first = TubeClient.playlist(playlistId) ?: return alone()
+    var videos = first.videos.distinctBy { it.videoId }
+    var continuation = first.continuation
+    var pages = 1
+    while (videos.none { it.videoId == videoId } &&
+        continuation != null && pages < 10
+    ) {
+        val feed = TubeClient.playlistMore(continuation) ?: break
+        pages++
+        val have = videos.map { it.videoId }.toSet()
+        videos = videos + feed.items.filterIsInstance<TubeFeedItem.Video>()
+            .map { it.video }.filterNot { it.videoId in have }
+            .distinctBy { it.videoId }
+        continuation = feed.continuation
+    }
+    val row = videos.firstOrNull { it.videoId == videoId } ?: return alone()
+    TubePlaylistQueueMemory.start(
+        TubePlaylistQueue.start(first.playlist.title, videos),
+        remotePlaylistId = playlistId,
+        continuation = continuation,
+    )
+    open(row)
+}
 
 internal sealed interface TubeYouTubeLink {
     data class Video(

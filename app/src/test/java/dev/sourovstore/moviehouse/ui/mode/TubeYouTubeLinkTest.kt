@@ -50,6 +50,25 @@ class TubeYouTubeLinkTest {
         assertNull(tubeMusicLinkQueueId(null))
     }
 
+    @Test fun `watch link list is the queue unless account or mix`() {
+        assertEquals(
+            TubeYouTubeLink.Video(
+                "dQw4w9WgXcQ", isShort = false, isMusic = false,
+                playlistId = "PLabc123XYZ",
+            ),
+            TubeYouTubeLink.parse(
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabc123XYZ",
+            ),
+        )
+        assertEquals("PLabc123XYZ", tubeWatchLinkQueueId("PLabc123XYZ"))
+        assertEquals("RDCLAK5uy_abc", tubeWatchLinkQueueId("RDCLAK5uy_abc"))
+        assertNull(tubeWatchLinkQueueId("RDdQw4w9WgXcQ"))
+        assertNull(tubeWatchLinkQueueId("LL"))
+        assertNull(tubeWatchLinkQueueId("WL"))
+        assertNull(tubeWatchLinkQueueId("LM"))
+        assertNull(tubeWatchLinkQueueId(null))
+    }
+
     @Test fun `front-end links name the same video`() {
         assertEquals(
             TubeYouTubeLink.Video("dQw4w9WgXcQ", isShort = false),
