@@ -124,6 +124,7 @@ fun TubeLibraryScreen(
     )
     var createOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
+    var playlistsOpen by remember { mutableStateOf(false) }
     var currentSong by remember { mutableStateOf<TubeSong?>(null) }
     var queueSongs by remember { mutableStateOf<List<TubeSong>>(emptyList()) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -152,6 +153,19 @@ fun TubeLibraryScreen(
             onBack = { historyOpen = false },
             onOpenVideo = onOpenVideo,
         )
+        return
+    }
+    if (playlistsOpen) {
+        TubePlaylistsPage(
+            onBack = { playlistsOpen = false },
+            onNewPlaylist = { createOpen = true },
+            onOpenLocalPlaylist = onOpenLocalPlaylist,
+            onOpenMusicAlbum = onOpenMusicAlbum,
+            onOpenPlaylist = onOpenPlaylist,
+        )
+        if (createOpen) {
+            TubeCreatePlaylistDialog(onDismiss = { createOpen = false })
+        }
         return
     }
 
@@ -263,6 +277,7 @@ fun TubeLibraryScreen(
                     title = "Playlists",
                     actionLabel = "New playlist",
                     onAction = { createOpen = true },
+                    onOpenPage = { playlistsOpen = true },
                 )
                 if (playlists.isEmpty() && savedCollections.isEmpty()) {
                     TubeLibraryEmptyShelf("Playlists you create or save will collect here.")
@@ -775,6 +790,186 @@ private fun TubeLibraryNavRow(
 }
 
 /** "Watched 5m ago" — relative, from the stored watched-at time. */
+/**
+ * The Playlists section page (Flow): back, title, New playlist, a
+ * search field, then every local list and saved album/playlist as a
+ * row opening its page.
+ */
+@Composable
+private fun TubePlaylistsPage(
+    onBack: () -> Unit,
+    onNewPlaylist: () -> Unit,
+    onOpenLocalPlaylist: (playlistId: String, name: String) -> Unit,
+    onOpenMusicAlbum: (browseId: String, title: String) -> Unit,
+    onOpenPlaylist: (playlistId: String, title: String) -> Unit,
+) {
+    val playlists = TubePlaylistStore.playlists
+    val savedCollections = TubeMusicSaveStore.collections
+    var query by remember { mutableStateOf("") }
+    androidx.activity.compose.BackHandler { onBack() }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MhBg),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                tint = MhTextPrimary,
+                modifier = Modifier
+                    .clickable { onBack() }
+                    .padding(8.dp),
+            )
+            Text(
+                text = "Playlists",
+                color = MhTextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "New playlist",
+                color = MhTubeAccent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clickable { onNewPlaylist() }
+                    .padding(8.dp),
+            )
+        }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Search playlists") },
+            leadingIcon = {
+                Icon(Icons.Filled.Search, contentDescription = null)
+            },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        val shownLists = playlists.filter {
+            query.isBlank() || it.name.contains(query, ignoreCase = true)
+        }
+        val shownSaved = savedCollections.filter {
+            query.isBlank() || it.title.contains(query, ignoreCase = true)
+        }
+        if (shownLists.isEmpty() && shownSaved.isEmpty()) {
+            Text(
+                text = if (playlists.isEmpty() && savedCollections.isEmpty()) {
+                    "Playlists you create or save will collect here."
+                } else {
+                    "No playlists match your search."
+                },
+                color = MhTextSecondary,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+            )
+        } else {
+            val firstArt = remember(playlists) {
+                TubePlaylistStore.allItems()
+                    .groupBy { it.playlistId }
+                    .mapValues { (_, items) -> items.firstOrNull()?.thumbnailUrl }
+            }
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(shownLists, key = { "list:" + it.playlistId }) { list ->
+                    val count = TubePlaylistStore.videoCount(list.playlistId)
+                    TubeLibraryPageRow(
+                        title = list.name,
+                        subtitle = "$count " +
+                            if (count == 1) "video" else "videos",
+                        thumbnailUrl = firstArt[list.playlistId],
+                        onOpen = {
+                            onOpenLocalPlaylist(list.playlistId, list.name)
+                        },
+                    )
+                }
+                items(
+                    shownSaved,
+                    key = { "saved:" + it.kind.name + ":" + it.id },
+                ) { collection ->
+                    TubeLibraryPageRow(
+                        title = collection.title,
+                        subtitle = if (
+                            collection.kind == TubeSavedCollectionKind.ALBUM
+                        ) {
+                            "Album"
+                        } else {
+                            "Playlist"
+                        },
+                        thumbnailUrl = collection.thumbnailUrl,
+                        onOpen = {
+                            if (
+                                collection.kind ==
+                                TubeSavedCollectionKind.ALBUM
+                            ) {
+                                onOpenMusicAlbum(
+                                    collection.id, collection.title,
+                                )
+                            } else {
+                                onOpenPlaylist(collection.id, collection.title)
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One row on a Library section page: art, title, subtitle. */
+@Composable
+private fun TubeLibraryPageRow(
+    title: String,
+    subtitle: String,
+    thumbnailUrl: String?,
+    onOpen: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onOpen() }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        AsyncImage(
+            model = thumbnailUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .width(128.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MhCard),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                color = MhTextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 /**
  * The History section page (Flow): back, title, a search field over the
  * watched rows, Clear all behind a confirmation, and every row with
