@@ -58,6 +58,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -888,7 +889,29 @@ fun TubeMusicScreen(
                             }
                             .take(16)
                         if (quickPicks.isNotEmpty() && pickedChip == null) {
-                            item { TubeMusicSectionTitle("Quick picks") }
+                            item {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(Modifier.weight(1f)) {
+                                        TubeMusicSectionTitle("Quick picks")
+                                    }
+                                    TextButton(onClick = {
+                                        queueSongs = quickPicks
+                                        currentSong = quickPicks.first()
+                                    }) {
+                                        Text(
+                                            "Play all",
+                                            color = MhTubeAccent,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
+                            }
                             item {
                                 LazyHorizontalGrid(
                                     rows = GridCells.Fixed(4),

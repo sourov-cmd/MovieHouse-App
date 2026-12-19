@@ -41,6 +41,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -1030,8 +1037,8 @@ internal fun TubeVideoQuickActionsSheet(
                 )
             }
         }
-        TubeQuickActionRow("Save to playlist") { onSave() }
-        TubeQuickActionRow("Share") {
+        TubeQuickActionRow("Save to playlist", Icons.Outlined.PlaylistAdd) { onSave() }
+        TubeQuickActionRow("Share", Icons.Outlined.Share) {
             onDismiss()
             val link = if (video.isShort) {
                 "https://www.youtube.com/shorts/${video.videoId}"
@@ -1044,7 +1051,7 @@ internal fun TubeVideoQuickActionsSheet(
             }
             context.startActivity(Intent.createChooser(share, "Share video"))
         }
-        TubeQuickActionRow("I want more like this") {
+        TubeQuickActionRow("I want more like this", Icons.Outlined.ThumbUp) {
             onDismiss()
             TubeInterestStore.markInterested(video.channelName)
             android.widget.Toast.makeText(
@@ -1054,7 +1061,7 @@ internal fun TubeVideoQuickActionsSheet(
             ).show()
         }
         if (onHideNotice != null) {
-            TubeQuickActionRow("Not interested") {
+            TubeQuickActionRow("Not interested", Icons.Outlined.ThumbDown) {
                 onDismiss()
                 TubeHiddenStore.hideVideo(video.videoId)
                 onHideNotice(
@@ -1068,6 +1075,8 @@ internal fun TubeVideoQuickActionsSheet(
         val watched = TubeHistoryStore.isWatched(video.videoId)
         TubeQuickActionRow(
             if (watched) "Mark as unwatched" else "Mark as watched",
+            if (watched) Icons.Outlined.VisibilityOff
+            else Icons.Outlined.Visibility,
         ) {
             onDismiss()
             if (watched) {
@@ -1092,7 +1101,7 @@ internal fun TubeVideoQuickActionsSheet(
             }
         }
         if (onHideNotice != null && channelId != null) {
-            TubeQuickActionRow("Don't show this channel") {
+            TubeQuickActionRow("Don't show this channel", Icons.Outlined.Block) {
                 onDismiss()
                 TubeHiddenStore.hideChannel(channelId, video.channelName)
                 onHideNotice(
@@ -1565,6 +1574,7 @@ private fun TubeMixEmpty(
 @Composable
 internal fun TubeQuickActionRow(
     label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onClick: () -> Unit,
 ) {
     Row(
@@ -1574,6 +1584,15 @@ internal fun TubeQuickActionRow(
             .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (icon != null) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MhTextSecondary,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.width(16.dp))
+        }
         Text(label, color = MhTextPrimary, fontSize = 15.sp)
     }
 }
@@ -1725,7 +1744,7 @@ internal fun TubeHideQuickActionsSheet(
             )
         }
         if (videoId != null) {
-            TubeQuickActionRow("I want more like this") {
+            TubeQuickActionRow("I want more like this", Icons.Outlined.ThumbUp) {
                 onDismiss()
                 TubeInterestStore.markInterested(channelName)
                 android.widget.Toast.makeText(
@@ -1734,7 +1753,7 @@ internal fun TubeHideQuickActionsSheet(
                     android.widget.Toast.LENGTH_SHORT,
                 ).show()
             }
-            TubeQuickActionRow("Not interested") {
+            TubeQuickActionRow("Not interested", Icons.Outlined.ThumbDown) {
                 onDismiss()
                 TubeHiddenStore.hideVideo(videoId)
                 onHideNotice(
@@ -1747,6 +1766,8 @@ internal fun TubeHideQuickActionsSheet(
             val watched = TubeHistoryStore.isWatched(videoId)
             TubeQuickActionRow(
                 if (watched) "Mark as unwatched" else "Mark as watched",
+                if (watched) Icons.Outlined.VisibilityOff
+                else Icons.Outlined.Visibility,
             ) {
                 onDismiss()
                 if (watched) {
@@ -1769,7 +1790,7 @@ internal fun TubeHideQuickActionsSheet(
             }
         }
         if (!channelId.isNullOrBlank()) {
-            TubeQuickActionRow("Don't show this channel") {
+            TubeQuickActionRow("Don't show this channel", Icons.Outlined.Block) {
                 onDismiss()
                 TubeHiddenStore.hideChannel(channelId, channelName)
                 onHideNotice(

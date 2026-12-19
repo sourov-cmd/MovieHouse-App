@@ -99,6 +99,7 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
         )
     }
     var files by remember { mutableStateOf<List<TubeLocalFile>?>(null) }
+    var filter by remember { mutableStateOf("All") }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { result -> granted = result.values.any { it } }
@@ -174,8 +175,40 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                     fontSize = 14.sp,
                 )
             }
-            else -> LazyColumn(Modifier.fillMaxSize()) {
-                items(files.orEmpty(), key = { it.uri.toString() }) { file ->
+            else -> Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf("All", "Videos", "Songs").forEach { name ->
+                        val picked = filter == name
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (picked) MhTextPrimary else MhCard)
+                                .clickable { filter = name }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                name,
+                                color = if (picked) MhBg else MhTextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+                LazyColumn(Modifier.fillMaxSize()) {
+                items(
+                    files.orEmpty().filter {
+                        when (filter) {
+                            "Videos" -> it.isVideo
+                            "Songs" -> !it.isVideo
+                            else -> true
+                        }
+                    },
+                    key = { it.uri.toString() },
+                ) { file ->
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -235,6 +268,7 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                         }
                     }
                     HorizontalDivider(color = MhCard)
+                }
                 }
             }
         }
