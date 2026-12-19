@@ -1271,6 +1271,8 @@ object TubeClient {
             hlsManifestUrl = hls,
             isLiveNow = liveNow,
             description = details.str("shortDescription") ?: "",
+            category = root.obj("microformat")
+                ?.obj("playerMicroformatRenderer")?.str("category"),
         )
     }
 

@@ -353,6 +353,8 @@ data class TubePlayback(
     val isLiveNow: Boolean = false,
     /** The video's own description (`videoDetails.shortDescription`). */
     val description: String = "",
+    /** The video's category (`playerMicroformatRenderer.category`). */
+    val category: String? = null,
 ) {
     val videoStreams: List<TubeStream> get() = streams.filter { !it.isAudioOnly && it.playable }
     val audioStreams: List<TubeStream> get() = streams.filter { it.isAudioOnly && it.playable }

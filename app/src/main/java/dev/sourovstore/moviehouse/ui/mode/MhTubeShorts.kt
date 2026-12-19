@@ -892,9 +892,13 @@ private fun TubeShortPage(
                             offset.y in (size.height * 0.25f)..(size.height * 0.75f)
                         ) {
                             if (isCurrent) commentsOpen = true
-                        } else {
+                        } else if (
+                            TubeSettingsStore.longPressPlaybackSpeed > 0f
+                        ) {
                             boosting = true
-                            player.setPlaybackSpeed(2f)
+                            player.setPlaybackSpeed(
+                                TubeSettingsStore.longPressPlaybackSpeed,
+                            )
                         }
                     },
                     onPress = {
@@ -999,7 +1003,9 @@ private fun TubeShortPage(
                     .padding(horizontal = 14.dp, vertical = 6.dp),
             ) {
                 Text(
-                    text = "2x",
+                    text = TubeSettingsStore.speedLabel(
+                        TubeSettingsStore.longPressPlaybackSpeed,
+                    ).replace("\u00d7", "x"),
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,

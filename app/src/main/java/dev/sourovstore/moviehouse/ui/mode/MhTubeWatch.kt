@@ -14,6 +14,7 @@ import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
@@ -444,7 +445,13 @@ fun TubeWatchScreen(
         animationSpec = androidx.compose.animation.core.tween(200),
         label = "controlsFade",
     )
-    var speed by remember(videoId) { mutableStateOf(TubeSettingsStore.playbackSpeed) }
+    var speed by remember(videoId) {
+        mutableStateOf(TubeSettingsStore.openingSpeed(null, null))
+    }
+    // Once the viewer picks a speed on this page, the opening rule
+    // (channel/music/remembered) no longer moves it.
+    var speedPicked by remember(videoId) { mutableStateOf(false) }
+    var speedBoosting by remember(videoId) { mutableStateOf(false) }
     var captionTrack by remember(videoId) { mutableStateOf<TubeCaptionTrack?>(null) }
     var cueText by remember(videoId) { mutableStateOf("") }
     // Small-player gear panel + sleep timer (Flow gap 4, 2026-12-11):
@@ -1095,6 +1102,36 @@ fun TubeWatchScreen(
         }
     }
     // The speed pick shapes this player and is kept for the next video.
+    // The opening speed rule needs the answer's channel and category,
+    // so it settles once playback lands — unless a pick already stands.
+    LaunchedEffect(playback?.videoId) {
+        val answer = playback ?: return@LaunchedEffect
+        if (!speedPicked) {
+            speed = TubeSettingsStore.openingSpeed(
+                answer.channelId, answer.category,
+            )
+        }
+    }
+    // The opening speed rule needs the answer's channel and category,
+    // so it settles once playback lands — unless a pick already stands.
+    LaunchedEffect(playback?.videoId) {
+        val answer = playback ?: return@LaunchedEffect
+        if (!speedPicked) {
+            speed = TubeSettingsStore.openingSpeed(
+                answer.channelId, answer.category,
+            )
+        }
+    }
+    // The opening speed rule needs the answer's channel and category,
+    // so it settles once playback lands — unless a pick already stands.
+    LaunchedEffect(playback?.videoId) {
+        val answer = playback ?: return@LaunchedEffect
+        if (!speedPicked) {
+            speed = TubeSettingsStore.openingSpeed(
+                answer.channelId, answer.category,
+            )
+        }
+    }
     LaunchedEffect(speed, playback) { player.setPlaybackSpeed(speed) }
     // Sleep timer: pause when the picked minutes run out, then switch
     // itself off. Picking a new length (or off) restarts the wait.
@@ -1335,7 +1372,8 @@ fun TubeWatchScreen(
         val speeds = TubeSettingsStore.speedOptions()
         val next = speeds[(speeds.indexOf(speed) + 1) % speeds.size]
         speed = next
-        TubeSettingsStore.setPlaybackSpeed(next)
+        speedPicked = true
+        TubeSettingsStore.saveChosenSpeed(next, playback?.channelId)
     }
     fun cycleCaptions() {
         val tracks = playback?.captions.orEmpty()
@@ -1749,13 +1787,37 @@ fun TubeWatchScreen(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .clickable {
-                        if (touchLocked) {
-                            lockReveal = !lockReveal
-                        } else {
-                            controlsVisible = !controlsVisible
-                            if (!controlsVisible) playerSettingsOpen = false
-                        }
+                    .pointerInput(videoId, touchLocked) {
+                        detectTapGestures(
+                            onTap = {
+                                if (touchLocked) {
+                                    lockReveal = !lockReveal
+                                } else {
+                                    controlsVisible = !controlsVisible
+                                    if (!controlsVisible) {
+                                        playerSettingsOpen = false
+                                    }
+                                }
+                            },
+                            onLongPress = {
+                                val hold =
+                                    TubeSettingsStore.longPressPlaybackSpeed
+                                if (hold > 0f && !touchLocked) {
+                                    speedBoosting = true
+                                    player.setPlaybackSpeed(hold)
+                                }
+                            },
+                            onPress = {
+                                try {
+                                    awaitRelease()
+                                } finally {
+                                    if (speedBoosting) {
+                                        speedBoosting = false
+                                        player.setPlaybackSpeed(speed)
+                                    }
+                                }
+                            },
+                        )
                     }
                     .then(
                         if (fullscreen) {
@@ -1779,6 +1841,22 @@ fun TubeWatchScreen(
                         },
                     ),
             )
+            if (speedBoosting) {
+                Text(
+                    text = TubeSettingsStore.speedLabel(
+                        TubeSettingsStore.longPressPlaybackSpeed,
+                    ).replace("\u00d7", "x"),
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 16.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
             if (captionTrack != null && cueText.isNotBlank()) {
                 Text(
                     text = cueText,
@@ -2117,7 +2195,10 @@ fun TubeWatchScreen(
                             speed = speed,
                             onSpeedPick = { picked ->
                                 speed = picked
-                                TubeSettingsStore.setPlaybackSpeed(picked)
+                                speedPicked = true
+                                TubeSettingsStore.saveChosenSpeed(
+                                    picked, playback?.channelId,
+                                )
                             },
                             loopVideo = loopVideo,
                             onLoop = { loopVideo = it },
@@ -2768,7 +2849,10 @@ fun TubeWatchScreen(
                                     Spacer(Modifier.height(10.dp))
                                     TubeSpeedRow(speed = speed) { picked ->
                                         speed = picked
-                                        TubeSettingsStore.setPlaybackSpeed(picked)
+                                        speedPicked = true
+                                        TubeSettingsStore.saveChosenSpeed(
+                                            picked, playback?.channelId,
+                                        )
                                     }
                                     // Subtitles: Off, then each caption
                                     // track the answer offers. No tracks,
