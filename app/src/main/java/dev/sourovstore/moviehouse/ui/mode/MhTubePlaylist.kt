@@ -4,6 +4,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material3.Icon
 
 import androidx.compose.foundation.background
@@ -24,9 +26,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.media3.common.util.UnstableApi
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -55,6 +61,8 @@ import dev.sourovstore.moviehouse.data.TubePlaylistQueue
 import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeVideo
+import dev.sourovstore.moviehouse.download.TubeCollectionDownloads
+import dev.sourovstore.moviehouse.download.TubeCollectionRef
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
@@ -85,6 +93,7 @@ import kotlinx.coroutines.launch
  * Library tabs. The page is kept in [TubePlaylistMemory] so leaving
  * the playlist and coming back does not reload it or lose the place.
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun TubePlaylistScreen(
     playlistId: String,
@@ -102,6 +111,8 @@ fun TubePlaylistScreen(
     var paging by remember(playlistId) { mutableStateOf(false) }
     var failed by remember(playlistId) { mutableStateOf(if (restored) TubePlaylistMemory.failed else false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var confirmDownloadAll by remember(playlistId) { mutableStateOf(false) }
 
     suspend fun loadPlaylist() {
         if (loading) return
@@ -275,15 +286,82 @@ fun TubePlaylistScreen(
                     )
                     if (videos.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
-                        TubePlayAllButton(onClick = {
-                            val first = videos.first()
-                            TubePlaylistQueueMemory.start(
-                                TubePlaylistQueue.start(topName, videos),
-                                remotePlaylistId = playlistId,
-                                continuation = continuation,
-                            )
-                            onOpenVideo(first.videoId, first.title)
-                        })
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TubePlayAllButton(onClick = {
+                                val first = videos.first()
+                                TubePlaylistQueueMemory.start(
+                                    TubePlaylistQueue.start(topName, videos),
+                                    remotePlaylistId = playlistId,
+                                    continuation = continuation,
+                                )
+                                onOpenVideo(first.videoId, first.title)
+                            })
+                            Spacer(Modifier.width(4.dp))
+                            // Download all (Flow's header mark): a ring
+                            // while the batch runs, the done mark once
+                            // every listed video stands downloaded.
+                            val batch = TubeCollectionDownloads.batchFor(playlistId)
+                            val running = batch != null && !batch.finished
+                            IconButton(
+                                onClick = { confirmDownloadAll = true },
+                                enabled = !running,
+                            ) {
+                                if (running && batch != null) {
+                                    CircularProgressIndicator(
+                                        progress = { batch.fraction },
+                                        color = MhTubeAccent,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(28.dp),
+                                    )
+                                } else {
+                                    val done = remember(videos, batch) {
+                                        TubeCollectionDownloads.allPresent(context, videos)
+                                    }
+                                    Icon(
+                                        if (done) Icons.Outlined.DownloadDone
+                                        else Icons.Outlined.Download,
+                                        contentDescription =
+                                            if (done) "Downloaded" else "Download all",
+                                        tint = MhTextPrimary,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (confirmDownloadAll) {
+                        AlertDialog(
+                            onDismissRequest = { confirmDownloadAll = false },
+                            title = { Text("Download all") },
+                            text = {
+                                Text(
+                                    if (videos.size == 1)
+                                        "Download 1 video? This may use significant storage."
+                                    else
+                                        "Download all ${videos.size} videos? " +
+                                            "This may use significant storage.",
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    confirmDownloadAll = false
+                                    TubeCollectionDownloads.queueAll(
+                                        context,
+                                        TubeCollectionRef(
+                                            id = playlistId,
+                                            title = topName,
+                                            total = videos.size,
+                                        ),
+                                        videos,
+                                    )
+                                }) { Text("Download") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { confirmDownloadAll = false }) {
+                                    Text("Cancel")
+                                }
+                            },
+                        )
                     }
                     Spacer(Modifier.height(12.dp))
                 }

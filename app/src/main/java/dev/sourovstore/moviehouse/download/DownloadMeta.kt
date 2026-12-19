@@ -65,6 +65,16 @@ data class DownloadMeta(
      */
     val tubeVideoId: String = "",
     val tubeChannel: String = "",
+    /**
+     * MH Tube playlist download (Download all): the playlist this copy was
+     * taken as part of, its title, and how many videos the list held when
+     * it was taken — so the Downloads page can stand the playlist as one
+     * item ("N of M downloaded") the way Flow's collections shelf does.
+     * Blank/0 on a single-video download; older builds ignore the fields.
+     */
+    val tubeCollectionId: String = "",
+    val tubeCollectionTitle: String = "",
+    val tubeCollectionTotal: Int = 0,
 ) {
     /** "Mirzapur · S2 E4" or just the film's name. What the shelf shows as a heading. */
     val display: String

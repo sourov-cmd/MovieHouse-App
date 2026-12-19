@@ -63,7 +63,12 @@ object TubeDownloads {
      * stream cannot be taken — the caller says so plainly instead of
      * closing as if it had started.
      */
-    fun start(context: Context, playback: TubePlayback, stream: TubeStream): String? {
+    fun start(
+        context: Context,
+        playback: TubePlayback,
+        stream: TubeStream,
+        collection: TubeCollectionRef? = null,
+    ): String? {
         if (!stream.playable) return null
         val url = stream.url ?: return null
         val companion = if (!stream.isMuxed && !stream.isAudioOnly) {
@@ -95,6 +100,9 @@ object TubeDownloads {
                     createdAt = System.currentTimeMillis(),
                     tubeVideoId = playback.videoId,
                     tubeChannel = playback.channelName,
+                    tubeCollectionId = collection?.id ?: "",
+                    tubeCollectionTitle = collection?.title ?: "",
+                    tubeCollectionTotal = collection?.total ?: 0,
                 )
                 val request = DownloadRequest.Builder(
                     oneId, android.net.Uri.parse(one.url!!),
@@ -128,20 +136,6 @@ object TubeDownloads {
             id
         }.getOrNull()
     }
-
-    /**
-     * The companion sound for an adaptive picture: the best AAC track,
-     * because the pair is joined into one MP4 for the picked folder and
-     * Opus does not belong in MP4 (Flow picks AAC for its downloads the
-     * same way); the best track of any codec only when no AAC stands.
-     * The download sheet sizes its adaptive tiles with this same pick,
-     * so the size it prints is the size that downloads.
-     */
-    fun companionStream(playback: TubePlayback): TubeStream? =
-        playback.audioStreams.filter { it.playable }
-            .filter { it.mimeType.contains("mp4a") }
-            .maxByOrNull { it.bitrate }
-            ?: playback.bestAudio?.takeIf { it.playable }
 
     /**
      * The companion sound for an adaptive picture: the best AAC track,
@@ -324,3 +318,10 @@ object TubeDownloads {
         return listOfNotNull(quality, line).joinToString(" · ")
     }
 }
+
+/**
+ * The playlist a Download-all copy belongs to: its id, title, and how
+ * many videos the list held. Carried into [DownloadMeta] so the
+ * Downloads page can group the copies as one collection item.
+ */
+data class TubeCollectionRef(val id: String, val title: String, val total: Int)
