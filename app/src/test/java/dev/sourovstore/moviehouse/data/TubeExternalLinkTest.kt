@@ -39,11 +39,25 @@ class TubeExternalLinkTest {
     }
 
     @Test
+    fun `post and handle links open their doors`() {
+        assertEquals(
+            TubeExternalTarget.Post("Ugkx1234567890"),
+            TubeExternalLink.parse(
+                "https://www.youtube.com/post/Ugkx1234567890",
+            ),
+        )
+        assertEquals(
+            TubeExternalTarget.ChannelUrl(
+                "https://www.youtube.com/@somehandle",
+            ),
+            TubeExternalLink.parse("https://www.youtube.com/@somehandle"),
+        )
+    }
+
     fun `anything else is not followed`() {
         assertNull(TubeExternalLink.parse(null))
         assertNull(TubeExternalLink.parse("https://example.com/watch?v=dQw4w9WgXcQ"))
         assertNull(TubeExternalLink.parse("https://www.youtube.com/watch"))
-        assertNull(TubeExternalLink.parse("https://www.youtube.com/@somehandle"))
         assertNull(TubeExternalLink.parse("moviehouse://t/123"))
     }
 }
