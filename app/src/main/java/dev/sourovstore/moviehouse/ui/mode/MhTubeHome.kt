@@ -2,6 +2,8 @@ package dev.sourovstore.moviehouse.ui.mode
 
 import android.content.Intent
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -62,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -1367,25 +1370,41 @@ internal fun TubePlaylistRow(playlist: TubePlaylist, onOpen: () -> Unit = {}) {
 /**
  * The playlist cover as a stack: two sheets peek 5dp each above the
  * cover, each narrower than the one in front, so the artwork reads
- * as a pile. The badge at the cover's bottom end carries the
- * playlist mark and the bare count (or "Mix"); a cover with no
- * picture stands the outlined mark in its place.
+ * as a pile. Once the cover has loaded the sheets take its colour,
+ * blended into the surface tones at Flow's amounts (near sheet 0.55
+ * toward the cover colour, far sheet 0.35) and eased in, so they
+ * stay visible on the dark theme; until then they stand plain. The
+ * badge at the cover's bottom end carries the playlist mark and the
+ * bare count (or "Mix"); a cover with no picture stands the
+ * outlined mark in its place.
  */
 @Composable
 internal fun TubePlaylistArtwork(playlist: TubePlaylist, coverModifier: Modifier) {
     val shape = RoundedCornerShape(12.dp)
+    var coverLoaded by remember(playlist.thumbnailUrl) { mutableStateOf(false) }
+    val accent = rememberTubeArtworkAccent(playlist.thumbnailUrl.takeIf { coverLoaded })
+    val nearSheet by animateColorAsState(
+        targetValue = if (accent == null) MhCard else lerp(MhCard, accent, 0.55f),
+        animationSpec = tween(300),
+        label = "playlistNearSheet",
+    )
+    val farSheet by animateColorAsState(
+        targetValue = if (accent == null) MhSurface else lerp(MhSurface, accent, 0.35f),
+        animationSpec = tween(300),
+        label = "playlistFarSheet",
+    )
     Box {
         Box(
             Modifier
                 .matchParentSize()
                 .padding(horizontal = 20.dp)
-                .background(MhSurface, shape),
+                .background(farSheet, shape),
         )
         Box(
             Modifier
                 .matchParentSize()
                 .padding(start = 10.dp, end = 10.dp, top = 5.dp)
-                .background(MhCard, shape),
+                .background(nearSheet, shape),
         )
         Box(
             Modifier
@@ -1402,6 +1421,7 @@ internal fun TubePlaylistArtwork(playlist: TubePlaylist, coverModifier: Modifier
                     contentDescription = playlist.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
+                    onSuccess = { coverLoaded = true },
                 )
             } else {
                 Icon(
