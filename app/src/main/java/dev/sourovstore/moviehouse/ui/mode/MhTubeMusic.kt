@@ -38,6 +38,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -188,6 +190,7 @@ internal object TubeMusicMemory {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TubeMusicScreen(
     reselectTick: Int = 0,
@@ -396,8 +399,12 @@ fun TubeMusicScreen(
         TubeMusicMemory.searchOpen = false
     }
 
-    suspend fun loadMusic() {
-        loading = true
+    var refreshing by remember { mutableStateOf(false) }
+
+    suspend fun loadMusic(keepContent: Boolean = false) {
+        // Pull-to-refresh (Flow) keeps the shelves on screen under the
+        // indicator; only a first load shows the skeleton.
+        if (keepContent) refreshing = true else loading = true
         failed = false
         val got = TubeClient.musicHome()
         if (got != null) {
@@ -409,6 +416,7 @@ fun TubeMusicScreen(
             TubeMusicMemory.failed = true
         }
         loading = false
+        refreshing = false
     }
 
     // The home's filter chips (Flow): the picked chip's shelves stand
@@ -754,7 +762,7 @@ fun TubeMusicScreen(
                 loading -> TubeRowSkeleton(Modifier.fillMaxSize())
                 failed -> TubeMusicError(onRetry = { scope.launch { loadMusic() } })
                 home == null || home?.shelves.isNullOrEmpty() -> {
-                    Text(
+                    if (moodTiles.isEmpty()) Text(
                         text = "No music found",
                         color = MhTextSecondary,
                         fontSize = 14.sp,
@@ -763,6 +771,11 @@ fun TubeMusicScreen(
                 }
                 else -> {
                     val shelves = chipShelves ?: home?.shelves.orEmpty()
+                    PullToRefreshBox(
+                        isRefreshing = refreshing,
+                        onRefresh = { scope.launch { loadMusic(keepContent = true) } },
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
@@ -1120,6 +1133,7 @@ fun TubeMusicScreen(
                             }
                         }
                         item { Spacer(Modifier.height(8.dp)) }
+                    }
                     }
                 }
             }
