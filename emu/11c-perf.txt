@@ -1,0 +1,19 @@
+--------- beginning of main
+12-19 20:59:51.941  2369  2498 I MHPERF  : -1 newep.skip on=true signedIn=false permitted=false
+12-19 20:59:51.942  2369  2498 I MHPERF  : -1 req.skip on=true permitted=false
+12-19 20:59:51.987  2369  2453 I MHPERF  : -1 newep.skip on=true signedIn=false permitted=false
+12-19 20:59:51.988  2369  2453 I MHPERF  : -1 req.skip on=true permitted=false
+12-19 21:06:18.188  2369  2369 I MHPERF  : -1 home.retry rail:h-bn-tv attempt=1
+12-19 21:06:18.322  2369  2369 I MHPERF  : -1 leaveHint pipOn=true live=false started=false playing=false active=false up=false handingOff=false handingOffNow=false supported=true
+12-19 21:06:18.633  2369  4535 I MHPERF  : -1 newep.skip on=true signedIn=true permitted=false
+12-19 21:06:18.633  2369  4535 I MHPERF  : -1 req.skip on=true permitted=false
+12-19 21:06:19.195  2369  2369 I MHPERF  : -1 home.retry rail:h-bd attempt=1
+12-19 21:06:19.667  2369  2369 I MHPERF  : -1 home.retry rail:h-hindi attempt=1
+12-19 21:06:20.045  2369  2369 I MHPERF  : -1 home.retry rail:h-anime attempt=1
+12-19 21:06:20.410  2369  2369 I MHPERF  : -1 home.retry rail:h-kdrama attempt=1
+12-19 21:06:20.687  2369  2369 I MHPERF  : -1 home.retry rail:h-turk attempt=1
+12-19 21:06:20.955  2369  2369 I MHPERF  : -1 home.retry rail:h-indian-drama attempt=1
+12-19 21:06:21.245  2369  2369 I MHPERF  : -1 home.retry rail:h-western-tv attempt=1
+12-19 21:06:21.534  2369  2369 I MHPERF  : -1 home.retry rail:h-reality attempt=1
+12-19 21:06:21.818  2369  2369 I MHPERF  : -1 home.retry rail:h-kids attempt=1
+12-19 21:07:18.137  2369  2369 I MHPERF  : -1 leaveHint pipOn=true live=false started=false playing=false active=false up=false handingOff=false handingOffNow=false supported=true
