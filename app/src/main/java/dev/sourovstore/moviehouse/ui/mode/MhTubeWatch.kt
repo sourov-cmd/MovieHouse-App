@@ -1337,10 +1337,333 @@ fun TubeWatchScreen(
             options[(options.indexOf(sleepMinutes) + 1) % options.size]
     }
 
-    Column(
+    // Wide layout like Flow: an expanded-width window (>=840dp) that
+    // is wider than tall with at least medium height (>=480dp) puts
+    // the queue and related videos in a 360dp supporting pane beside
+    // the video and its info, 24dp spacer between, the library pane
+    // directive's own measures. An upright tablet stays one column
+    // with the related grid, and fullscreen/PiP take the whole
+    // window, exactly as Flow's PlayerLayoutMode rules it. The pane
+    // only stands when it has something to hold (a queue, or related
+    // videos switched on); Flow rests comments/description there
+    // instead, which is a named gap, as are sheets opening over the
+    // page rather than inside the pane.
+    val tubeConfig = LocalConfiguration.current
+    val wideLayout = !fullscreen &&
+        tubeConfig.screenWidthDp >= 840 &&
+        tubeConfig.screenHeightDp >= 480 &&
+        tubeConfig.screenWidthDp > tubeConfig.screenHeightDp &&
+        (playlistQueue != null || TubeSettingsStore.showRelatedVideos)
+
+    // The queue and related section of the page, one copy for the
+    // single-column list and the wide supporting pane.
+    fun androidx.compose.foundation.lazy.LazyListScope.tubeSideItems(
+        pb: TubePlayback?,
+        sideWidthDp: Float,
+    ) {
+                        if (playlistQueue != null) {
+                            item {
+                                Column(
+                                    Modifier.padding(
+                                        horizontal = 16.dp, vertical = 12.dp,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = "Playlist • ${playlistQueue.name}",
+                                        color = MhTextPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "Video ${queueIndex + 1} of " +
+                                            "${playlistQueue.videos.size}",
+                                        color = MhTextSecondary,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                            }
+                            itemsIndexed(
+                                playlistQueue.videos.drop(queueIndex),
+                                key = { _, it -> "queue-" + it.videoId },
+                            ) { offset, video ->
+                                TubePlaylistVideoRow(
+                                    number = queueIndex + offset + 1,
+                                    video = video,
+                                    current = offset == 0,
+                                    onOpen = {
+                                        if (video.videoId != videoId) {
+                                            onOpenVideo(video.videoId, video.title)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        if (TubeSettingsStore.showRelatedVideos) {
+                        // Playlists, Mixes and the Shorts shelf stand
+                        // among the related videos at the place YouTube
+                        // sent them (Flow's related collections), when
+                        // their switch is on. The Shorts shelf also
+                        // follows the Shorts master switch and the
+                        // viewer's hides; autoplay never reads either.
+                        val shownCollections =
+                            if (TubeSettingsStore.showRelatedCollections) {
+                                relatedCollections.mapNotNull { collection ->
+                                    when (collection) {
+                                        is TubeRelatedCollection.PlaylistCard ->
+                                            collection
+                                        is TubeRelatedCollection.ShortsShelf -> {
+                                            if (!TubeSettingsStore.shortsContent) {
+                                                null
+                                            } else {
+                                                val kept = TubeHiddenRows
+                                                    .filterVideos(
+                                                        collection.shorts,
+                                                        TubeHiddenStore
+                                                            .hiddenVideoIds.toSet(),
+                                                        TubeHiddenStore
+                                                            .hiddenChannels.keys,
+                                                    )
+                                                collection.copy(shorts = kept)
+                                                    .takeIf { kept.isNotEmpty() }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                emptyList()
+                            }
+                        // A collection's place counts the raw related
+                        // list; among the rows actually shown it stands
+                        // behind the shown videos YouTube listed before
+                        // it, so a hidden row does not move it.
+                        val placedCollections = shownCollections.map { collection ->
+                            val before = related.take(collection.position)
+                                .map { it.videoId }.toSet()
+                            collection.at(
+                                displayedRelated.count { it.videoId in before },
+                            )
+                        }
+                        // Flow's related grid: a medium window always
+                        // grids, a phone only when Full Width asks for
+                        // more than one column; the Compact style grids
+                        // as one thumbnail-left column, and a row the
+                        // grid cannot fill gives its trailing cards a
+                        // thumbnail-left row each, thumbnail one grid
+                        // column wide. Collections keep their place
+                        // between the video segments.
+                        val relatedCompact = TubeSettingsStore
+                            .relatedCardStyle ==
+                            TubeSettingsStore.RELATED_CARD_COMPACT
+                        val relatedPlan = tubeFeedGridPlan(
+                            widthDp = sideWidthDp,
+                            listMode = false,
+                            spansOwnRow = emptyList(),
+                            includeLastRun = true,
+                        )
+                        val relatedGrid = tubeRelatedUsesGrid(
+                            isMediumWindow = !relatedPlan.isCompact,
+                            compactStyle = relatedCompact,
+                            columns = relatedPlan.columns,
+                        )
+                        val relatedColumns =
+                            if (relatedCompact) 1 else relatedPlan.columns
+                        var segmentStart = 0
+                        val segmentEnds = (placedCollections
+                            .map {
+                                it.position.coerceIn(
+                                    0, displayedRelated.size,
+                                )
+                            }
+                            .distinct().sorted() +
+                            displayedRelated.size).distinct()
+                        for (segmentEnd in segmentEnds) {
+                            val segment = displayedRelated.subList(
+                                segmentStart, segmentEnd,
+                            )
+                            if (relatedGrid) {
+                                for (row in tubeRelatedGridRows(
+                                    segment.size, relatedColumns,
+                                )) {
+                                    item(
+                                        key = "related-row-" + row.joinToString(
+                                            "-",
+                                        ) { segment[it].videoId },
+                                    ) {
+                                        if (row.size == 1) {
+                                            val video = segment[row.single()]
+                                            Box(
+                                                Modifier.padding(
+                                                    horizontal = 12.dp,
+                                                ),
+                                            ) {
+                                                TubeSearchListRow(
+                                                    video = video,
+                                                    thumbnailWidthDp =
+                                                        relatedPlan
+                                                            .listThumbnailWidthDp,
+                                                ) { openRelated(video) }
+                                            }
+                                        } else {
+                                            Row(
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(
+                                                        horizontal = 12.dp,
+                                                        vertical = 6.dp,
+                                                    ),
+                                                horizontalArrangement =
+                                                    Arrangement.spacedBy(
+                                                        12.dp,
+                                                    ),
+                                            ) {
+                                                for (offset in row) {
+                                                    val video = segment[offset]
+                                                    Box(Modifier.weight(1f)) {
+                                                        TubeSearchGridCard(
+                                                            video,
+                                                        ) {
+                                                            openRelated(video)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                for (video in segment) {
+                                    item(key = video.videoId) {
+                                        if (relatedCompact) {
+                                            TubeRelatedRow(
+                                                video,
+                                                onHideNotice = {
+                                                    hiddenNotice = it
+                                                },
+                                            ) { openRelated(video) }
+                                        } else {
+                                            // Flow's Full Width related
+                                            // card: the stacked card,
+                                            // inset 12dp like Home.
+                                            Box(
+                                                Modifier.padding(
+                                                    horizontal = 12.dp,
+                                                ),
+                                            ) {
+                                                TubeVideoRow(
+                                                    video = video,
+                                                    onHideNotice = {
+                                                        hiddenNotice = it
+                                                    },
+                                                ) { openRelated(video) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            for (collection in placedCollections.filter {
+                                it.position.coerceIn(
+                                    0, displayedRelated.size,
+                                ) == segmentEnd
+                            }) {
+                                item(key = collection.key) {
+                                    when (collection) {
+                                        is TubeRelatedCollection.PlaylistCard ->
+                                            TubeRelatedPlaylistCard(
+                                                playlist =
+                                                    collection.playlist,
+                                                // The card takes the
+                                                // shape of the video
+                                                // cards around it:
+                                                // stacked under Full
+                                                // Width, a row under
+                                                // Compact or the grid.
+                                                stacked = !relatedGrid &&
+                                                    !relatedCompact,
+                                            ) {
+                                                onOpenPlaylist(
+                                                    collection.playlist
+                                                        .playlistId,
+                                                    collection.playlist
+                                                        .title,
+                                                )
+                                            }
+                                        is TubeRelatedCollection.ShortsShelf ->
+                                            TubeShortsShelf(
+                                                videos = collection.shorts,
+                                                onHideNotice = {
+                                                    hiddenNotice = it
+                                                },
+                                                title = collection.title,
+                                            ) { openRelated(it) }
+                                    }
+                                }
+                            }
+                            segmentStart = segmentEnd
+                        }
+                        if ((pb != null || failed) && related.isNotEmpty() &&
+                            displayedRelated.isEmpty()
+                        ) {
+                            item {
+                                Text(
+                                    text = "Everything here is hidden on this phone.",
+                                    color = MhTextSecondary,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.padding(
+                                        horizontal = 16.dp, vertical = 8.dp,
+                                    ),
+                                )
+                            }
+                        }
+                        if (relatedToken != null) {
+                            item {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (relatedPaging) {
+                                        CircularProgressIndicator(
+                                            color = MhTubeAccent,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    } else {
+                                        Button(
+                                            onClick = { scope.launch { loadMoreRelated() } },
+                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                        ) {
+                                            Text("Load more", color = MhTextPrimary, fontSize = 14.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (pb != null && related.isEmpty()) {
+                            item {
+                                Text(
+                                    text = "No related videos for this one.",
+                                    color = MhTextSecondary,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+                        }
+                        item { Spacer(Modifier.height(8.dp)) }
+    }
+
+    Row(
         Modifier
             .fillMaxSize()
             .background(MhBg),
+    ) {
+    Column(
+        Modifier
+            .weight(1f)
+            .fillMaxHeight(),
     ) {
         // The picture, pinned above the scrolling content like the MovieHouse
         // watch page's small player — it never scrolls away with the list.
@@ -2671,298 +2994,9 @@ fun TubeWatchScreen(
                                 )
                             }
                         }
-                        if (playlistQueue != null) {
-                            item {
-                                Column(
-                                    Modifier.padding(
-                                        horizontal = 16.dp, vertical = 12.dp,
-                                    ),
-                                ) {
-                                    Text(
-                                        text = "Playlist • ${playlistQueue.name}",
-                                        color = MhTextPrimary,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "Video ${queueIndex + 1} of " +
-                                            "${playlistQueue.videos.size}",
-                                        color = MhTextSecondary,
-                                        fontSize = 12.sp,
-                                    )
-                                }
-                            }
-                            itemsIndexed(
-                                playlistQueue.videos.drop(queueIndex),
-                                key = { _, it -> "queue-" + it.videoId },
-                            ) { offset, video ->
-                                TubePlaylistVideoRow(
-                                    number = queueIndex + offset + 1,
-                                    video = video,
-                                    current = offset == 0,
-                                    onOpen = {
-                                        if (video.videoId != videoId) {
-                                            onOpenVideo(video.videoId, video.title)
-                                        }
-                                    },
-                                )
-                            }
+                        if (!wideLayout) {
+                            tubeSideItems(pb, watchWidthDp)
                         }
-                        if (TubeSettingsStore.showRelatedVideos) {
-                        // Playlists, Mixes and the Shorts shelf stand
-                        // among the related videos at the place YouTube
-                        // sent them (Flow's related collections), when
-                        // their switch is on. The Shorts shelf also
-                        // follows the Shorts master switch and the
-                        // viewer's hides; autoplay never reads either.
-                        val shownCollections =
-                            if (TubeSettingsStore.showRelatedCollections) {
-                                relatedCollections.mapNotNull { collection ->
-                                    when (collection) {
-                                        is TubeRelatedCollection.PlaylistCard ->
-                                            collection
-                                        is TubeRelatedCollection.ShortsShelf -> {
-                                            if (!TubeSettingsStore.shortsContent) {
-                                                null
-                                            } else {
-                                                val kept = TubeHiddenRows
-                                                    .filterVideos(
-                                                        collection.shorts,
-                                                        TubeHiddenStore
-                                                            .hiddenVideoIds.toSet(),
-                                                        TubeHiddenStore
-                                                            .hiddenChannels.keys,
-                                                    )
-                                                collection.copy(shorts = kept)
-                                                    .takeIf { kept.isNotEmpty() }
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                emptyList()
-                            }
-                        // A collection's place counts the raw related
-                        // list; among the rows actually shown it stands
-                        // behind the shown videos YouTube listed before
-                        // it, so a hidden row does not move it.
-                        val placedCollections = shownCollections.map { collection ->
-                            val before = related.take(collection.position)
-                                .map { it.videoId }.toSet()
-                            collection.at(
-                                displayedRelated.count { it.videoId in before },
-                            )
-                        }
-                        // Flow's related grid: a medium window always
-                        // grids, a phone only when Full Width asks for
-                        // more than one column; the Compact style grids
-                        // as one thumbnail-left column, and a row the
-                        // grid cannot fill gives its trailing cards a
-                        // thumbnail-left row each, thumbnail one grid
-                        // column wide. Collections keep their place
-                        // between the video segments.
-                        val relatedCompact = TubeSettingsStore
-                            .relatedCardStyle ==
-                            TubeSettingsStore.RELATED_CARD_COMPACT
-                        val relatedPlan = tubeFeedGridPlan(
-                            widthDp = watchWidthDp,
-                            listMode = false,
-                            spansOwnRow = emptyList(),
-                            includeLastRun = true,
-                        )
-                        val relatedGrid = tubeRelatedUsesGrid(
-                            isMediumWindow = !relatedPlan.isCompact,
-                            compactStyle = relatedCompact,
-                            columns = relatedPlan.columns,
-                        )
-                        val relatedColumns =
-                            if (relatedCompact) 1 else relatedPlan.columns
-                        var segmentStart = 0
-                        val segmentEnds = (placedCollections
-                            .map {
-                                it.position.coerceIn(
-                                    0, displayedRelated.size,
-                                )
-                            }
-                            .distinct().sorted() +
-                            displayedRelated.size).distinct()
-                        for (segmentEnd in segmentEnds) {
-                            val segment = displayedRelated.subList(
-                                segmentStart, segmentEnd,
-                            )
-                            if (relatedGrid) {
-                                for (row in tubeRelatedGridRows(
-                                    segment.size, relatedColumns,
-                                )) {
-                                    item(
-                                        key = "related-row-" + row.joinToString(
-                                            "-",
-                                        ) { segment[it].videoId },
-                                    ) {
-                                        if (row.size == 1) {
-                                            val video = segment[row.single()]
-                                            Box(
-                                                Modifier.padding(
-                                                    horizontal = 12.dp,
-                                                ),
-                                            ) {
-                                                TubeSearchListRow(
-                                                    video = video,
-                                                    thumbnailWidthDp =
-                                                        relatedPlan
-                                                            .listThumbnailWidthDp,
-                                                ) { openRelated(video) }
-                                            }
-                                        } else {
-                                            Row(
-                                                Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(
-                                                        horizontal = 12.dp,
-                                                        vertical = 6.dp,
-                                                    ),
-                                                horizontalArrangement =
-                                                    Arrangement.spacedBy(
-                                                        12.dp,
-                                                    ),
-                                            ) {
-                                                for (offset in row) {
-                                                    val video = segment[offset]
-                                                    Box(Modifier.weight(1f)) {
-                                                        TubeSearchGridCard(
-                                                            video,
-                                                        ) {
-                                                            openRelated(video)
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                for (video in segment) {
-                                    item(key = video.videoId) {
-                                        if (relatedCompact) {
-                                            TubeRelatedRow(
-                                                video,
-                                                onHideNotice = {
-                                                    hiddenNotice = it
-                                                },
-                                            ) { openRelated(video) }
-                                        } else {
-                                            // Flow's Full Width related
-                                            // card: the stacked card,
-                                            // inset 12dp like Home.
-                                            Box(
-                                                Modifier.padding(
-                                                    horizontal = 12.dp,
-                                                ),
-                                            ) {
-                                                TubeVideoRow(
-                                                    video = video,
-                                                    onHideNotice = {
-                                                        hiddenNotice = it
-                                                    },
-                                                ) { openRelated(video) }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            for (collection in placedCollections.filter {
-                                it.position.coerceIn(
-                                    0, displayedRelated.size,
-                                ) == segmentEnd
-                            }) {
-                                item(key = collection.key) {
-                                    when (collection) {
-                                        is TubeRelatedCollection.PlaylistCard ->
-                                            TubeRelatedPlaylistCard(
-                                                playlist =
-                                                    collection.playlist,
-                                                // The card takes the
-                                                // shape of the video
-                                                // cards around it:
-                                                // stacked under Full
-                                                // Width, a row under
-                                                // Compact or the grid.
-                                                stacked = !relatedGrid &&
-                                                    !relatedCompact,
-                                            ) {
-                                                onOpenPlaylist(
-                                                    collection.playlist
-                                                        .playlistId,
-                                                    collection.playlist
-                                                        .title,
-                                                )
-                                            }
-                                        is TubeRelatedCollection.ShortsShelf ->
-                                            TubeShortsShelf(
-                                                videos = collection.shorts,
-                                                onHideNotice = {
-                                                    hiddenNotice = it
-                                                },
-                                                title = collection.title,
-                                            ) { openRelated(it) }
-                                    }
-                                }
-                            }
-                            segmentStart = segmentEnd
-                        }
-                        if ((pb != null || failed) && related.isNotEmpty() &&
-                            displayedRelated.isEmpty()
-                        ) {
-                            item {
-                                Text(
-                                    text = "Everything here is hidden on this phone.",
-                                    color = MhTextSecondary,
-                                    fontSize = 14.sp,
-                                    modifier = Modifier.padding(
-                                        horizontal = 16.dp, vertical = 8.dp,
-                                    ),
-                                )
-                            }
-                        }
-                        if (relatedToken != null) {
-                            item {
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 12.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (relatedPaging) {
-                                        CircularProgressIndicator(
-                                            color = MhTubeAccent,
-                                            strokeWidth = 2.dp,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    } else {
-                                        Button(
-                                            onClick = { scope.launch { loadMoreRelated() } },
-                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
-                                        ) {
-                                            Text("Load more", color = MhTextPrimary, fontSize = 14.sp)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if (pb != null && related.isEmpty()) {
-                            item {
-                                Text(
-                                    text = "No related videos for this one.",
-                                    color = MhTextSecondary,
-                                    fontSize = 14.sp,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                )
-                            }
-                        }
-                        }
-                        item { Spacer(Modifier.height(8.dp)) }
                     }
                 }
             }
@@ -3199,6 +3233,32 @@ fun TubeWatchScreen(
                 onDismiss = { downloadOpen = false },
             )
         }
+    }
+    if (wideLayout) {
+        Spacer(Modifier.width(24.dp))
+        Box(
+            Modifier
+                .width(360.dp)
+                .fillMaxHeight(),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (loading) {
+                CircularProgressIndicator(
+                    color = MhTubeAccent, strokeWidth = 2.dp,
+                )
+            } else {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding =
+                        androidx.compose.foundation.layout.PaddingValues(
+                            bottom = 80.dp,
+                        ),
+                ) {
+                    tubeSideItems(playback, 360f)
+                }
+            }
+        }
+    }
     }
 }
 
