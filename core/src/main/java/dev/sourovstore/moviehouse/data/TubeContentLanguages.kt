@@ -73,6 +73,8 @@ fun tubeFilterContentLanguages(query: String): List<TubeContentLanguageOption> {
     return all.filter {
         it.nativeName.lowercase(Locale.ENGLISH).contains(needle) ||
             it.englishName?.lowercase(Locale.ENGLISH)?.contains(needle) == true ||
+            // Names people search by that the device does not use.
+            (it.tag == "bn" && "bengali".contains(needle)) ||
             it.tag.lowercase(Locale.ENGLISH) == needle
     }
 }

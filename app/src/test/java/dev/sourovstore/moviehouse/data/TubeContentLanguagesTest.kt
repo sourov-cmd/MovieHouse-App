@@ -33,7 +33,7 @@ class TubeContentLanguagesTest {
         val options = tubeContentLanguageOptions()
         assertEquals(TUBE_CONTENT_LANGUAGE_TAGS.size, options.size)
         val bengali = options.first { it.tag == "bn" }
-        assertEquals("Bengali", bengali.englishName)
+        assertEquals("Bangla", bengali.englishName)
         assertTrue(bengali.nativeName.isNotBlank())
         assertEquals(
             listOf("bn"),
