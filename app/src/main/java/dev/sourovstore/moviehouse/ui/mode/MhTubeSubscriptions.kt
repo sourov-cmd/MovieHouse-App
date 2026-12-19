@@ -39,7 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Notifications
@@ -726,7 +726,7 @@ private fun TubeSubsFeedHeader(
         ) {
             Icon(
                 imageVector = if (TubeSettingsStore.subsFullWidthView) {
-                    Icons.AutoMirrored.Filled.ViewList
+                    Icons.Filled.ViewList
                 } else {
                     Icons.Filled.GridView
                 },
