@@ -69,6 +69,7 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.StickyNote2
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
@@ -180,6 +181,12 @@ import dev.sourovstore.moviehouse.data.TubePlayback
 import dev.sourovstore.moviehouse.data.TubeReaction
 import dev.sourovstore.moviehouse.data.TubeReactionStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.TubeTranslation
+import dev.sourovstore.moviehouse.data.TubeTranslationResult
+import dev.sourovstore.moviehouse.data.TubeTitledTranslation
+import dev.sourovstore.moviehouse.data.splitTitle
+import dev.sourovstore.moviehouse.data.tubeTitledText
+import dev.sourovstore.moviehouse.data.tubeTranslateText
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.TubeStream
 import dev.sourovstore.moviehouse.data.TubeVideo
@@ -4948,12 +4955,19 @@ internal fun TubeCommentRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(2.dp))
+                var commentTranslation by remember(comment.commentId) {
+                    mutableStateOf<TubeTranslation?>(null)
+                }
                 Text(
-                    text = comment.text,
+                    text = commentTranslation?.text ?: comment.text,
                     color = MhTextPrimary,
                     fontSize = 14.sp,
                 )
-                TubeTranslateLink(comment.text)
+                TubeTranslateLink(
+                    text = comment.text,
+                    translation = commentTranslation,
+                    onTranslation = { commentTranslation = it },
+                )
                 // The reply count is the open/close button when the
                 // replies can be opened; without a token it stays a
                 // printed count, never a button that does nothing.
@@ -5055,14 +5069,42 @@ internal fun TubeCommentRow(
  * the viewer's translator app: Android's Translate action first,
  * the text-processing action most translators register as the
  * fallback, a chooser when several take it, and a plain word when
- * none does. Flow can also translate in place through a server the
- * viewer enters in Settings; that setting lands with the Settings
- * screen, so the app hand-off is the whole of it here for now.
+ * none does. When Translate is set to the viewer's own server
+ * (Settings > Language & region), the comment translates in place
+ * instead: "Translating…" while it runs, then "Show original" beside
+ * "Translated by <host>".
  */
 @Composable
-private fun TubeTranslateLink(text: String) {
-    if (text.isBlank()) return
+private fun TubeTranslateLink(
+    text: String,
+    translation: TubeTranslation?,
+    onTranslation: (TubeTranslation?) -> Unit,
+) {
     val context = LocalContext.current
+    if (translation != null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Show original",
+                color = MhTubeAccent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable { onTranslation(null) }
+                    .padding(vertical = 4.dp),
+            )
+            Text(
+                text = "Translated by ${translation.host}",
+                color = MhTextSecondary,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+        return
+    }
+    if (text.isBlank()) return
     var foreign by remember(text) {
         mutableStateOf(if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) true else null)
     }
@@ -5074,16 +5116,55 @@ private fun TubeTranslateLink(text: String) {
         }
     }
     if (foreign != true) return
+    var loading by remember(text) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Text(
-        text = "Translate",
+        text = if (loading) "Translating\u2026" else "Translate",
         color = MhTubeAccent,
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
-            .clickable { tubeOpenTranslator(context, text) }
+            .clickable {
+                if (!loading) {
+                    scope.launch {
+                        loading = true
+                        try {
+                            tubeTranslateOrHandOff(context, text)
+                                ?.let(onTranslation)
+                        } finally {
+                            loading = false
+                        }
+                    }
+                }
+            }
             .padding(vertical = 4.dp),
     )
+}
+
+/**
+ * Translate on a comment or description (Flow): in place through the
+ * viewer's server, or handed to their translator app. Returns the
+ * translation to show, or null when the text went to an app or the
+ * server failed (already said).
+ */
+private suspend fun tubeTranslateOrHandOff(
+    context: Context,
+    text: String,
+): TubeTranslation? = when (val result = tubeTranslateText(text)) {
+    is TubeTranslationResult.Done -> result.translation
+    TubeTranslationResult.NoServer -> {
+        tubeOpenTranslator(context, text)
+        null
+    }
+    is TubeTranslationResult.Failed -> {
+        android.widget.Toast.makeText(
+            context,
+            "${result.host} couldn't translate this",
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
+        null
+    }
 }
 
 private val tubeForeignCache = android.util.LruCache<String, Boolean>(1_000)
@@ -5175,7 +5256,10 @@ private fun tubeOpenTranslator(context: Context, text: String) {
     }
     if (!started) {
         android.widget.Toast.makeText(
-            context, "No translator app found.", android.widget.Toast.LENGTH_LONG,
+            context,
+            "No translator app found. You can add your own server in " +
+                "Settings \u203a Language & region.",
+            android.widget.Toast.LENGTH_LONG,
         ).show()
     }
 }
@@ -5220,8 +5304,11 @@ private fun TubeFullscreenDrawer(
  * the title, views and date, channel and like count when known, then
  * the video's own words — timestamps in the text seek, links open.
  * Bottom sheet on the small screen, right drawer in fullscreen.
- * Named gaps vs Flow: no rich cards (music, chapters, factoids), no
- * translate or copy row, hashtags are plain text.
+ * The header carries Flow's translate and copy buttons: translate
+ * sends title and description together (in place through the
+ * viewer's server, or to their translator app), copy puts the
+ * description on the clipboard. Named gaps vs Flow: no rich cards
+ * (music, chapters, factoids), hashtags are plain text.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -5236,6 +5323,11 @@ private fun TubeDescriptionSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    var translated by remember(title, description) {
+        mutableStateOf<TubeTitledTranslation?>(null)
+    }
+    var translating by remember(title, description) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val content: @Composable () -> Unit = {
         Column(
             if (inFullscreenPanel) {
@@ -5256,6 +5348,66 @@ private fun TubeDescriptionSheet(
                     modifier = Modifier.weight(1f),
                 )
                 Box(
+                    Modifier.size(40.dp).clip(CircleShape).clickable {
+                        if (translated != null) {
+                            translated = null
+                        } else if (!translating) {
+                            scope.launch {
+                                translating = true
+                                try {
+                                    translated = tubeTranslateOrHandOff(
+                                        context,
+                                        tubeTitledText(title, description),
+                                    )?.splitTitle()
+                                } finally {
+                                    translating = false
+                                }
+                            }
+                        }
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Translate,
+                        contentDescription = if (translated != null) {
+                            "Show original"
+                        } else {
+                            "Translate title and description"
+                        },
+                        tint = if (translated != null) {
+                            MhTubeAccent
+                        } else {
+                            MhTextPrimary
+                        },
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).clickable {
+                        val clipboard = context.getSystemService(
+                            Context.CLIPBOARD_SERVICE,
+                        ) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(
+                            android.content.ClipData.newPlainText(
+                                "description", description,
+                            ),
+                        )
+                        android.widget.Toast.makeText(
+                            context,
+                            "Description copied to clipboard",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = "Copy description",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                Box(
                     Modifier.size(40.dp).clip(CircleShape).clickable { onDismiss() },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -5275,11 +5427,19 @@ private fun TubeDescriptionSheet(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 Text(
-                    text = title,
+                    text = translated?.title?.takeIf { it.isNotBlank() } ?: title,
                     color = MhTextPrimary,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                 )
+                translated?.let {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Translated by ${it.host}",
+                        color = MhTextSecondary,
+                        fontSize = 12.sp,
+                    )
+                }
                 if (!viewsLine.isNullOrBlank()) {
                     Spacer(Modifier.height(4.dp))
                     Text(text = viewsLine, color = MhTextSecondary, fontSize = 13.sp)
@@ -5293,15 +5453,17 @@ private fun TubeDescriptionSheet(
                     Text(text = meta, color = MhTextSecondary, fontSize = 13.sp)
                 }
                 Spacer(Modifier.height(14.dp))
-                if (description.isBlank()) {
+                val shownDescription =
+                    translated?.body?.takeIf { it.isNotBlank() } ?: description
+                if (shownDescription.isBlank()) {
                     Text(
                         text = "No description for this video.",
                         color = MhTextSecondary,
                         fontSize = 14.sp,
                     )
                 } else {
-                    val annotated = remember(description) {
-                        tubeDescriptionText(description)
+                    val annotated = remember(shownDescription) {
+                        tubeDescriptionText(shownDescription)
                     }
                     ClickableText(
                         text = annotated,

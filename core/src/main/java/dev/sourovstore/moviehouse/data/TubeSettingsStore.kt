@@ -90,6 +90,12 @@ object TubeSettingsStore {
     private val _trendingRegion = mutableStateOf("US")
     private val _contentLanguage = mutableStateOf(TUBE_CONTENT_LANGUAGE_FOLLOW_APP)
     private val _originalTitles = mutableStateOf(false)
+    private val _translateWithServer = mutableStateOf(false)
+    private val _translationServerType =
+        mutableStateOf(TubeTranslationServerType.LIBRETRANSLATE)
+    private val _translationServerUrl = mutableStateOf<String?>(null)
+    private val _translationApiKey = mutableStateOf("")
+    private val _translationTarget = mutableStateOf("")
     private val _searchAutoKeyboard = mutableStateOf(true)
     private val _refreshHomeOnReselect = mutableStateOf(true)
     private val _loadingAnimation = mutableStateOf(LOADING_ANIMATION_PULSE)
@@ -195,6 +201,27 @@ object TubeSettingsStore {
 
     /** Titles stand in the video's own language (Flow's switch, off). */
     val originalTitles: Boolean get() = _originalTitles.value
+
+    /** Translate goes to the viewer's own server, not a translator app. */
+    val translateWithServer: Boolean get() = _translateWithServer.value
+
+    /** Which kind of server Translate sends text to (Flow's choice). */
+    val translationServerType: TubeTranslationServerType
+        get() = _translationServerType.value
+
+    /** The viewer's translation server address; null until one is saved. */
+    val translationServerUrl: String? get() = _translationServerUrl.value
+
+    /** The LibreTranslate API key, when the server asks for one. */
+    val translationApiKey: String get() = _translationApiKey.value
+
+    /** Translate into this language; blank follows the content language. */
+    val translationTarget: String get() = _translationTarget.value
+
+    /** The server Translate really sends to, or null for the app hand-off. */
+    val translationServerActive: Boolean
+        get() = _translateWithServer.value &&
+            _translationServerUrl.value?.let(::tubeNormalizeTranslationUrl) != null
 
     /** Opening Search raises the keyboard by itself (Flow's default: on). */
     val searchAutoKeyboard: Boolean get() = _searchAutoKeyboard.value
@@ -413,6 +440,17 @@ object TubeSettingsStore {
             sp.getString(K_CONTENT_LANGUAGE, TUBE_CONTENT_LANGUAGE_FOLLOW_APP),
         ) ?: TUBE_CONTENT_LANGUAGE_FOLLOW_APP
         _originalTitles.value = sp.getBoolean(K_ORIGINAL_TITLES, false)
+        _translateWithServer.value = sp.getBoolean(K_TRANSLATE_WITH_SERVER, false)
+        _translationServerType.value = TubeTranslationServerType.fromKey(
+            sp.getString(K_TRANSLATION_SERVER_TYPE, null),
+        )
+        _translationServerUrl.value =
+            sp.getString(K_TRANSLATION_SERVER_URL, null)
+                ?.let(::tubeNormalizeTranslationUrl)
+        _translationApiKey.value = sp.getString(K_TRANSLATION_API_KEY, "") ?: ""
+        _translationTarget.value = sp.getString(K_TRANSLATION_TARGET, "")
+            ?.takeIf { tubeNormalizeContentLanguage(it) != null &&
+                it != TUBE_CONTENT_LANGUAGE_FOLLOW_APP } ?: 
         _searchAutoKeyboard.value = sp.getBoolean(K_SEARCH_AUTO_KEYBOARD, true)
         _refreshHomeOnReselect.value =
             sp.getBoolean(K_REFRESH_HOME_ON_RESELECT, true)
@@ -579,6 +617,51 @@ object TubeSettingsStore {
         _originalTitles.value = on
         if (::sp.isInitialized) {
             sp.edit().putBoolean(K_ORIGINAL_TITLES, on).apply()
+        }
+    }
+
+    fun setTranslateWithServer(on: Boolean) {
+        _translateWithServer.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_TRANSLATE_WITH_SERVER, on).apply()
+        }
+    }
+
+    /**
+     * Saves the viewer's translation server and switches Translate to
+     * it; an address text must not go to is refused and nothing saves.
+     */
+    fun saveTranslationServer(
+        type: TubeTranslationServerType,
+        url: String,
+        apiKey: String,
+    ): Boolean {
+        val normalized = tubeNormalizeTranslationUrl(url) ?: return false
+        _translationServerType.value = type
+        _translationServerUrl.value = normalized
+        _translationApiKey.value =
+            if (type == TubeTranslationServerType.LIBRETRANSLATE) apiKey else ""
+        _translateWithServer.value = true
+        if (::sp.isInitialized) {
+            sp.edit()
+                .putString(K_TRANSLATION_SERVER_TYPE, type.key)
+                .putString(K_TRANSLATION_SERVER_URL, normalized)
+                .putString(K_TRANSLATION_API_KEY, _translationApiKey.value)
+                .putBoolean(K_TRANSLATE_WITH_SERVER, true)
+                .apply()
+        }
+        return true
+    }
+
+    /** Blank follows the content language (Flow's Translate to). */
+    fun setTranslationTarget(tag: String) {
+        val target = tag.trim().takeIf {
+            tubeNormalizeContentLanguage(it) != null &&
+                it != TUBE_CONTENT_LANGUAGE_FOLLOW_APP
+        } ?: ""
+        _translationTarget.value = target
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_TRANSLATION_TARGET, target).apply()
         }
     }
 
@@ -909,6 +992,11 @@ object TubeSettingsStore {
     private const val K_TRENDING_REGION = "trending_region"
     private const val K_CONTENT_LANGUAGE = "content_language"
     private const val K_ORIGINAL_TITLES = "original_titles"
+    private const val K_TRANSLATE_WITH_SERVER = "translate_with_server"
+    private const val K_TRANSLATION_SERVER_TYPE = "translation_server_type"
+    private const val K_TRANSLATION_SERVER_URL = "translation_server_url"
+    private const val K_TRANSLATION_API_KEY = "translation_api_key"
+    private const val K_TRANSLATION_TARGET = "translation_target"
     private const val K_SEARCH_AUTO_KEYBOARD = "search_auto_keyboard"
     private const val K_REFRESH_HOME_ON_RESELECT = "refresh_home_on_reselect"
     private const val K_LOADING_ANIMATION = "loading_animation"

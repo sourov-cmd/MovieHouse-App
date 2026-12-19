@@ -68,6 +68,8 @@ import dev.sourovstore.moviehouse.data.tubeFilterContentLanguages
 import dev.sourovstore.moviehouse.data.tubeFilterRegions
 import dev.sourovstore.moviehouse.data.tubeRegionName
 import dev.sourovstore.moviehouse.data.tubeSortedRegions
+import dev.sourovstore.moviehouse.data.TubeTranslationServerType
+import dev.sourovstore.moviehouse.data.tubeTranslationHost
 import dev.sourovstore.moviehouse.data.TubeTopics
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.download.TubeDownloadLocation
@@ -155,6 +157,9 @@ fun TubeSettingsScreen(
     // Which Language & region picker stands open, if any.
     var languagePickerOpen by rememberSaveable { mutableStateOf(false) }
     var regionPickerOpen by rememberSaveable { mutableStateOf(false) }
+    var translateWithOpen by rememberSaveable { mutableStateOf(false) }
+    var translationServerOpen by rememberSaveable { mutableStateOf(false) }
+    var translateToOpen by rememberSaveable { mutableStateOf(false) }
     val page = TubeSettingsPage.entries.firstOrNull { it.name == pageName }
         ?: TubeSettingsPage.INDEX
 
@@ -754,6 +759,41 @@ fun TubeSettingsScreen(
                     checked = TubeSettingsStore.originalTitles,
                     onChange = { TubeSettingsStore.setOriginalTitles(it) },
                 )
+                // Flow's Translate group: the translator app, or the
+                // viewer's own LibreTranslate / Lingva server translating
+                // in place. There is no preset server.
+                TubeSettingsSection("Translate")
+                TubeSettingsNavRow(
+                    title = "Translate with",
+                    body = if (TubeSettingsStore.translationServerActive) {
+                        "Your server — translates in place with a " +
+                            "LibreTranslate or Lingva server you enter."
+                    } else {
+                        "Translator app — sends comments and " +
+                            "descriptions to the translator app you have."
+                    },
+                    onTap = { translateWithOpen = true },
+                )
+                TubeSettingsNavRow(
+                    title = "Translation server",
+                    body = TubeSettingsStore.translationServerUrl?.let { url ->
+                        "${TubeSettingsStore.translationServerType.label} " +
+                            "\u00b7 ${tubeTranslationHost(url)}"
+                    } ?: "Not set",
+                    onTap = { translationServerOpen = true },
+                )
+                TubeSettingsNavRow(
+                    title = "Translate to",
+                    body = if (TubeSettingsStore.translationTarget.isBlank()) {
+                        "Content language"
+                    } else {
+                        tubeContentLanguageLabel(
+                            TubeSettingsStore.translationTarget,
+                        )
+                    },
+                    enabled = TubeSettingsStore.translationServerActive,
+                    onTap = { translateToOpen = true },
+                )
                 Text(
                     text = "A new language or country shapes the next " +
                         "load — Home, Search and Categories ask YouTube " +
@@ -1010,6 +1050,186 @@ fun TubeSettingsScreen(
             },
         )
     }
+    if (translateWithOpen) {
+        AlertDialog(
+            onDismissRequest = { translateWithOpen = false },
+            containerColor = MhCard,
+            title = {
+                Text(
+                    "Translate with",
+                    color = MhTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column {
+                    TubePickerRow(
+                        label = "Translator app",
+                        detail = "Sends comments and descriptions to " +
+                            "the translator app you have",
+                        checked = !TubeSettingsStore.translationServerActive,
+                    ) {
+                        TubeSettingsStore.setTranslateWithServer(false)
+                        translateWithOpen = false
+                    }
+                    TubePickerRow(
+                        label = "Your server",
+                        detail = "Translates in place with a " +
+                            "LibreTranslate or Lingva server you enter",
+                        checked = TubeSettingsStore.translationServerActive,
+                    ) {
+                        translateWithOpen = false
+                        if (TubeSettingsStore.translationServerUrl == null) {
+                            translationServerOpen = true
+                        } else {
+                            TubeSettingsStore.setTranslateWithServer(true)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { translateWithOpen = false }) {
+                    Text("Cancel", color = MhTextPrimary)
+                }
+            },
+        )
+    }
+    if (translationServerOpen) {
+        TubeTranslationServerDialog(
+            onDismiss = { translationServerOpen = false },
+        )
+    }
+    if (translateToOpen) {
+        TubeContentLanguageDialog(
+            selected = TubeSettingsStore.translationTarget,
+            title = "Translate to",
+            firstLabel = "Content language",
+            firstValue = "",
+            onDismiss = { translateToOpen = false },
+            onSelect = {
+                TubeSettingsStore.setTranslationTarget(it)
+                translateToOpen = false
+            },
+        )
+    }
+}
+
+/**
+ * The viewer's own LibreTranslate or Lingva server (Flow's dialog).
+ * An address text must not go to keeps the dialog open with the
+ * reason, and nothing is saved.
+ */
+@Composable
+private fun TubeTranslationServerDialog(onDismiss: () -> Unit) {
+    var typeName by rememberSaveable {
+        mutableStateOf(TubeSettingsStore.translationServerType.name)
+    }
+    val type = TubeTranslationServerType.entries
+        .firstOrNull { it.name == typeName }
+        ?: TubeTranslationServerType.LIBRETRANSLATE
+    var url by rememberSaveable {
+        mutableStateOf(TubeSettingsStore.translationServerUrl.orEmpty())
+    }
+    var apiKey by rememberSaveable {
+        mutableStateOf(TubeSettingsStore.translationApiKey)
+    }
+    var invalid by rememberSaveable { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MhCard,
+        title = {
+            Text(
+                "Translation server",
+                color = MhTextPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = "MH Tube sends the text you translate to " +
+                        "this server. MH Tube has no server of its own.",
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row {
+                    TubeTranslationServerType.entries.forEach { option ->
+                        Text(
+                            text = option.label,
+                            color = if (option == type) {
+                                MhTubeAccent
+                            } else {
+                                MhTextPrimary
+                            },
+                            fontSize = 15.sp,
+                            fontWeight = if (option == type) {
+                                FontWeight.Bold
+                            } else {
+                                FontWeight.Normal
+                            },
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { typeName = option.name }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = {
+                        url = it
+                        invalid = false
+                    },
+                    label = { Text("Server address") },
+                    placeholder = { Text("https://translate.example.com") },
+                    supportingText = {
+                        Text(
+                            if (invalid) {
+                                "Use an https address, or http on " +
+                                    "your local network"
+                            } else {
+                                "https, or http on your local network"
+                            },
+                        )
+                    },
+                    singleLine = true,
+                    isError = invalid,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (type == TubeTranslationServerType.LIBRETRANSLATE) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = apiKey,
+                        onValueChange = { apiKey = it },
+                        label = { Text("API key (optional)") },
+                        singleLine = true,
+                        visualTransformation =
+                            androidx.compose.ui.text.input
+                                .PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (TubeSettingsStore.saveTranslationServer(type, url, apiKey)) {
+                    onDismiss()
+                } else {
+                    invalid = true
+                }
+            }) {
+                Text("Save", color = MhTextPrimary)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = MhTextPrimary)
+            }
+        },
+    )
 }
 
 /**
@@ -1024,6 +1244,9 @@ private fun TubeContentLanguageDialog(
     selected: String,
     onDismiss: () -> Unit,
     onSelect: (String) -> Unit,
+    title: String = "Select content language",
+    firstLabel: String = "Follow app language",
+    firstValue: String = TUBE_CONTENT_LANGUAGE_FOLLOW_APP,
 ) {
     var query by remember { mutableStateOf("") }
     val visible = remember(query) { tubeFilterContentLanguages(query) }
@@ -1032,7 +1255,7 @@ private fun TubeContentLanguageDialog(
         containerColor = MhCard,
         title = {
             Text(
-                "Select content language",
+                title,
                 color = MhTextPrimary,
                 fontWeight = FontWeight.Bold,
             )
@@ -1049,13 +1272,12 @@ private fun TubeContentLanguageDialog(
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(Modifier.heightIn(max = 260.dp)) {
                     if (query.isBlank()) {
-                        item(key = TUBE_CONTENT_LANGUAGE_FOLLOW_APP) {
+                        item(key = "first:" + firstValue) {
                             TubePickerRow(
-                                label = "Follow app language",
+                                label = firstLabel,
                                 detail = null,
-                                checked = selected ==
-                                    TUBE_CONTENT_LANGUAGE_FOLLOW_APP,
-                            ) { onSelect(TUBE_CONTENT_LANGUAGE_FOLLOW_APP) }
+                                checked = selected == firstValue,
+                            ) { onSelect(firstValue) }
                         }
                     }
                     items(visible, key = { it.tag }) { option ->
@@ -1312,16 +1534,21 @@ private fun TubeSettingsNavRow(
     title: String,
     body: String,
     onTap: () -> Unit,
+    enabled: Boolean = true,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onTap() }
+            .clickable(enabled = enabled) { onTap() }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(text = title, color = MhTextPrimary, fontSize = 16.sp)
+            Text(
+                text = title,
+                color = if (enabled) MhTextPrimary else MhTextSecondary,
+                fontSize = 16.sp,
+            )
             Text(
                 text = body,
                 color = MhTextSecondary,
