@@ -83,8 +83,16 @@ object TubeCollectionDownloads {
                                     ?: streams.minOf { it.height }
                                 val atHeight = streams
                                     .filter { it.height == height }
+                                // Auto takes the last codec actually
+                                // downloaded, as Flow's Auto promises;
+                                // the rank below only breaks the tie
+                                // when neither stands offered.
                                 val wanted = TubeSettingsStore
                                     .defaultDownloadCodec
+                                    .takeIf {
+                                        it != TubeSettingsStore
+                                            .DOWNLOAD_CODEC_AUTO
+                                    } ?: TubeSettingsStore.lastDownloadCodec
                                 atHeight.firstOrNull {
                                     codecKey(it.mimeType) ==
                                         codecKey(wanted)

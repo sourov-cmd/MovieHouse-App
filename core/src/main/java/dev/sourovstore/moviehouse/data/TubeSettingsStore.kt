@@ -129,6 +129,7 @@ object TubeSettingsStore {
     private val _downloadLocationName = mutableStateOf("")
     private val _defaultDownloadQuality = mutableStateOf(DOWNLOAD_QUALITY_DEFAULT)
     private val _defaultDownloadCodec = mutableStateOf(DOWNLOAD_CODEC_AUTO)
+    private val _lastDownloadCodec = mutableStateOf("")
     private val _musicDownloadQuality = mutableStateOf(MUSIC_DOWNLOAD_HIGH)
     private val _shortsCaptionChoice = mutableStateOf("")
     private val _deepFlowOn = mutableStateOf(false)
@@ -316,6 +317,13 @@ object TubeSettingsStore {
 
     /** Codec a download opens in (Flow default: Auto). */
     val defaultDownloadCodec: String get() = _defaultDownloadCodec.value
+
+    /**
+     * The codec the last video download actually took (H264, VP9 or
+     * AV1); blank until one runs. Under Auto the sheet and playlist
+     * batches open in it again, as Flow's Auto promises.
+     */
+    val lastDownloadCodec: String get() = _lastDownloadCodec.value
 
     /** Quality songs download in (Flow default: High; no Auto). */
     val musicDownloadQuality: String get() = _musicDownloadQuality.value
@@ -588,6 +596,9 @@ object TubeSettingsStore {
         _defaultDownloadCodec.value =
             sp.getString(K_DEFAULT_DOWNLOAD_CODEC, DOWNLOAD_CODEC_AUTO)
                 ?.takeIf { it in DOWNLOAD_CODECS } ?: DOWNLOAD_CODEC_AUTO
+        _lastDownloadCodec.value =
+            sp.getString(K_LAST_DOWNLOAD_CODEC, "")
+                ?.takeIf { it in LAST_DOWNLOAD_CODECS } ?: ""
         _musicDownloadQuality.value =
             sp.getString(K_MUSIC_DOWNLOAD_QUALITY, MUSIC_DOWNLOAD_HIGH)
                 ?.takeIf { it in MUSIC_DOWNLOAD_QUALITIES } ?: MUSIC_DOWNLOAD_HIGH
@@ -934,6 +945,15 @@ object TubeSettingsStore {
         }
     }
 
+    /** A started video download stamps its codec for Auto to reuse. */
+    fun setLastDownloadCodec(codec: String) {
+        if (codec !in LAST_DOWNLOAD_CODECS) return
+        _lastDownloadCodec.value = codec
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_LAST_DOWNLOAD_CODEC, codec).apply()
+        }
+    }
+
     fun setMusicDownloadQuality(quality: String) {
         if (quality !in MUSIC_DOWNLOAD_QUALITIES) return
         _musicDownloadQuality.value = quality
@@ -1187,6 +1207,9 @@ object TubeSettingsStore {
     val DOWNLOAD_CODECS: List<String> =
         listOf(DOWNLOAD_CODEC_AUTO, "H.264", "VP9", "AV1")
 
+    /** Codec labels as the sheet prints them, for the last-choice stamp. */
+    val LAST_DOWNLOAD_CODECS: List<String> = listOf("H264", "VP9", "AV1")
+
     const val MUSIC_DOWNLOAD_HIGH = "High"
     const val MUSIC_DOWNLOAD_MEDIUM = "Medium"
     const val MUSIC_DOWNLOAD_LOW = "Low"
@@ -1273,6 +1296,7 @@ object TubeSettingsStore {
     private const val K_DOWNLOAD_LOCATION_NAME = "download_location_name"
     private const val K_DEFAULT_DOWNLOAD_QUALITY = "default_download_quality"
     private const val K_DEFAULT_DOWNLOAD_CODEC = "default_download_codec"
+    private const val K_LAST_DOWNLOAD_CODEC = "last_download_codec"
     private const val K_MUSIC_DOWNLOAD_QUALITY = "music_download_quality"
     private const val K_DEEP_FLOW_ON = "deep_flow_on"
     private const val K_DEEP_FLOW_ACTIVATED_AT = "deep_flow_activated_at"

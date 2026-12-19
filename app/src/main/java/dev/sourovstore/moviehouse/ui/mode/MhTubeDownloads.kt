@@ -197,13 +197,16 @@ fun TubeDownloadSheet(
         )
     }
     // And in the Default Download Codec when that height offers it;
-    // Auto leaves the sheet's own first stream standing.
+    // under Auto, in the codec the last download took, as Flow's
+    // Auto promises ("your last choice"). Neither offered: the
+    // height's own first stream stands.
+    fun openingCodec(): String? =
+        TubeSettingsStore.defaultDownloadCodec
+            .takeIf { it != TubeSettingsStore.DOWNLOAD_CODEC_AUTO }
+            ?.replace("H.264", "H264")
+            ?: TubeSettingsStore.lastDownloadCodec.takeIf { it.isNotBlank() }
     var chosenCodec by remember(playback.videoId) {
-        mutableStateOf<String?>(
-            TubeSettingsStore.defaultDownloadCodec
-                .takeIf { it != TubeSettingsStore.DOWNLOAD_CODEC_AUTO }
-                ?.replace("H.264", "H264"),
-        )
+        mutableStateOf<String?>(openingCodec())
     }
     var chosenAudio by remember(playback.videoId) { mutableStateOf<TubeStream?>(null) }
     var subtitleChoice by remember(playback.videoId) {
@@ -379,7 +382,11 @@ fun TubeDownloadSheet(
                 if (byHeight.isNotEmpty()) {
                     TubeDownloadSectionHeader("Video")
                     TubeDownloadTileGrid(byHeight, columns = 3) { (height, streams), modifier ->
-                        val stream = streams.first()
+                        // The tile sizes the codec it would download
+                        // (Flow's tileOption), not just the first.
+                        val stream = streams.firstOrNull {
+                            tubeCodecLabel(it) == chosenCodec
+                        } ?: streams.first()
                         val size = sizeText(tileBytes(stream))
                         TubeDownloadTile(
                             title = tubeQualityLabel(stream),
@@ -394,12 +401,7 @@ fun TubeDownloadSheet(
                             onClick = {
                                 chosenHeight = height
                                 chosenAudio = null
-                                chosenCodec = TubeSettingsStore
-                                    .defaultDownloadCodec
-                                    .takeIf {
-                                        it != TubeSettingsStore
-                                            .DOWNLOAD_CODEC_AUTO
-                                    }?.replace("H.264", "H264")
+                                chosenCodec = openingCodec()
                             },
                             modifier = modifier,
                         )
@@ -481,6 +483,11 @@ fun TubeDownloadSheet(
                             if (playback.captions.isNotEmpty()) {
                                 TubeSettingsStore.setLastDownloadSubtitleLanguage(
                                     subtitleChoice?.languageCode.orEmpty(),
+                                )
+                            }
+                            if (!stream.isAudioOnly) {
+                                TubeSettingsStore.setLastDownloadCodec(
+                                    tubeCodecLabel(stream),
                                 )
                             }
                             onDismiss()
