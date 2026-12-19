@@ -487,12 +487,18 @@ fun TubeCategoriesScreen(
         mutableStateOf<Set<String>>(emptySet())
     }
     // A Short tapped here opens the reel over this screen, the way the
-    // channel Shorts grid does; Back returns to the destination.
+    // channel Shorts grid does; Back returns to the destination. With
+    // the Shorts player switched off (or Shorts hidden) Flow's one
+    // decision sends it to the watch page instead, at this door too.
     var reelOpen by remember(selected) { mutableStateOf(false) }
     BackHandler(enabled = reelOpen) { reelOpen = false }
     val openShort: (TubeVideo) -> Unit = { video ->
-        TubeShortsMemory.requestOpen(video)
-        reelOpen = true
+        if (TubeSettingsStore.effectiveDisableShortsPlayer) {
+            onOpenVideo(video.videoId, video.title)
+        } else {
+            TubeShortsMemory.requestOpen(video)
+            reelOpen = true
+        }
     }
     // One page ahead of the finger, on a video destination only — the
     // Music charts page with a Load more button instead.

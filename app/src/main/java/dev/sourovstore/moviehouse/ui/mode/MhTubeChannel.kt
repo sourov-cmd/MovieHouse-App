@@ -791,8 +791,16 @@ fun TubeChannelScreen(
                             ) {
                                 gridItems(shorts, key = { it.videoId }) { video ->
                                     TubeChannelShortCard(video) {
-                                        TubeShortsMemory.requestOpen(video)
-                                        reelOpen = true
+                                        // Flow's one decision at every door:
+                                        // with the Shorts player switched off
+                                        // (or Shorts hidden) a Short opens on
+                                        // the watch page, not the reel.
+                                        if (TubeSettingsStore.effectiveDisableShortsPlayer) {
+                                            onOpenVideo(video.videoId, video.title)
+                                        } else {
+                                            TubeShortsMemory.requestOpen(video)
+                                            reelOpen = true
+                                        }
                                     }
                                 }
                                 if (shortsPaging) {
