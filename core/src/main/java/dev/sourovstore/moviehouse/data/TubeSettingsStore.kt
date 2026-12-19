@@ -88,6 +88,8 @@ object TubeSettingsStore {
     private val _subsFullWidthView = mutableStateOf(false)
     private val _categoriesListView = mutableStateOf(false)
     private val _trendingRegion = mutableStateOf("US")
+    private val _contentLanguage = mutableStateOf(TUBE_CONTENT_LANGUAGE_FOLLOW_APP)
+    private val _originalTitles = mutableStateOf(false)
     private val _searchAutoKeyboard = mutableStateOf(true)
     private val _refreshHomeOnReselect = mutableStateOf(true)
     private val _loadingAnimation = mutableStateOf(LOADING_ANIMATION_PULSE)
@@ -184,6 +186,15 @@ object TubeSettingsStore {
 
     /** The content country every innertube call asks as (Flow's region). */
     val trendingRegion: String get() = _trendingRegion.value
+
+    /** The content language choice: "app" or a YouTube hl tag (Flow). */
+    val contentLanguage: String get() = _contentLanguage.value
+
+    /** The hl every innertube call asks as, choice resolved. */
+    val contentHl: String get() = tubeContentHl(_contentLanguage.value)
+
+    /** Titles stand in the video's own language (Flow's switch, off). */
+    val originalTitles: Boolean get() = _originalTitles.value
 
     /** Opening Search raises the keyboard by itself (Flow's default: on). */
     val searchAutoKeyboard: Boolean get() = _searchAutoKeyboard.value
@@ -398,6 +409,10 @@ object TubeSettingsStore {
         }
         _trendingRegion.value =
             tubeNormalizeRegion(sp.getString(K_TRENDING_REGION, "US")) ?: "US"
+        _contentLanguage.value = tubeNormalizeContentLanguage(
+            sp.getString(K_CONTENT_LANGUAGE, TUBE_CONTENT_LANGUAGE_FOLLOW_APP),
+        ) ?: TUBE_CONTENT_LANGUAGE_FOLLOW_APP
+        _originalTitles.value = sp.getBoolean(K_ORIGINAL_TITLES, false)
         _searchAutoKeyboard.value = sp.getBoolean(K_SEARCH_AUTO_KEYBOARD, true)
         _refreshHomeOnReselect.value =
             sp.getBoolean(K_REFRESH_HOME_ON_RESELECT, true)
@@ -549,6 +564,21 @@ object TubeSettingsStore {
         _trendingRegion.value = region
         if (::sp.isInitialized) {
             sp.edit().putString(K_TRENDING_REGION, region).apply()
+        }
+    }
+
+    fun setContentLanguage(choice: String) {
+        val language = tubeNormalizeContentLanguage(choice) ?: return
+        _contentLanguage.value = language
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_CONTENT_LANGUAGE, language).apply()
+        }
+    }
+
+    fun setOriginalTitles(on: Boolean) {
+        _originalTitles.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_ORIGINAL_TITLES, on).apply()
         }
     }
 
@@ -877,6 +907,8 @@ object TubeSettingsStore {
     private const val K_SUBS_FULL_WIDTH_VIEW = "subs_full_width_view"
     private const val K_CATEGORIES_LIST_VIEW = "categories_list_view"
     private const val K_TRENDING_REGION = "trending_region"
+    private const val K_CONTENT_LANGUAGE = "content_language"
+    private const val K_ORIGINAL_TITLES = "original_titles"
     private const val K_SEARCH_AUTO_KEYBOARD = "search_auto_keyboard"
     private const val K_REFRESH_HOME_ON_RESELECT = "refresh_home_on_reselect"
     private const val K_LOADING_ANIMATION = "loading_animation"

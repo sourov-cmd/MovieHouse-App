@@ -17,13 +17,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -54,11 +61,18 @@ import dev.sourovstore.moviehouse.data.TubeNotificationStore
 import dev.sourovstore.moviehouse.data.TubeOnboardingStore
 import dev.sourovstore.moviehouse.data.TubeReactionStore
 import dev.sourovstore.moviehouse.data.TubeRecentSearchStore
+import dev.sourovstore.moviehouse.data.TUBE_CONTENT_LANGUAGE_FOLLOW_APP
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.tubeContentLanguageLabel
+import dev.sourovstore.moviehouse.data.tubeFilterContentLanguages
+import dev.sourovstore.moviehouse.data.tubeFilterRegions
+import dev.sourovstore.moviehouse.data.tubeRegionName
+import dev.sourovstore.moviehouse.data.tubeSortedRegions
 import dev.sourovstore.moviehouse.data.TubeTopics
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.download.TubeDownloadLocation
 import dev.sourovstore.moviehouse.ui.theme.MhBg
+import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextDim
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
@@ -111,6 +125,7 @@ private enum class TubeSettingsPage(val title: String) {
     FONT("Font & subtitles"),
     PLAYER_APPEARANCE("Player appearance"),
     CONTENT("Content"),
+    LANGUAGE_REGION("Language & region"),
     DOWNLOADS("Downloads"),
     HISTORY("History & privacy"),
     NOTIFICATIONS("Notifications"),
@@ -137,6 +152,9 @@ fun TubeSettingsScreen(
     }
     // The open sub-page, kept across rotation like the shell's tab.
     var pageName by rememberSaveable { mutableStateOf(TubeSettingsPage.INDEX.name) }
+    // Which Language & region picker stands open, if any.
+    var languagePickerOpen by rememberSaveable { mutableStateOf(false) }
+    var regionPickerOpen by rememberSaveable { mutableStateOf(false) }
     val page = TubeSettingsPage.entries.firstOrNull { it.name == pageName }
         ?: TubeSettingsPage.INDEX
 
@@ -230,6 +248,16 @@ fun TubeSettingsScreen(
                     title = "Content",
                     body = contentSummary(),
                     onTap = { pageName = TubeSettingsPage.CONTENT.name },
+                )
+                TubeSettingsNavRow(
+                    title = "Language & region",
+                    body = "Content language " +
+                        "${tubeContentLanguageLabel(TubeSettingsStore.contentLanguage).lowercase()}, " +
+                        "content country " +
+                        "${tubeRegionName(TubeSettingsStore.trendingRegion)}, " +
+                        "original titles " +
+                        "${if (TubeSettingsStore.originalTitles) "on" else "off"}.",
+                    onTap = { pageName = TubeSettingsPage.LANGUAGE_REGION.name },
                 )
                 TubeSettingsNavRow(
                     title = "Downloads",
@@ -700,6 +728,42 @@ fun TubeSettingsScreen(
                 )
             }
 
+            TubeSettingsPage.LANGUAGE_REGION -> {
+                // Flow's Language & region page, our own code: the
+                // language and country YouTube serves content for, and
+                // titles in the video's own language. The app itself
+                // stays English, so there is no app-language picker;
+                // "Follow app language" therefore asks as English.
+                TubeSettingsNavRow(
+                    title = "Content language",
+                    body = "${tubeContentLanguageLabel(TubeSettingsStore.contentLanguage)} — " +
+                        "language of titles, trending and recommendations.",
+                    onTap = { languagePickerOpen = true },
+                )
+                TubeSettingsNavRow(
+                    title = "Content country",
+                    body = "${tubeRegionName(TubeSettingsStore.trendingRegion)} — " +
+                        "the country trending and recommendations are " +
+                        "served for. The Categories globe picks the same.",
+                    onTap = { regionPickerOpen = true },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Original titles",
+                    body = "Show titles in the video's own language " +
+                        "instead of the content language.",
+                    checked = TubeSettingsStore.originalTitles,
+                    onChange = { TubeSettingsStore.setOriginalTitles(it) },
+                )
+                Text(
+                    text = "A new language or country shapes the next " +
+                        "load — Home, Search and Categories ask YouTube " +
+                        "in it from then on.",
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                )
+            }
+
             TubeSettingsPage.DOWNLOADS -> {
                 // Flow's Downloads settings: where downloaded files are
                 // saved. No folder picked means the app's own folder,
@@ -925,6 +989,174 @@ fun TubeSettingsScreen(
         }
 
         Spacer(Modifier.height(24.dp))
+    }
+    if (languagePickerOpen) {
+        TubeContentLanguageDialog(
+            selected = TubeSettingsStore.contentLanguage,
+            onDismiss = { languagePickerOpen = false },
+            onSelect = {
+                TubeSettingsStore.setContentLanguage(it)
+                languagePickerOpen = false
+            },
+        )
+    }
+    if (regionPickerOpen) {
+        TubeSettingsRegionDialog(
+            selected = TubeSettingsStore.trendingRegion,
+            onDismiss = { regionPickerOpen = false },
+            onSelect = {
+                TubeSettingsStore.setTrendingRegion(it)
+                regionPickerOpen = false
+            },
+        )
+    }
+}
+
+/**
+ * Flow's content-language picker: "Select content language", Follow
+ * app language first, then every language YouTube localizes into by
+ * its own name (English name beside it), searchable, the standing
+ * choice checked, list capped at Flow's 260dp. Picking applies and
+ * closes; Cancel is the only other way out.
+ */
+@Composable
+private fun TubeContentLanguageDialog(
+    selected: String,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val visible = remember(query) { tubeFilterContentLanguages(query) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MhCard,
+        title = {
+            Text(
+                "Select content language",
+                color = MhTextPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search", color = MhTextSecondary) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(Modifier.heightIn(max = 260.dp)) {
+                    if (query.isBlank()) {
+                        item(key = TUBE_CONTENT_LANGUAGE_FOLLOW_APP) {
+                            TubePickerRow(
+                                label = "Follow app language",
+                                detail = null,
+                                checked = selected ==
+                                    TUBE_CONTENT_LANGUAGE_FOLLOW_APP,
+                            ) { onSelect(TUBE_CONTENT_LANGUAGE_FOLLOW_APP) }
+                        }
+                    }
+                    items(visible, key = { it.tag }) { option ->
+                        TubePickerRow(
+                            label = option.nativeName,
+                            detail = option.englishName,
+                            checked = option.tag == selected,
+                        ) { onSelect(option.tag) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = MhTextPrimary)
+            }
+        },
+    )
+}
+
+/** Flow's region picker, as Categories shows it: "Select Region". */
+@Composable
+private fun TubeSettingsRegionDialog(
+    selected: String,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val visible = remember(query) { tubeFilterRegions(query) }
+    val all = remember { tubeSortedRegions() }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex =
+            all.indexOfFirst { it.first == selected }.coerceAtLeast(0),
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MhCard,
+        title = {
+            Text("Select Region", color = MhTextPrimary, fontWeight = FontWeight.Bold)
+        },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search", color = MhTextSecondary) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.heightIn(max = 260.dp),
+                ) {
+                    items(visible, key = { it.first }) { (code, name) ->
+                        TubePickerRow(
+                            label = name,
+                            detail = null,
+                            checked = code == selected,
+                        ) { onSelect(code) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = MhTextPrimary)
+            }
+        },
+    )
+}
+
+/** One picker row: name, its other name beside it, check when standing. */
+@Composable
+private fun TubePickerRow(
+    label: String,
+    detail: String?,
+    checked: Boolean,
+    onTap: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onTap() }
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(text = label, color = MhTextPrimary, fontSize = 15.sp)
+            if (!detail.isNullOrBlank()) {
+                Text(text = detail, color = MhTextSecondary, fontSize = 12.sp)
+            }
+        }
+        if (checked) {
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = null,
+                tint = MhTubeAccent,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 

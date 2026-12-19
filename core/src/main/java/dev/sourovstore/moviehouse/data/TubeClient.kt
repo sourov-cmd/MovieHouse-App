@@ -177,7 +177,8 @@ object TubeClient {
         append("{\"client\":{")
         append("\"clientName\":").append(q(identity.clientName))
         append(",\"clientVersion\":").append(q(clientVersion(identity)))
-        append(",\"hl\":\"en\",\"gl\":").append(q(TubeSettingsStore.trendingRegion))
+        append(",\"hl\":").append(q(TubeSettingsStore.contentHl))
+        append(",\"gl\":").append(q(TubeSettingsStore.trendingRegion))
         if (identity == TubeIdentity.ANDROID || identity == TubeIdentity.ANDROID_VR) {
             append(",\"androidSdkVersion\":34")
             append(",\"osName\":\"Android\",\"osVersion\":\"14\"")
@@ -366,7 +367,8 @@ object TubeClient {
             if (trimmed.length < 2) return@withContext emptyList()
             runCatching {
                 val url = "https://suggestqueries-clients6.youtube.com/complete/search" +
-                    "?client=youtube&ds=yt&hl=en&gl=" + TubeSettingsStore.trendingRegion + "&q=" +
+                    "?client=youtube&ds=yt&hl=" + TubeSettingsStore.contentHl +
+                        "&gl=" + TubeSettingsStore.trendingRegion + "&q=" +
                     java.net.URLEncoder.encode(trimmed, "UTF-8")
                 val req = Request.Builder()
                     .url(url)

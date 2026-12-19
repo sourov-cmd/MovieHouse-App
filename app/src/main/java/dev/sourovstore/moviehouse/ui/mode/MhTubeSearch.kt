@@ -1562,7 +1562,7 @@ internal fun TubeSearchListRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = video.title,
+                text = rememberTubeDisplayTitle(video),
                 color = MhTextPrimary,
                 fontSize = 14.sp,
                 lineHeight = 18.sp,

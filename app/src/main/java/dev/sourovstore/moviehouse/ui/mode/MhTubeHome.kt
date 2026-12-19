@@ -71,6 +71,7 @@ import dev.sourovstore.moviehouse.data.TubeHomeMixes
 import dev.sourovstore.moviehouse.data.TubeHomeRow
 import dev.sourovstore.moviehouse.data.TubeHomeRows
 import dev.sourovstore.moviehouse.data.TubeOnboardingStore
+import dev.sourovstore.moviehouse.data.TubeOriginalTitles
 import dev.sourovstore.moviehouse.data.TubePlaylist
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeTopic
@@ -923,6 +924,23 @@ private fun TubeShortsShelf(
  * below the text row, no extra row padding of our own. Our own code;
  * only the arrangement and measures are Flow's.
  */
+/**
+ * The title a card stands with: the video's own, when Flow's Original
+ * titles switch is on and YouTube's oEmbed answer has named it; the
+ * feed's title until then, and whenever the switch is off.
+ */
+@Composable
+internal fun rememberTubeDisplayTitle(video: TubeVideo): String {
+    if (!TubeSettingsStore.originalTitles) return video.title
+    var title by remember(video.videoId) {
+        mutableStateOf(TubeOriginalTitles.cached(video.videoId) ?: video.title)
+    }
+    LaunchedEffect(video.videoId) {
+        TubeOriginalTitles.originalTitle(video.videoId)?.let { title = it }
+    }
+    return title
+}
+
 @Composable
 internal fun TubeVideoRow(
     video: TubeVideo,
@@ -1020,7 +1038,7 @@ internal fun TubeVideoRow(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = video.title,
+                    text = rememberTubeDisplayTitle(video),
                     color = MhTextPrimary,
                     fontSize = 16.sp,
                     lineHeight = 20.sp,
