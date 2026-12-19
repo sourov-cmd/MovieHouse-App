@@ -317,6 +317,22 @@ fun TubeSettingsScreen(
                     checked = TubeSettingsStore.autoplayNext,
                     onChange = { TubeSettingsStore.setAutoplayNext(it) },
                 )
+                TubeSettingsSection("Watch page")
+                TubeSettingsSwitchRow(
+                    title = "Show related videos",
+                    body = "Display related videos below the video player.",
+                    checked = TubeSettingsStore.showRelatedVideos,
+                    onChange = { TubeSettingsStore.setShowRelatedVideos(it) },
+                )
+                TubeSettingsChoiceRow(
+                    title = "Related Video Card Style",
+                    body = "Choose how related videos appear in the player panel. " +
+                        "Compact is thumbnail and info side by side; " +
+                        "Full Width is a large thumbnail with the title below.",
+                    options = TubeSettingsStore.RELATED_CARD_OPTIONS,
+                    selected = TubeSettingsStore.relatedCardStyle,
+                    onPick = { TubeSettingsStore.setRelatedCardStyle(it) },
+                )
                 TubeSettingsChoiceRow(
                     title = "Playback speed",
                     body = "The speed a video opens at. A pick on the watch page is kept here.",

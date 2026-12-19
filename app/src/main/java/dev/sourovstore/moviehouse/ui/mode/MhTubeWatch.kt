@@ -2598,11 +2598,25 @@ fun TubeWatchScreen(
                                 )
                             }
                         }
+                        if (TubeSettingsStore.showRelatedVideos) {
                         items(displayedRelated, key = { it.videoId }) { video ->
-                            TubeRelatedRow(
-                                video,
-                                onHideNotice = { hiddenNotice = it },
-                            ) { openRelated(video) }
+                            if (TubeSettingsStore.relatedCardStyle ==
+                                TubeSettingsStore.RELATED_CARD_COMPACT
+                            ) {
+                                TubeRelatedRow(
+                                    video,
+                                    onHideNotice = { hiddenNotice = it },
+                                ) { openRelated(video) }
+                            } else {
+                                // Flow's Full Width related card: the
+                                // stacked card, inset 12dp like Home.
+                                Box(Modifier.padding(horizontal = 12.dp)) {
+                                    TubeVideoRow(
+                                        video = video,
+                                        onHideNotice = { hiddenNotice = it },
+                                    ) { openRelated(video) }
+                                }
+                            }
                         }
                         if ((pb != null || failed) && related.isNotEmpty() &&
                             displayedRelated.isEmpty()
@@ -2652,6 +2666,7 @@ fun TubeWatchScreen(
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                                 )
                             }
+                        }
                         }
                         item { Spacer(Modifier.height(8.dp)) }
                     }
