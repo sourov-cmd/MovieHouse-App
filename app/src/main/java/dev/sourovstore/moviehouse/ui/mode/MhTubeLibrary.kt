@@ -24,7 +24,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
@@ -118,6 +123,7 @@ fun TubeLibraryScreen(
         TubeWatchStatsStore.sessions, TubeRecapPeriod.MONTH,
     )
     var createOpen by remember { mutableStateOf(false) }
+    var historyOpen by remember { mutableStateOf(false) }
     var currentSong by remember { mutableStateOf<TubeSong?>(null) }
     var queueSongs by remember { mutableStateOf<List<TubeSong>>(emptyList()) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -139,6 +145,14 @@ fun TubeLibraryScreen(
     LaunchedEffect(reselectTick) {
         if (reselectTick == 0) return@LaunchedEffect
         listState.animateScrollToItem(0)
+    }
+
+    if (historyOpen) {
+        TubeHistoryPage(
+            onBack = { historyOpen = false },
+            onOpenVideo = onOpenVideo,
+        )
+        return
     }
 
     Column(
@@ -220,6 +234,7 @@ fun TubeLibraryScreen(
                     title = "History",
                     actionLabel = if (history.isNotEmpty()) "Clear all" else null,
                     onAction = { TubeHistoryStore.clear() },
+                    onOpenPage = { historyOpen = true },
                 )
                 if (history.isEmpty()) {
                     TubeLibraryEmptyShelf("Videos you watch will collect here.")
@@ -501,6 +516,7 @@ private fun TubeLibraryShelfHeader(
     title: String,
     actionLabel: String? = null,
     onAction: () -> Unit = {},
+    onOpenPage: (() -> Unit)? = null,
 ) {
     Row(
         Modifier
@@ -520,8 +536,24 @@ private fun TubeLibraryShelfHeader(
             color = MhTextPrimary,
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .then(
+                    if (onOpenPage != null) {
+                        Modifier.clickable { onOpenPage() }
+                    } else {
+                        Modifier
+                    },
+                ),
         )
+        if (onOpenPage != null) {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MhTextSecondary,
+                modifier = Modifier.clickable { onOpenPage() },
+            )
+        }
         if (actionLabel != null) {
             Text(
                 text = actionLabel,
@@ -743,6 +775,162 @@ private fun TubeLibraryNavRow(
 }
 
 /** "Watched 5m ago" — relative, from the stored watched-at time. */
+/**
+ * The History section page (Flow): back, title, a search field over the
+ * watched rows, Clear all behind a confirmation, and every row with
+ * its remove. Rows open the video like the shelf cards do.
+ */
+@Composable
+private fun TubeHistoryPage(
+    onBack: () -> Unit,
+    onOpenVideo: (video: dev.sourovstore.moviehouse.data.TubeVideo) -> Unit,
+) {
+    val history = TubeHistoryStore.history
+    var query by remember { mutableStateOf("") }
+    var clearOpen by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler { onBack() }
+    if (clearOpen) {
+        AlertDialog(
+            onDismissRequest = { clearOpen = false },
+            title = { Text("Clear all history?") },
+            text = { Text("Every watched video leaves your history.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    TubeHistoryStore.clear()
+                    clearOpen = false
+                }) { Text("Clear all") }
+            },
+            dismissButton = {
+                TextButton(onClick = { clearOpen = false }) { Text("Cancel") }
+            },
+        )
+    }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MhBg),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                tint = MhTextPrimary,
+                modifier = Modifier
+                    .clickable { onBack() }
+                    .padding(8.dp),
+            )
+            Text(
+                text = "History",
+                color = MhTextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            if (history.isNotEmpty()) {
+                Text(
+                    text = "Clear all",
+                    color = MhTubeAccent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clickable { clearOpen = true }
+                        .padding(8.dp),
+                )
+            }
+        }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Search history") },
+            leadingIcon = {
+                Icon(Icons.Filled.Search, contentDescription = null)
+            },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        val shown = history.filter { entry ->
+            query.isBlank() ||
+                entry.title.contains(query, ignoreCase = true) ||
+                entry.channelName.contains(query, ignoreCase = true)
+        }
+        if (shown.isEmpty()) {
+            Text(
+                text = if (history.isEmpty()) {
+                    "Videos you watch will collect here."
+                } else {
+                    "No history matches your search."
+                },
+                color = MhTextSecondary,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+            )
+        } else {
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(shown, key = { it.videoId }) { entry ->
+                    val video = entry.toVideo(formatWatchedAt(entry.watchedAt))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenVideo(video) }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        AsyncImage(
+                            model = video.thumbnailUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .width(128.dp)
+                                .aspectRatio(16f / 9f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MhCard),
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = video.title,
+                                color = MhTextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = listOf(
+                                    video.channelName,
+                                    formatWatchedAt(entry.watchedAt),
+                                ).filter { it.isNotBlank() }
+                                    .joinToString(" • "),
+                                color = MhTextSecondary,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = "Remove from history",
+                            tint = MhTextSecondary,
+                            modifier = Modifier
+                                .clickable {
+                                    TubeHistoryStore.remove(entry.videoId)
+                                }
+                                .padding(8.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 private fun formatWatchedAt(watchedAt: Long): String {
     val minutes = (System.currentTimeMillis() - watchedAt).coerceAtLeast(0) / 60_000
     return when {
