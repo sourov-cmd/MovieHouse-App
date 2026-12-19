@@ -8,6 +8,9 @@ sealed interface TubeExternalTarget {
     data class Video(val videoId: String) : TubeExternalTarget
     data class Playlist(val playlistId: String) : TubeExternalTarget
     data class Channel(val channelId: String) : TubeExternalTarget
+    data class Post(val postId: String) : TubeExternalTarget
+    /** An @handle, /c/ or /user/ channel address to resolve first. */
+    data class ChannelUrl(val url: String) : TubeExternalTarget
 }
 
 /**
@@ -60,7 +63,23 @@ object TubeExternalLink {
             "channel" -> segments.getOrNull(1)
                 ?.takeIf { CHANNEL_ID.matches(it) }
                 ?.let { TubeExternalTarget.Channel(it) }
-            else -> null
+            "post" -> segments.getOrNull(1)
+                ?.takeIf { PLAYLIST_ID.matches(it) }
+                ?.let { TubeExternalTarget.Post(it) }
+            "c", "user" -> segments.getOrNull(1)
+                ?.let {
+                    TubeExternalTarget.ChannelUrl(
+                        "https://www.youtube.com/" +
+                            segments[0] + "/" + it,
+                    )
+                }
+            else -> segments.firstOrNull()
+                ?.takeIf { it.startsWith("@") && it.length > 1 }
+                ?.let {
+                    TubeExternalTarget.ChannelUrl(
+                        "https://www.youtube.com/" + it,
+                    )
+                }
         }
     }
 

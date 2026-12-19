@@ -420,6 +420,8 @@ class MainActivity : FragmentActivity() {
                 is TubeExternalTarget.Video -> TubeWidgetRequest.Video(target.videoId, "")
                 is TubeExternalTarget.Playlist -> TubeWidgetRequest.Playlist(target.playlistId)
                 is TubeExternalTarget.Channel -> TubeWidgetRequest.Channel(target.channelId)
+                is TubeExternalTarget.Post -> TubeWidgetRequest.Post(target.postId)
+                is TubeExternalTarget.ChannelUrl -> TubeWidgetRequest.ChannelUrl(target.url)
             }
             intent.data = null
         }
@@ -964,6 +966,19 @@ class MainActivity : FragmentActivity() {
                         is TubeWidgetRequest.Channel -> {
                             replace(Screen.MhTubeShell)
                             push(Screen.MhTubeChannel(want.channelId, ""))
+                        }
+                        is TubeWidgetRequest.Post -> {
+                            replace(Screen.MhTubeShell)
+                            push(Screen.MhTubePost(want.postId))
+                        }
+                        is TubeWidgetRequest.ChannelUrl -> {
+                            replace(Screen.MhTubeShell)
+                            val channelId =
+                                dev.sourovstore.moviehouse.data.TubeClient
+                                    .resolveChannelId(want.url)
+                            if (channelId != null) {
+                                push(Screen.MhTubeChannel(channelId, ""))
+                            }
                         }
                         is TubeWidgetRequest.Destination -> {
                             if (want.dest == TubeWidgetDestination.RECOGNIZE) {

@@ -1095,6 +1095,10 @@ sealed interface TubeWidgetRequest {
     data class Playlist(val playlistId: String) : TubeWidgetRequest
     /** A YouTube channel link tapped outside the app. */
     data class Channel(val channelId: String) : TubeWidgetRequest
+    /** A YouTube community post link tapped outside the app. */
+    data class Post(val postId: String) : TubeWidgetRequest
+    /** An @handle, /c/ or /user/ channel link to resolve first. */
+    data class ChannelUrl(val url: String) : TubeWidgetRequest
 }
 
 /** On repeat: the videos and songs played at least twice, most played first. */
