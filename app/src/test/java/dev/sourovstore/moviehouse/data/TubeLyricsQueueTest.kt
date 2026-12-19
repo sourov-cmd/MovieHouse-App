@@ -107,6 +107,42 @@ class TubeLyricsQueueTest {
     }
 
     @Test
+    fun `play next lands behind the playing song, moved not doubled`() {
+        assertEquals(
+            listOf("a", "z", "b", "c"),
+            TubeMusicQueueEdit.playNext(shelf, "a", song("z")).map { it.videoId },
+        )
+        assertEquals(
+            listOf("b", "a", "c"),
+            TubeMusicQueueEdit.playNext(shelf, "b", song("a")).map { it.videoId },
+        )
+        assertEquals(
+            shelf.map { it.videoId },
+            TubeMusicQueueEdit.playNext(shelf, "b", song("b")).map { it.videoId },
+        )
+        assertEquals(
+            listOf("z"),
+            TubeMusicQueueEdit.playNext(emptyList(), null, song("z")).map { it.videoId },
+        )
+    }
+
+    @Test
+    fun `add to queue lands at the end, moved not doubled`() {
+        assertEquals(
+            listOf("a", "b", "c", "z"),
+            TubeMusicQueueEdit.addToQueue(shelf, "a", song("z")).map { it.videoId },
+        )
+        assertEquals(
+            listOf("b", "c", "a"),
+            TubeMusicQueueEdit.addToQueue(shelf, "b", song("a")).map { it.videoId },
+        )
+        assertEquals(
+            listOf("z"),
+            TubeMusicQueueEdit.addToQueue(shelf, null, song("z")).map { it.videoId },
+        )
+    }
+
+    @Test
     fun `a hand-made caption track beats an auto-generated one`() {
         val auto = TubeCaptionTrack("en", "English (auto-generated)", "https://x/auto", true)
         val hand = TubeCaptionTrack("en", "English", "https://x/hand", false)

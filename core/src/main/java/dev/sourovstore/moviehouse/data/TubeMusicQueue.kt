@@ -102,6 +102,45 @@ data class TubeMusicQueue(
 }
 
 /**
+ * MH TUBE — QUEUE EDITS FROM A SONG'S MENU (Flow's Play next / Add to
+ * queue, read in MusicQuickActionsSheet + EnhancedMusicPlayerManager)
+ * =============================================================================
+ * Pure logic, no Android. Play next puts the song directly behind the
+ * one now playing; Add to queue puts it at the end. A song already
+ * standing elsewhere in the queue is moved, never doubled — Next must
+ * not walk into the same song twice. The playing song itself stays
+ * where it is. With nothing playing, the queue is the song alone.
+ */
+object TubeMusicQueueEdit {
+
+    fun playNext(
+        queue: List<TubeSong>,
+        currentVideoId: String?,
+        song: TubeSong,
+    ): List<TubeSong> {
+        if (currentVideoId == null || queue.none { it.videoId == currentVideoId }) {
+            return listOf(song)
+        }
+        if (song.videoId == currentVideoId) return queue
+        val rest = queue.filterNot { it.videoId == song.videoId }
+        val at = rest.indexOfFirst { it.videoId == currentVideoId } + 1
+        return rest.toMutableList().apply { add(at, song) }
+    }
+
+    fun addToQueue(
+        queue: List<TubeSong>,
+        currentVideoId: String?,
+        song: TubeSong,
+    ): List<TubeSong> {
+        if (currentVideoId == null || queue.none { it.videoId == currentVideoId }) {
+            return listOf(song)
+        }
+        if (song.videoId == currentVideoId) return queue
+        return queue.filterNot { it.videoId == song.videoId } + song
+    }
+}
+
+/**
  * MH TUBE — MUSIC RADIO (start radio / autoplay similar)
  * =============================================================================
  * Pure logic, no Android: starting a radio replaces the tapped list with

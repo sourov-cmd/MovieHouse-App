@@ -1,6 +1,7 @@
 package dev.sourovstore.moviehouse.ui.mode
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -28,6 +29,8 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -42,7 +45,16 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.outlined.Album
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.QueuePlayNext
+import androidx.compose.material.icons.outlined.Radio
+import androidx.compose.material.icons.outlined.SmartDisplay
+import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
@@ -84,6 +96,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeHiddenStore
+import dev.sourovstore.moviehouse.data.TubeMusicQueueEdit
+import dev.sourovstore.moviehouse.data.TubeMusicRadio
+import dev.sourovstore.moviehouse.data.TubeVideo
+import dev.sourovstore.moviehouse.download.TubeDownloads
 import dev.sourovstore.moviehouse.data.TubeMusicBrowseDoor
 import dev.sourovstore.moviehouse.data.TubeMusicHome
 import dev.sourovstore.moviehouse.data.TubeMusicSaveStore
@@ -181,6 +198,7 @@ fun TubeMusicScreen(
     onOpenPlaylist: (playlistId: String, title: String) -> Unit = { _, _ -> },
     onOpenSeeAll: (browseId: String, params: String?, title: String) -> Unit =
         { _, _, _ -> },
+    onOpenVideo: (videoId: String, title: String) -> Unit = { _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
     TubeMusicMemory.clearIfStale(TubeSettingsStore.contentEpoch)
@@ -207,6 +225,35 @@ fun TubeMusicScreen(
     // set. The queue is the shelf it was tapped in.
     var currentSong by remember { mutableStateOf<TubeSong?>(null) }
     var queueSongs by remember { mutableStateOf<List<TubeSong>>(emptyList()) }
+
+    // A song menu's queue rows (Flow's Play next / Add to queue / Start
+    // radio). With nothing playing there is no queue to stand in, so
+    // the song itself starts — Flow queues it silently in its player
+    // manager; ours has no queue apart from the playing one (named
+    // difference). Start radio replaces the queue with the station
+    // YouTube Music builds around the song.
+    val playNextSong: (TubeSong) -> Unit = { song ->
+        queueSongs = TubeMusicQueueEdit.playNext(
+            queueSongs, currentSong?.videoId, song,
+        )
+        if (currentSong == null) currentSong = song
+    }
+    val addSongToQueue: (TubeSong) -> Unit = { song ->
+        queueSongs = TubeMusicQueueEdit.addToQueue(
+            queueSongs, currentSong?.videoId, song,
+        )
+        if (currentSong == null) currentSong = song
+    }
+    val startSongRadio: (TubeSong) -> Unit = { song ->
+        queueSongs = listOf(song)
+        currentSong = song
+        scope.launch {
+            val fetched = TubeClient.musicRadio(song.videoId)?.songs.orEmpty()
+            if (currentSong?.videoId == song.videoId && fetched.isNotEmpty()) {
+                queueSongs = TubeMusicRadio.start(song, fetched)
+            }
+        }
+    }
 
     // A music link's song: the link names only the id (and maybe its
     // list), so the song's own words are fetched before it plays —
@@ -669,6 +716,12 @@ fun TubeMusicScreen(
                                 onOpenAlbum = { id ->
                                     onOpenAlbum(id, song.album ?: "")
                                 },
+                                onPlayNext = playNextSong,
+                                onAddToQueue = addSongToQueue,
+                                onStartRadio = startSongRadio,
+                                onWatchVideo = {
+                                    onOpenVideo(song.videoId, song.title)
+                                },
                             )
                         }
                     }
@@ -693,6 +746,10 @@ fun TubeMusicScreen(
                     },
                     onOpenArtist = onOpenArtist,
                     onOpenAlbum = onOpenAlbum,
+                    onPlayNext = playNextSong,
+                    onAddToQueue = addSongToQueue,
+                    onStartRadio = startSongRadio,
+                    onWatchVideo = { song -> onOpenVideo(song.videoId, song.title) },
                 )
                 loading -> TubeRowSkeleton(Modifier.fillMaxSize())
                 failed -> TubeMusicError(onRetry = { scope.launch { loadMusic() } })
@@ -876,6 +933,12 @@ fun TubeMusicScreen(
                                     },
                                     onOpenArtist = { id -> onOpenArtist(id, song.artist) },
                                     onOpenAlbum = { id -> onOpenAlbum(id, song.album ?: "") },
+                                    onPlayNext = playNextSong,
+                                    onAddToQueue = addSongToQueue,
+                                    onStartRadio = startSongRadio,
+                                    onWatchVideo = {
+                                        onOpenVideo(song.videoId, song.title)
+                                    },
                                 )
                             }
                         }
@@ -1022,6 +1085,12 @@ fun TubeMusicScreen(
                                     },
                                     onOpenArtist = { id -> onOpenArtist(id, song.artist) },
                                     onOpenAlbum = { id -> onOpenAlbum(id, song.album ?: "") },
+                                    onPlayNext = playNextSong,
+                                    onAddToQueue = addSongToQueue,
+                                    onStartRadio = startSongRadio,
+                                    onWatchVideo = {
+                                        onOpenVideo(song.videoId, song.title)
+                                    },
                                 )
                             }
                         }
@@ -1106,9 +1175,15 @@ internal fun TubeMusicSongRow(
     onOpenArtist: ((String) -> Unit)? = null,
     onOpenAlbum: ((String) -> Unit)? = null,
     onHideNotice: ((TubeHiddenNotice) -> Unit)? = null,
+    onPlayNext: ((TubeSong) -> Unit)? = null,
+    onAddToQueue: ((TubeSong) -> Unit)? = null,
+    onStartRadio: ((TubeSong) -> Unit)? = null,
+    onWatchVideo: (() -> Unit)? = null,
 ) {
     var showMenu by remember { mutableStateOf(false) }
+    var showSave by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     Row(
         Modifier
             .fillMaxWidth()
@@ -1252,7 +1327,11 @@ internal fun TubeMusicSongRow(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = MhBg,
         ) {
-            Column(Modifier.padding(bottom = 24.dp)) {
+            Column(
+                Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 24.dp),
+            ) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -1296,6 +1375,69 @@ internal fun TubeMusicSongRow(
                         }
                     }
                 }
+                // Flow's primary row: Add to playlist, Download (or
+                // Downloaded, checked, doing nothing), Share.
+                val downloaded = remember(song.videoId, showMenu) {
+                    TubeDownloads.completedFor(context, song.videoId) != null
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    TubeMusicPrimaryAction(
+                        Icons.AutoMirrored.Outlined.PlaylistAdd,
+                        "Add to playlist",
+                    ) {
+                        showMenu = false
+                        showSave = true
+                    }
+                    TubeMusicPrimaryAction(
+                        if (downloaded) Icons.Filled.DownloadDone
+                        else Icons.Outlined.Download,
+                        if (downloaded) "Downloaded" else "Download",
+                    ) {
+                        if (!downloaded) {
+                            showMenu = false
+                            Toast.makeText(
+                                context, "Download started…",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            scope.launch {
+                                val playback = TubeClient.player(song.videoId)
+                                val stream = playback?.bestAudio
+                                val started = playback != null && stream != null &&
+                                    TubeDownloads.start(
+                                        context, playback, stream,
+                                    ) != null
+                                if (!started) {
+                                    Toast.makeText(
+                                        context,
+                                        "The download could not be started. " +
+                                            "Try again.",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            }
+                        }
+                    }
+                    TubeMusicPrimaryAction(Icons.Outlined.Share, "Share") {
+                        showMenu = false
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(
+                                Intent.EXTRA_TEXT,
+                                "https://music.youtube.com/watch?v=" +
+                                    song.videoId,
+                            )
+                        }
+                        context.startActivity(
+                            Intent.createChooser(send, song.title),
+                        )
+                    }
+                }
+                TubeMusicMenuGroup("Playback")
                 TubeMusicMenuRow(Icons.Filled.PlayArrow, "Play") {
                     showMenu = false
                     onOpen()
@@ -1307,33 +1449,123 @@ internal fun TubeMusicSongRow(
                     TubeMusicSaveStore.toggleLiked(song)
                     showMenu = false
                 }
+                if (onStartRadio != null) {
+                    TubeMusicMenuRow(
+                        Icons.Outlined.Radio, "Start radio",
+                        "Play a station based on this song",
+                    ) {
+                        showMenu = false
+                        onStartRadio(song)
+                    }
+                }
+                if (onPlayNext != null) {
+                    TubeMusicMenuRow(
+                        Icons.Outlined.QueuePlayNext, "Play next",
+                        "Plays after the current song",
+                    ) {
+                        showMenu = false
+                        onPlayNext(song)
+                        Toast.makeText(
+                            context, "Will play next", Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+                if (onAddToQueue != null) {
+                    TubeMusicMenuRow(
+                        Icons.AutoMirrored.Outlined.PlaylistPlay,
+                        "Add to queue", "Add to end of queue",
+                    ) {
+                        showMenu = false
+                        onAddToQueue(song)
+                        Toast.makeText(
+                            context, "Added to queue", Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+                if (onWatchVideo != null) {
+                    TubeMusicMenuRow(
+                        Icons.Outlined.SmartDisplay, "Watch video",
+                        "Open the music video in the video player",
+                    ) {
+                        showMenu = false
+                        onWatchVideo()
+                    }
+                }
                 val artistId = song.artistBrowseId
+                val albumId = song.albumBrowseId
+                if ((artistId != null && onOpenArtist != null) ||
+                    (albumId != null && onOpenAlbum != null)
+                ) {
+                    TubeMusicMenuGroup("Go to")
+                }
                 if (artistId != null && onOpenArtist != null) {
-                    TubeMusicMenuRow(Icons.Outlined.Person, "Go to artist") {
+                    TubeMusicMenuRow(
+                        Icons.Outlined.Person,
+                        song.artist.ifBlank { "Go to artist" },
+                    ) {
                         showMenu = false
                         onOpenArtist(artistId)
                     }
                 }
-                val albumId = song.albumBrowseId
                 if (albumId != null && onOpenAlbum != null) {
-                    TubeMusicMenuRow(Icons.Outlined.Album, "Go to album") {
+                    TubeMusicMenuRow(
+                        Icons.Outlined.Album,
+                        song.album?.ifBlank { null } ?: "View album",
+                    ) {
                         showMenu = false
                         onOpenAlbum(albumId)
                     }
                 }
-                TubeMusicMenuRow(Icons.Outlined.Share, "Share") {
+                // Flow's Recommendations rows, on this phone's own
+                // hide store (no YouTube account to signal): Not
+                // interested hides this song, Don't recommend hides
+                // the artist's channel. Both undoable in Settings.
+                TubeMusicMenuGroup("Recommendations")
+                TubeMusicMenuRow(
+                    Icons.Outlined.ThumbDown, "Not interested",
+                    "Show less from this artist for a while",
+                ) {
                     showMenu = false
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(
-                            Intent.EXTRA_TEXT,
-                            "https://music.youtube.com/watch?v=" + song.videoId,
-                        )
+                    TubeHiddenStore.hideVideo(song.videoId)
+                    Toast.makeText(
+                        context,
+                        "You'll see less of " +
+                            song.artist.ifBlank { "this artist" },
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                if (!artistId.isNullOrBlank() && song.artist.isNotBlank()) {
+                    TubeMusicMenuRow(
+                        Icons.Outlined.Block,
+                        "Don't recommend " + song.artist,
+                        "Never suggest this artist again",
+                    ) {
+                        showMenu = false
+                        TubeHiddenStore.hideChannel(artistId, song.artist)
+                        Toast.makeText(
+                            context,
+                            song.artist + " won't be recommended anymore",
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     }
-                    context.startActivity(Intent.createChooser(send, song.title))
                 }
             }
         }
+    }
+    if (showSave) {
+        TubeSaveSheet(
+            video = TubeVideo(
+                videoId = song.videoId,
+                title = song.title,
+                channelName = song.artist,
+                channelId = song.artistBrowseId,
+                thumbnailUrl = song.thumbnailUrl,
+                durationText = song.durationText,
+                viewCountText = null,
+                publishedText = null,
+            ),
+            onDismiss = { showSave = false },
+        )
     }
 }
 
@@ -1342,18 +1574,64 @@ internal fun TubeMusicSongRow(
 private fun TubeMusicMenuRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
+    supporting: String? = null,
     onClick: () -> Unit,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
             .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = MhTextPrimary)
         Spacer(Modifier.width(16.dp))
-        Text(text = label, color = MhTextPrimary, fontSize = 16.sp)
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = label, color = MhTextPrimary, fontSize = 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (supporting != null) {
+                Text(
+                    text = supporting, color = MhTextSecondary,
+                    fontSize = 12.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** A group title in the song menu (Flow: Playback, Go to, ...). */
+@Composable
+private fun TubeMusicMenuGroup(title: String) {
+    Text(
+        text = title,
+        color = MhTextSecondary,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+    )
+}
+
+/** One of the song menu's three primary actions (Flow's top row). */
+@Composable
+private fun TubeMusicPrimaryAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(MhCard)
+            .clickable { onClick() }
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, contentDescription = null, tint = MhTextPrimary)
+        Spacer(Modifier.height(6.dp))
+        Text(text = label, color = MhTextPrimary, fontSize = 12.sp)
     }
 }
 
@@ -1377,6 +1655,10 @@ private fun TubeMusicSearchBody(
     onOpenSong: (TubeSong) -> Unit,
     onOpenArtist: (browseId: String, name: String) -> Unit,
     onOpenAlbum: (browseId: String, title: String) -> Unit,
+    onPlayNext: ((TubeSong) -> Unit)? = null,
+    onAddToQueue: ((TubeSong) -> Unit)? = null,
+    onStartRadio: ((TubeSong) -> Unit)? = null,
+    onWatchVideo: ((TubeSong) -> Unit)? = null,
 ) {
     val empty = result == null ||
         (result.songs.isEmpty() && result.albums.isEmpty() && result.artists.isEmpty())
@@ -1434,6 +1716,12 @@ private fun TubeMusicSearchBody(
                             onOpen = { onOpenSong(song) },
                             onOpenArtist = { id -> onOpenArtist(id, song.artist) },
                             onOpenAlbum = { id -> onOpenAlbum(id, song.album ?: "") },
+                            onPlayNext = onPlayNext,
+                            onAddToQueue = onAddToQueue,
+                            onStartRadio = onStartRadio,
+                            onWatchVideo = onWatchVideo?.let { watch ->
+                                { watch(song) }
+                            },
                         )
                     }
                 }

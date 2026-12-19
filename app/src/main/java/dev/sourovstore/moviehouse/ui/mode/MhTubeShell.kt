@@ -478,6 +478,9 @@ fun MhTubeShellScreen(
                     onOpenMoods = onOpenMusicMoods,
                     onOpenPlaylist = { id, title -> onOpenPlaylist(id, title) },
                     onOpenSeeAll = onOpenMusicSeeAll,
+                    onOpenVideo = { videoId, title ->
+                        openVideoClosingMini(videoId, title)
+                    },
                 )
             } else if (tab == TubeTab.SUBSCRIPTIONS) {
                 // The Subscriptions tab renders its real feed (step 5,
