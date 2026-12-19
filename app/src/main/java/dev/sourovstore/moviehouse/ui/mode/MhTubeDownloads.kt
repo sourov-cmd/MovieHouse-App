@@ -18,12 +18,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
@@ -43,6 +47,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -842,6 +847,328 @@ private fun TubeDownloadRow(
             }
             TextButton(onClick = onDelete) {
                 Text("Delete", color = MhTextSecondary, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+/** How the Downloads page orders its rows (Flow's DownloadSort). */
+private enum class TubeDownloadSort(val label: String) {
+    NEWEST("Newest"), OLDEST("Oldest"), LARGEST("Largest"),
+    TITLE("Title"), CHANNEL("Channel"),
+}
+
+/**
+ * The Downloads page of its own, arranged as Flow's DownloadsScreen is
+ * (its code read 2026-12-19, own code here): back arrow and title, a
+ * "Search downloads" field, the Videos/Music switch under it, the sort
+ * chip at the right (Newest, Oldest, Largest, Title, Channel), the
+ * storage card (space in MH Tube, space free, the share bar, the
+ * Videos/Music split), pull-to-refresh rescanning the engine, then the
+ * rows themselves with progress, Pause / Resume / Delete. Audio-only
+ * downloads stand under Music, picture downloads under Videos, as
+ * Flow splits its lists. Search matches title and channel, Flow's
+ * filter. Gaps named in the round checkpoint: no selection mode, no
+ * collections shelf, no recovery card, no swipe-delete yet.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+fun TubeDownloadsPage(
+    onBack: () -> Unit,
+    onOpenVideo: (video: TubeVideo) -> Unit,
+) {
+    val context = LocalContext.current
+    val revision = Downloads.revision
+    var tick by remember { mutableIntStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
+    val downloads = remember(revision, tick) { TubeDownloads.all(context) }
+    val active = downloads.any {
+        it.state == Download.STATE_DOWNLOADING || it.state == Download.STATE_QUEUED
+    }
+    LaunchedEffect(active) {
+        while (active) {
+            delay(1000)
+            tick++
+        }
+    }
+    var query by remember { mutableStateOf("") }
+    var musicKind by remember { mutableStateOf(false) }
+    var sort by remember { mutableStateOf(TubeDownloadSort.NEWEST) }
+    var sortOpen by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<Download?>(null) }
+    androidx.activity.compose.BackHandler { onBack() }
+
+    fun metaOf(download: Download) = DownloadMeta.fromBytes(download.request.data)
+    fun isMusic(download: Download): Boolean =
+        download.request.mimeType?.startsWith("audio") == true
+    val shown = downloads
+        .filter { isMusic(it) == musicKind }
+        .filter { download ->
+            val needle = query.trim()
+            needle.isEmpty() ||
+                metaOf(download)?.title?.contains(needle, ignoreCase = true) == true ||
+                metaOf(download)?.tubeChannel?.contains(needle, ignoreCase = true) == true
+        }
+        .sortedWith(
+            when (sort) {
+                TubeDownloadSort.NEWEST ->
+                    compareByDescending { metaOf(it)?.createdAt ?: 0L }
+                TubeDownloadSort.OLDEST ->
+                    compareBy { metaOf(it)?.createdAt ?: 0L }
+                TubeDownloadSort.LARGEST ->
+                    compareByDescending { it.bytesDownloaded }
+                TubeDownloadSort.TITLE -> compareBy(String.CASE_INSENSITIVE_ORDER) {
+                    metaOf(it)?.title.orEmpty()
+                }
+                TubeDownloadSort.CHANNEL -> compareBy(String.CASE_INSENSITIVE_ORDER) {
+                    metaOf(it)?.tubeChannel.orEmpty()
+                }
+            },
+        )
+    val videoBytes = downloads.filter { !isMusic(it) }.sumOf { it.bytesDownloaded }
+    val musicBytes = downloads.filter { isMusic(it) }.sumOf { it.bytesDownloaded }
+    val freeBytes = remember(tick) {
+        runCatching {
+            android.os.StatFs(context.filesDir.absolutePath).availableBytes
+        }.getOrDefault(0L)
+    }
+
+    deleteTarget?.let { target ->
+        val meta = metaOf(target)
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete download?", color = MhTextPrimary) },
+            text = {
+                Text(
+                    "\"${meta?.title.orEmpty()}\" will be removed from this phone.",
+                    color = MhTextSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    TubeDownloads.remove(context, target)
+                    deleteTarget = null
+                }) { Text("Delete", color = MhTubeAccent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text("Keep", color = MhTextPrimary)
+                }
+            },
+            containerColor = MhCard,
+        )
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MhBg),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                tint = MhTextPrimary,
+                modifier = Modifier
+                    .clickable { onBack() }
+                    .padding(8.dp),
+            )
+            Text(
+                text = "Downloads",
+                color = MhTextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Search downloads") },
+            leadingIcon = {
+                Icon(Icons.Filled.Search, contentDescription = null)
+            },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf(false to "Videos", true to "Music").forEach { (kind, label) ->
+                val selected = musicKind == kind
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (selected) MhTubeAccent else MhCard)
+                        .clickable { musicKind = kind }
+                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = label,
+                        color = if (selected) Color.White else MhTextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            Box {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(MhCard)
+                        .clickable { sortOpen = true }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = sort.label,
+                        color = MhTextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Icon(
+                        Icons.Filled.ArrowDropDown,
+                        contentDescription = "Sort downloads",
+                        tint = MhTextSecondary,
+                    )
+                }
+                DropdownMenu(
+                    expanded = sortOpen,
+                    onDismissRequest = { sortOpen = false },
+                ) {
+                    TubeDownloadSort.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.label) },
+                            onClick = {
+                                sort = option
+                                sortOpen = false
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                refreshing = true
+                tick++
+                refreshing = false
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            LazyColumn(Modifier.fillMaxSize()) {
+                item {
+                    // Flow's storage card: used, free, the share bar,
+                    // the Videos/Music split.
+                    val used = videoBytes + musicBytes
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MhCard)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = Formatter.formatShortFileSize(context, used) +
+                                    " in MH Tube",
+                                color = MhTextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (freeBytes > 0L) {
+                                Text(
+                                    text = Formatter.formatShortFileSize(
+                                        context, freeBytes,
+                                    ) + " free",
+                                    color = MhTextSecondary,
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
+                        LinearProgressIndicator(
+                            progress = {
+                                used.toFloat() /
+                                    (used + freeBytes).coerceAtLeast(1L).toFloat()
+                            },
+                            color = MhTubeAccent,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = "Videos " +
+                                Formatter.formatShortFileSize(context, videoBytes) +
+                                " \u00B7 Music " +
+                                Formatter.formatShortFileSize(context, musicBytes),
+                            color = MhTextSecondary,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+                if (shown.isEmpty()) {
+                    item {
+                        Text(
+                            text = when {
+                                query.isNotBlank() ->
+                                    "No downloads match your search."
+                                musicKind ->
+                                    "Songs you download will collect here."
+                                else ->
+                                    "No downloads yet \u2014 tap Download on a " +
+                                        "video to save it for offline."
+                            },
+                            color = MhTextSecondary,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(
+                                horizontal = 16.dp, vertical = 16.dp,
+                            ),
+                        )
+                    }
+                }
+                items(shown, key = { it.request.id }) { download ->
+                    TubeDownloadRow(
+                        download = download,
+                        onOpen = {
+                            val meta = metaOf(download)
+                            val videoId = meta?.tubeVideoId
+                                ?.takeIf { it.isNotBlank() }
+                                ?: TubeDownloadRules.videoIdOf(download.request.id)
+                            if (videoId != null) {
+                                onOpenVideo(
+                                    TubeVideo(
+                                        videoId = videoId,
+                                        title = meta?.title.orEmpty(),
+                                        channelName = meta?.tubeChannel.orEmpty(),
+                                        channelId = null,
+                                        thumbnailUrl = meta?.poster,
+                                        durationText = null,
+                                        viewCountText = null,
+                                        publishedText = null,
+                                    ),
+                                )
+                            }
+                        },
+                        onPause = { TubeDownloads.pause(context, download) },
+                        onResume = { TubeDownloads.resume(context, download) },
+                        onDelete = { deleteTarget = download },
+                    )
+                }
             }
         }
     }

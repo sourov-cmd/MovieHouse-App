@@ -128,6 +128,7 @@ fun TubeLibraryScreen(
     var historyOpen by remember { mutableStateOf(false) }
     var playlistsOpen by remember { mutableStateOf(false) }
     var localMediaOpen by remember { mutableStateOf(false) }
+    var downloadsOpen by remember { mutableStateOf(false) }
     var currentSong by remember { mutableStateOf<TubeSong?>(null) }
     var queueSongs by remember { mutableStateOf<List<TubeSong>>(emptyList()) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -160,6 +161,13 @@ fun TubeLibraryScreen(
     }
     if (localMediaOpen) {
         TubeLocalMediaPage(onBack = { localMediaOpen = false })
+        return
+    }
+    if (downloadsOpen) {
+        TubeDownloadsPage(
+            onBack = { downloadsOpen = false },
+            onOpenVideo = onOpenVideo,
+        )
         return
     }
     if (playlistsOpen) {
@@ -459,6 +467,7 @@ fun TubeLibraryScreen(
                 TubeLibraryShelfHeader(
                     icon = Icons.Outlined.Download,
                     title = "Downloads",
+                    onOpenPage = { downloadsOpen = true },
                 )
                 TubeDownloadsSection(onOpenVideo = onOpenVideo)
             }
