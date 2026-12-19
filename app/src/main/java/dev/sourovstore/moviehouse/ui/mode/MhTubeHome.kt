@@ -1678,54 +1678,108 @@ internal fun TubeHideMenuButton(
                 modifier = Modifier.size(20.dp),
             )
         }
-        DropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
-            modifier = Modifier.background(MhSurface),
-        ) {
-            if (videoId != null) {
-                DropdownMenuItem(
-                    text = { Text("Not interested", color = MhTextPrimary, fontSize = 14.sp) },
-                    onClick = {
-                        menuOpen = false
-                        TubeHiddenStore.hideVideo(videoId)
-                        onHideNotice(
-                            TubeHiddenNotice(
-                                text = "Video hidden on this phone",
-                                videoId = videoId,
-                            ),
-                        )
-                    },
-                )
-                TubeInterestedMenuItem(
-                    channelName = channelName,
-                    onDone = { menuOpen = false },
-                )
-                TubeMarkWatchedMenuItem(
-                    videoId = videoId,
-                    title = videoTitle,
-                    channelName = channelName,
-                    thumbnailUrl = thumbnailUrl,
-                    durationText = durationText,
-                    onDone = { menuOpen = false },
+        if (menuOpen) {
+            TubeHideQuickActionsSheet(
+                videoId = videoId,
+                channelId = channelId,
+                channelName = channelName,
+                videoTitle = videoTitle,
+                thumbnailUrl = thumbnailUrl,
+                durationText = durationText,
+                onDismiss = { menuOpen = false },
+                onHideNotice = onHideNotice,
+            )
+        }
+    }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TubeHideQuickActionsSheet(
+    videoId: String?,
+    channelId: String?,
+    channelName: String,
+    videoTitle: String,
+    thumbnailUrl: String?,
+    durationText: String?,
+    onDismiss: () -> Unit,
+    onHideNotice: (TubeHiddenNotice) -> Unit,
+) {
+    val context = LocalContext.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MhSurface,
+    ) {
+        if (videoTitle.isNotBlank()) {
+            Text(
+                text = videoTitle,
+                color = MhTextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+        }
+        if (videoId != null) {
+            TubeQuickActionRow("I want more like this") {
+                onDismiss()
+                TubeInterestStore.markInterested(channelName)
+                android.widget.Toast.makeText(
+                    context,
+                    "Got it! You'll see more content like this.",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+            TubeQuickActionRow("Not interested") {
+                onDismiss()
+                TubeHiddenStore.hideVideo(videoId)
+                onHideNotice(
+                    TubeHiddenNotice(
+                        text = "Video hidden on this phone",
+                        videoId = videoId,
+                    ),
                 )
             }
-            if (!channelId.isNullOrBlank()) {
-                DropdownMenuItem(
-                    text = { Text("Don't show this channel", color = MhTextPrimary, fontSize = 14.sp) },
-                    onClick = {
-                        menuOpen = false
-                        TubeHiddenStore.hideChannel(channelId, channelName)
-                        onHideNotice(
-                            TubeHiddenNotice(
-                                text = "Channel hidden on this phone",
-                                channelId = channelId,
-                            ),
-                        )
-                    },
+            val watched = TubeHistoryStore.isWatched(videoId)
+            TubeQuickActionRow(
+                if (watched) "Mark as unwatched" else "Mark as watched",
+            ) {
+                onDismiss()
+                if (watched) {
+                    TubeHistoryStore.markUnwatched(videoId)
+                } else {
+                    TubeHistoryStore.markWatched(
+                        videoId = videoId,
+                        title = videoTitle,
+                        channelName = channelName,
+                        thumbnailUrl = thumbnailUrl,
+                        durationMs = TubeArtworkMatch
+                            .durationSeconds(durationText) * 1000L,
+                    )
+                }
+                android.widget.Toast.makeText(
+                    context,
+                    if (watched) "Marked as unwatched" else "Marked as watched",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+        if (!channelId.isNullOrBlank()) {
+            TubeQuickActionRow("Don't show this channel") {
+                onDismiss()
+                TubeHiddenStore.hideChannel(channelId, channelName)
+                onHideNotice(
+                    TubeHiddenNotice(
+                        text = "Channel hidden on this phone",
+                        channelId = channelId,
+                    ),
                 )
             }
         }
+        Spacer(Modifier.height(24.dp))
     }
 }
 

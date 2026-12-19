@@ -491,6 +491,7 @@ fun MhTubeShellScreen(
                     },
                     onOpenChannel = { channel -> onOpenChannel(channel.channelId, channel.name) },
                     onOpenPost = onOpenPost,
+                    onOpenPlaylist = { id, title -> onOpenPlaylist(id, title) },
                 )
             } else if (tab == TubeTab.LIBRARY) {
                 // The Library tab renders its real screen (step 5, eighth

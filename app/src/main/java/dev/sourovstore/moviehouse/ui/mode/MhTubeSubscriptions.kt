@@ -133,6 +133,7 @@ fun TubeSubscriptionsScreen(
     onOpenVideo: (TubeVideo) -> Unit = {},
     onOpenChannel: (TubeChannel) -> Unit = {},
     onOpenPost: (postId: String) -> Unit = {},
+    onOpenPlaylist: (playlistId: String, title: String) -> Unit = { _, _ -> },
 ) {
     TubeSubscriptionsMemory.clearIfStale(TubeSettingsStore.contentEpoch)
     val followedSorted = TubeFollowStore.followedIds.sorted()
@@ -389,7 +390,7 @@ fun TubeSubscriptionsScreen(
                                     ),
                                 )
                             },
-                            onOpenPlaylist = { _, _ -> },
+                            onOpenPlaylist = onOpenPlaylist,
                             onOpenChannel = { channelId, name ->
                                 onOpenChannel(
                                     dev.sourovstore.moviehouse.data.TubeChannel(
