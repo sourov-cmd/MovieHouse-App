@@ -68,6 +68,33 @@ fun tubePlaylistBadgeText(playlist: TubePlaylist): String? {
     return if (number == 1L) "1 video" else "$number videos"
 }
 
+/**
+ * The worded count a playlist card prints as its metadata line
+ * ("25 videos"), read from YouTube's badge when that badge is itself
+ * a count, else from the known count. Null for a Mix and for a row
+ * that sent no count — no number is invented.
+ */
+fun tubePlaylistCountText(playlist: TubePlaylist): String? {
+    val badge = playlist.badgeText?.trim()?.takeIf { it.isNotEmpty() }
+    if (badge != null && badge.first().isDigit()) return badge
+    val count = playlist.videoCountText?.trim()?.takeIf { it.isNotEmpty() }
+        ?: return null
+    val number = count.replace(",", "").toLongOrNull() ?: return count
+    return if (number == 1L) "1 video" else "$number videos"
+}
+
+/**
+ * What the thumbnail badge of a feed playlist card prints: the bare
+ * count beside the playlist mark ("25"), or YouTube's own word when
+ * the badge is not a count ("Mix"). Null when neither is known.
+ */
+fun tubePlaylistThumbnailBadgeText(playlist: TubePlaylist): String? {
+    val badge = playlist.badgeText?.trim()?.takeIf { it.isNotEmpty() }
+    if (badge != null && !badge.first().isDigit()) return badge
+    val countText = tubePlaylistCountText(playlist) ?: return null
+    return countText.substringBefore(' ').takeIf { it.isNotEmpty() }
+}
+
 /** One row of a feed: a video, a channel, a playlist, or a search strip. */
 sealed interface TubeFeedItem {
     data class Video(val video: TubeVideo) : TubeFeedItem

@@ -1656,59 +1656,21 @@ internal fun TubeSearchListRow(
     }
 }
 
-/** A playlist standing in a grid cell: stacked poster, title, channel. */
+/**
+ * A playlist standing in a grid cell, as Flow's shelf card: the
+ * stacked cover full width, then the compact title, worded count
+ * and byline under it.
+ */
 @Composable
 internal fun TubeSearchPlaylistCard(playlist: TubePlaylist, onOpen: () -> Unit) {
-    Column(Modifier.clickable { onOpen() }) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MhCard),
-        ) {
-            if (!playlist.thumbnailUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = playlist.thumbnailUrl,
-                    contentDescription = playlist.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            if (!playlist.videoCountText.isNullOrBlank()) {
-                Text(
-                    text = playlist.videoCountText.orEmpty(),
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color.Black.copy(alpha = 0.8f))
-                        .padding(horizontal = 4.dp, vertical = 1.dp),
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = playlist.title,
-            color = MhTextPrimary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (playlist.channelName.isNotBlank()) {
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = playlist.channelName,
-                color = MhTextSecondary,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+    Column(
+        Modifier
+            .clickable { onOpen() }
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TubePlaylistArtwork(playlist, Modifier.fillMaxWidth())
+        TubePlaylistCardText(playlist, compact = true)
     }
 }
 

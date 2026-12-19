@@ -35,6 +35,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material3.Text
@@ -77,6 +79,8 @@ import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeTopic
 import dev.sourovstore.moviehouse.data.TubeTopics
 import dev.sourovstore.moviehouse.data.TubeVideo
+import dev.sourovstore.moviehouse.data.tubePlaylistCountText
+import dev.sourovstore.moviehouse.data.tubePlaylistThumbnailBadgeText
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
@@ -1232,22 +1236,59 @@ internal fun TubeChannelRow(
     }
 }
 
-/** A playlist row: thumbnail with its video count, then title and channel — a tap opens the playlist screen. Shared with the search page. */
+/**
+ * A playlist in a list, drawn as Flow draws it: the cover under two
+ * sheets that peek out above it, the bare count with the playlist
+ * mark on the cover, then the title, the worded count and the
+ * byline with its details. A tap opens the playlist screen. Shared
+ * with Search, Channel, Categories and post attachments.
+ */
 @Composable
 internal fun TubePlaylistRow(playlist: TubePlaylist, onOpen: () -> Unit = {}) {
     Row(
         Modifier
             .fillMaxWidth()
             .clickable { onOpen() }
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        TubePlaylistArtwork(playlist, Modifier.width(160.dp))
+        TubePlaylistCardText(playlist, compact = false, modifier = Modifier.weight(1f))
+    }
+}
+
+/**
+ * The playlist cover as a stack: two sheets peek 5dp each above the
+ * cover, each narrower than the one in front, so the artwork reads
+ * as a pile. The badge at the cover's bottom end carries the
+ * playlist mark and the bare count (or "Mix"); a cover with no
+ * picture stands the outlined mark in its place.
+ */
+@Composable
+internal fun TubePlaylistArtwork(playlist: TubePlaylist, coverModifier: Modifier) {
+    val shape = RoundedCornerShape(12.dp)
+    Box {
         Box(
             Modifier
-                .width(120.dp)
+                .matchParentSize()
+                .padding(horizontal = 20.dp)
+                .background(MhSurface, shape),
+        )
+        Box(
+            Modifier
+                .matchParentSize()
+                .padding(start = 10.dp, end = 10.dp, top = 5.dp)
+                .background(MhCard, shape),
+        )
+        Box(
+            Modifier
+                .padding(top = 10.dp)
+                .then(coverModifier)
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(shape)
                 .background(MhCard),
+            contentAlignment = Alignment.Center,
         ) {
             if (!playlist.thumbnailUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -1256,44 +1297,97 @@ internal fun TubePlaylistRow(playlist: TubePlaylist, onOpen: () -> Unit = {}) {
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-            }
-            if (!playlist.videoCountText.isNullOrBlank()) {
-                Text(
-                    text = playlist.videoCountText.orEmpty(),
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color.Black.copy(alpha = 0.8f))
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
+            } else {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.PlaylistPlay,
+                    contentDescription = null,
+                    tint = MhTextSecondary,
+                    modifier = Modifier.size(30.dp),
                 )
+            }
+            val badge = tubePlaylistThumbnailBadgeText(playlist)
+            if (!badge.isNullOrBlank()) {
+                Row(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = badge,
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
             }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+    }
+}
+
+/**
+ * The words beside (or under) a playlist cover, in Flow's order:
+ * semibold title, the worded count as the metadata line, then the
+ * byline joined with the details YouTube sent. The shelf form is
+ * the compact one: one title line, smaller metadata, and the
+ * byline alone under it.
+ */
+@Composable
+internal fun TubePlaylistCardText(
+    playlist: TubePlaylist,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = playlist.title,
+            color = MhTextPrimary,
+            fontSize = if (compact) 14.sp else 16.sp,
+            lineHeight = if (compact) 18.sp else 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = if (compact) 1 else 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val count = tubePlaylistCountText(playlist)
+        if (count != null) {
             Text(
-                text = playlist.title,
-                color = MhTextPrimary,
-                fontSize = 16.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
+                text = count,
+                color = MhTextSecondary,
+                fontSize = if (compact) 12.sp else 14.sp,
+                lineHeight = if (compact) 16.sp else 18.sp,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (playlist.channelName.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    playlist.channelName,
-                    color = MhTextSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        }
+        val byline = playlist.channelName.takeIf { it.isNotBlank() }
+        val details = playlist.detailsText?.takeIf { it.isNotBlank() }
+        val description = if (compact) {
+            byline
+        } else {
+            listOfNotNull(byline, details?.takeIf { it != count })
+                .joinToString(" \u2022 ")
+                .takeIf { it.isNotEmpty() }
+        }
+        if (description != null) {
+            Text(
+                text = description,
+                color = MhTextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

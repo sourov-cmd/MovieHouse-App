@@ -122,6 +122,10 @@ class TubeClientParseTest {
         assertEquals("https://x/pl.jpg", playlist.thumbnailUrl)
         assertEquals("Mix", playlist.badgeText)
         assertEquals("Mix", tubePlaylistBadgeText(playlist))
+        // The feed card badge prints the Mix word; the count line
+        // is the count YouTube itself sent in the details.
+        assertEquals("Mix", tubePlaylistThumbnailBadgeText(playlist))
+        assertEquals("12 videos", tubePlaylistCountText(playlist))
         assertEquals("Lockup Channel", playlist.channelName)
         assertEquals("12 videos", playlist.detailsText)
 
@@ -349,6 +353,10 @@ class TubeClientParseTest {
         // The older playlist shape sends a bare count; the badge words
         // it as a count, as Flow's known-count fallback does.
         assertEquals("25 videos", tubePlaylistBadgeText(playlist.playlist))
+        // The feed card prints the bare count on the cover and the
+        // worded count as its metadata line.
+        assertEquals("25", tubePlaylistThumbnailBadgeText(playlist.playlist))
+        assertEquals("25 videos", tubePlaylistCountText(playlist.playlist))
         val shelf = collections[1] as TubeRelatedCollection.ShortsShelf
         assertEquals(1, shelf.position)
         assertEquals(listOf("short1"), shelf.shorts.map { it.videoId })
