@@ -331,6 +331,9 @@ fun TubePostCard(
     onOpenVideo: (videoId: String, title: String) -> Unit,
     onOpenPlaylist: (playlistId: String, title: String) -> Unit,
     onOpenChannel: (channelId: String, name: String) -> Unit,
+    // Flow's shelf variant: four lines of text, so every card in the
+    // post carousel shares one height. The list card keeps full text.
+    compact: Boolean = false,
 ) {
     val context = LocalContext.current
     Column(
@@ -388,6 +391,8 @@ fun TubePostCard(
                 text = post.text,
                 color = MhTextPrimary,
                 fontSize = 15.sp,
+                maxLines = if (compact) 4 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 

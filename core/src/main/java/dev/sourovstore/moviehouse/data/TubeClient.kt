@@ -1813,6 +1813,39 @@ object TubeClient {
             ?: return emptyList()
         val shelves = mutableListOf<TubeExploreShelf>()
         fun shelfOf(holder: JsonObject): TubeExploreShelf? {
+            // The channel trailer stands as its own shelf of one video,
+            // no title (Flow's shelf parser marks it the same way). The
+            // renderer names no channel — the destination is the channel
+            // — so the row carries none rather than an invented one; its
+            // poster is the renderer's own thumbnail where it gives one,
+            // else the video's standard poster.
+            holder.obj("channelVideoPlayerRenderer")?.let { trailer ->
+                val videoId = trailer.str("videoId")?.takeIf { it.isNotBlank() }
+                    ?: return null
+                val title = trailer.obj("title")?.text()?.trim()
+                    ?.takeIf { it.isNotEmpty() } ?: return null
+                return TubeExploreShelf(
+                    title = null,
+                    items = listOf(
+                        TubeFeedItem.Video(
+                            TubeVideo(
+                                videoId = videoId,
+                                title = title,
+                                channelName = "",
+                                channelId = null,
+                                thumbnailUrl = trailer.obj("thumbnail")?.bestThumb()
+                                    ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+                                durationText = null,
+                                viewCountText = trailer.obj("viewCountText")
+                                    ?.text()?.trim()?.takeIf { it.isNotEmpty() },
+                                publishedText = trailer.obj("publishedTimeText")
+                                    ?.text()?.trim()?.takeIf { it.isNotEmpty() },
+                            ),
+                        ),
+                    ),
+                    style = TubeExploreShelfStyle.TRAILER,
+                )
+            }
             val shelf = holder.obj("richShelfRenderer")
                 ?: holder.obj("shelfRenderer")
                 ?: holder.obj("reelShelfRenderer")

@@ -1060,6 +1060,23 @@ class TubeClientParseTest {
     }
 
     @Test
+    fun `explore keeps the channel trailer as its own title-less shelf`() {
+        val page = TubeClient.parseExplore(obj(EXPLORE_TRAILER_JSON))
+        assertEquals(1, page?.shelves?.size)
+        val trailer = page?.shelves?.get(0)
+        assertEquals(TubeExploreShelfStyle.TRAILER, trailer?.style)
+        assertNull(trailer?.title)
+        assertEquals(1, trailer?.items?.size)
+        val video = (trailer?.items?.get(0) as TubeFeedItem.Video).video
+        assertEquals("tr1", video.videoId)
+        assertEquals("Channel trailer", video.title)
+        assertEquals("1.2M views", video.viewCountText)
+        assertEquals("3 years ago", video.publishedText)
+        // No thumbnail in the renderer: the video's standard poster.
+        assertEquals("https://i.ytimg.com/vi/tr1/hqdefault.jpg", video.thumbnailUrl)
+    }
+
+    @Test
     fun `music charts parse as a music home of song shelves`() {
         val home = TubeClient.parseMusicHome(obj(MUSIC_CHARTS_JSON))
         assertEquals(1, home?.shelves?.size)
@@ -1330,6 +1347,24 @@ class TubeClientParseTest {
                   }}}}
                 ]
               }}}}
+            ]}}
+          }}
+        ]}}}
+        """
+
+        const val EXPLORE_TRAILER_JSON = """
+        {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{
+            "title":"Gaming","selected":true,
+            "content":{"sectionListRenderer":{"contents":[
+              {"itemSectionRenderer":{"contents":[
+                {"channelVideoPlayerRenderer":{
+                  "videoId":"tr1",
+                  "title":{"runs":[{"text":"Channel trailer"}]},
+                  "viewCountText":{"simpleText":"1.2M views"},
+                  "publishedTimeText":{"simpleText":"3 years ago"}
+                }}
+              ]}}
             ]}}
           }}
         ]}}}

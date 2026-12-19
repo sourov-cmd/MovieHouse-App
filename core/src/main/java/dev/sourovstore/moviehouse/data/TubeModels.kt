@@ -586,7 +586,15 @@ data class TubeExploreShelf(
     val items: List<TubeFeedItem>,
     val moreBrowseId: String? = null,
     val moreParams: String? = null,
+    val style: TubeExploreShelfStyle = TubeExploreShelfStyle.NORMAL,
 )
+
+/**
+ * How a shelf stands, the way Flow's shelf parser marks it: an ordinary
+ * shelf under its title, or the channel trailer — one video with no
+ * title, standing as a single full-width card where the answer put it.
+ */
+enum class TubeExploreShelfStyle { NORMAL, TRAILER }
 
 /** One choice of a community poll: its text, its share of the votes when YouTube gives one, and its own count text when it gives that instead. */
 data class TubePollChoice(
