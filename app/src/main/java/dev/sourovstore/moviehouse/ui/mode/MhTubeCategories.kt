@@ -39,6 +39,8 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -87,6 +89,7 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -240,6 +243,19 @@ fun TubeCategoriesScreen(
     TubeCategoriesMemory.clearIfStale(TubeSettingsStore.contentEpoch)
     var selected by remember { mutableStateOf(TubeCategoriesMemory.selected) }
     val scope = rememberCoroutineScope()
+    // Flow's destination pager: the destinations stand side by side and
+    // only the settled page loads, so a swipe across several fetches
+    // the last one alone; a neighbour seen mid-swipe shows what memory
+    // holds for it, or the skeleton, and never loads. The first settled
+    // value is the page the pager opened on.
+    val pagerState = rememberPagerState(
+        initialPage = TubeCategoriesMemory.selected.ordinal,
+    ) { TubeCategory.entries.size }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.drop(1).collect { page ->
+            selected = TubeCategory.entries[page]
+        }
+    }
 
     // --- the selected destination's page, restored from memory ----------
     val exploreCache = TubeCategoriesMemory.explorePages[selected]
@@ -556,13 +572,15 @@ fun TubeCategoriesScreen(
                 .padding(bottom = 8.dp),
         ) {
             items(TubeCategory.entries, key = { it.name }) { category ->
-                val picked = selected == category
+                val picked = TubeCategory.entries[pagerState.currentPage] == category
                 Box(
                     Modifier
                         .padding(start = 12.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (picked) MhTubeAccent else MhCard)
-                        .clickable { selected = category }
+                        .clickable {
+                            scope.launch { pagerState.animateScrollToPage(category.ordinal) }
+                        }
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -622,12 +640,28 @@ fun TubeCategoriesScreen(
         }
         val isLoading = if (isMusic) musicLoading else loading
         val isFailed = if (isMusic) musicFailed else failed
-        Box(
-            Modifier
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentAlignment = Alignment.Center,
-        ) {
+            // A see-all grid belongs to its destination; swiping away
+            // from it would lose the shelf, so the pager stands still.
+            userScrollEnabled = openShelf == null,
+            key = { TubeCategory.entries[it].name },
+        ) { page ->
+            val pageCategory = TubeCategory.entries[page]
+            if (pageCategory != selected) {
+                TubeCategoryPreview(
+                    category = pageCategory,
+                    onOpenVideo = onOpenVideo,
+                    onOpenChannel = onOpenChannel,
+                    onOpenPlaylist = onOpenPlaylist,
+                )
+            } else Box(
+                Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
             when {
                 openShelf != null -> TubeShelfGrid(
                     items = displayedGridItems,
@@ -1019,6 +1053,7 @@ fun TubeCategoriesScreen(
                     }
                 }
             }
+            }
         }
 
         hiddenNotice?.let { notice ->
@@ -1037,6 +1072,92 @@ fun TubeCategoriesScreen(
                 queueSongs = queueSongs,
                 onSongChange = { currentSong = it },
             )
+        }
+    }
+}
+
+/** A destination beside the selected one, seen mid-swipe: what memory holds for it, or the skeleton. It never loads. */
+@Composable
+private fun TubeCategoryPreview(
+    category: TubeCategory,
+    onOpenVideo: (videoId: String, title: String) -> Unit,
+    onOpenChannel: (channelId: String, name: String) -> Unit,
+    onOpenPlaylist: (playlistId: String, title: String) -> Unit,
+) {
+    if (category == TubeCategory.MUSIC) {
+        val shelves = TubeCategoriesMemory.musicShelves
+        if (shelves.isEmpty()) {
+            TubeRowSkeleton(Modifier.fillMaxSize())
+            return
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            shelves.forEach { shelf ->
+                item(key = "preview-shelf:" + shelf.title) {
+                    Text(
+                        text = shelf.title,
+                        color = MhTextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                }
+                items(shelf.songs, key = { "preview:" + it.videoId }) { song ->
+                    TubeMusicSongRow(
+                        song = song,
+                        playing = false,
+                        onOpen = {},
+                        onOpenArtist = {},
+                        onOpenAlbum = {},
+                        onHideNotice = {},
+                    )
+                }
+            }
+        }
+        return
+    }
+    val cache = TubeCategoriesMemory.explorePages[category]
+    if (cache == null || (cache.items.isEmpty() && cache.shelves.isEmpty())) {
+        if (TubeSettingsStore.categoriesListView) {
+            TubeListRowSkeleton(Modifier.fillMaxSize())
+        } else {
+            TubeFeedSkeleton(Modifier.fillMaxSize())
+        }
+        return
+    }
+    val hiddenVideoIds = TubeHiddenStore.hiddenVideoIds.toSet()
+    val hiddenChannelIds = TubeHiddenStore.hiddenChannels.keys
+    val shelves = cache.shelves.map { shelf ->
+        shelf.copy(items = TubeHiddenRows.filter(shelf.items, hiddenVideoIds, hiddenChannelIds))
+    }.filter { it.items.isNotEmpty() }
+    val inShelves = cache.shelves.flatMap { it.items }.map { it.key() }.toSet()
+    val loose = TubeHiddenRows.filter(
+        cache.items.filterNot { it.key() in inShelves },
+        hiddenVideoIds, hiddenChannelIds,
+    )
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        shelves.forEachIndexed { shelfIndex, shelf ->
+            if (!shelf.title.isNullOrBlank()) {
+                item(key = "preview-head:$shelfIndex:" + shelf.title) {
+                    Text(
+                        text = shelf.title.orEmpty(),
+                        color = MhTextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+                    )
+                }
+            }
+            items(shelf.items, key = { "preview:$shelfIndex:" + it.key() }) { item ->
+                TubeCategoryRow(item, onOpenVideo, onOpenChannel, onOpenPlaylist) {}
+            }
+        }
+        items(loose, key = { "preview-loose:" + it.key() }) { item ->
+            TubeCategoryRow(item, onOpenVideo, onOpenChannel, onOpenPlaylist) {}
         }
     }
 }
