@@ -80,6 +80,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeChannel
+import dev.sourovstore.moviehouse.data.TubeCommunityPost
+import dev.sourovstore.moviehouse.data.TubeRelativeAge
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeFollowStore
@@ -130,6 +132,7 @@ fun TubeSubscriptionsScreen(
     reselectTick: Int = 0,
     onOpenVideo: (TubeVideo) -> Unit = {},
     onOpenChannel: (TubeChannel) -> Unit = {},
+    onOpenPost: (postId: String) -> Unit = {},
 ) {
     TubeSubscriptionsMemory.clearIfStale(TubeSettingsStore.contentEpoch)
     val followedSorted = TubeFollowStore.followedIds.sorted()
@@ -152,6 +155,28 @@ fun TubeSubscriptionsScreen(
     var sortMode by remember { mutableStateOf(TubeSubSort.DEFAULT) }
     var selectedGroup by remember { mutableStateOf<String?>(null) }
     var groupsDialog by remember { mutableStateOf(false) }
+    // Flow's Posts view: every followed channel's community posts,
+    // merged newest first by their printed relative time.
+    var posts by remember { mutableStateOf<List<TubeCommunityPost>?>(null) }
+    var postsLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedGroup) {
+        if (selectedGroup == POSTS && posts == null && !postsLoading) {
+            postsLoading = true
+            val all = mutableListOf<TubeCommunityPost>()
+            for (channel in TubeFollowStore.followedChannels()) {
+                TubeClient.communityPosts(
+                    channel.channelId,
+                    channel.name,
+                    channel.thumbnailUrl,
+                )?.posts?.let { all += it }
+            }
+            posts = all.sortedBy {
+                TubeRelativeAge.ageMillis(it.publishedTimeText)
+                    ?: Long.MAX_VALUE
+            }
+            postsLoading = false
+        }
+    }
     var undo by remember { mutableStateOf<TubeSubUndo?>(null) }
     LaunchedEffect(undo) {
         if (undo != null) {
@@ -264,7 +289,7 @@ fun TubeSubscriptionsScreen(
     val avatars = sections.associate { it.channel.channelId to it.channel.thumbnailUrl }
     val groups = TubeFollowStore.groups
     // A picked group that was deleted falls back to All.
-    val pickedGroup = selectedGroup?.takeIf { it == UNGROUPED || it in groups }
+    val pickedGroup = selectedGroup?.takeIf { it == UNGROUPED || it == POSTS || it in groups }
     val groupedSections = when (pickedGroup) {
         null -> sections
         UNGROUPED -> sections.filter { sec ->
@@ -315,6 +340,91 @@ fun TubeSubscriptionsScreen(
             loading && sections.isEmpty() -> TubeFeedSkeleton()
             failedAll -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 TubeSubscriptionsError(onRetry = { scope.launch { loadAll(followedSorted) } })
+            }
+            pickedGroup == POSTS -> LazyColumn(Modifier.fillMaxSize()) {
+                item {
+                    TubeSubsFeedHeader(
+                        channels = followedChannels,
+                        avatars = avatars,
+                        groups = groups,
+                        pickedGroup = pickedGroup,
+                        onPickGroup = { selectedGroup = it },
+                        onOpenChannel = onOpenChannel,
+                        onViewAll = { managing = true },
+                        onManageGroups = { groupsDialog = true },
+                    )
+                }
+                when {
+                    postsLoading && posts == null -> item {
+                        Box(
+                            Modifier.fillMaxWidth().padding(32.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(color = MhTubeAccent)
+                        }
+                    }
+                    posts.isNullOrEmpty() -> item {
+                        Text(
+                            text = "No posts from your subscriptions yet.",
+                            color = MhTextSecondary,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
+                    else -> items(posts.orEmpty(), key = { it.id }) { post ->
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenPost(post.id) }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TubeSubAvatar(
+                                    post.authorName,
+                                    post.authorAvatarUrl,
+                                    36,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = post.authorName,
+                                        color = MhTextPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        text = post.publishedTimeText,
+                                        color = MhTextSecondary,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            if (post.text.isNotBlank()) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = post.text,
+                                    color = MhTextPrimary,
+                                    fontSize = 14.sp,
+                                    maxLines = 6,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = listOf(
+                                    post.likeCountText,
+                                    post.commentCountText,
+                                ).filter { it.isNotBlank() }
+                                    .joinToString("  ·  "),
+                                color = MhTextSecondary,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        HorizontalDivider(color = MhCard)
+                    }
+                }
             }
             else -> BoxWithConstraints(Modifier.fillMaxSize()) {
                 // One flattened grid by Flow's subscriptions plan: rows
@@ -575,6 +685,7 @@ fun TubeSubscriptionsScreen(
 }
 
 private const val UNGROUPED = "__ungrouped__"
+private const val POSTS = "__posts__"
 
 /** One flattened row of the subscriptions grid. */
 private sealed interface TubeSubEntry {
@@ -720,6 +831,7 @@ private fun TubeSubsFeedHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TubeSubsChip("All", picked = pickedGroup == null) { onPickGroup(null) }
+        TubeSubsChip("Posts", picked = pickedGroup == POSTS) { onPickGroup(POSTS) }
         groups.keys.forEach { name ->
             TubeSubsChip(name, picked = pickedGroup == name) { onPickGroup(name) }
         }

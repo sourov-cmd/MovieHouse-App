@@ -422,6 +422,7 @@ fun MhTubeShellScreen(
                     TubeSearchScreen(
                         onOpenVideo = { video -> openHomeOrSearchVideo(video) },
                         onOpenChannel = { channel -> onOpenChannel(channel.channelId, channel.name) },
+                    onOpenPost = onOpenPost,
                         onOpenPlaylist = { playlist -> onOpenPlaylist(playlist.playlistId, playlist.title) },
                         onOpenPost = onOpenPost,
                         onOpenMusicArtist = { id, name -> onOpenMusicArtist(id, name) },
