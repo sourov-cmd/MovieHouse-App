@@ -450,7 +450,7 @@ object TubeSettingsStore {
         _translationApiKey.value = sp.getString(K_TRANSLATION_API_KEY, "") ?: ""
         _translationTarget.value = sp.getString(K_TRANSLATION_TARGET, "")
             ?.takeIf { tubeNormalizeContentLanguage(it) != null &&
-                it != TUBE_CONTENT_LANGUAGE_FOLLOW_APP } ?: 
+                it != TUBE_CONTENT_LANGUAGE_FOLLOW_APP } ?: ""
         _searchAutoKeyboard.value = sp.getBoolean(K_SEARCH_AUTO_KEYBOARD, true)
         _refreshHomeOnReselect.value =
             sp.getBoolean(K_REFRESH_HOME_ON_RESELECT, true)
