@@ -53,20 +53,35 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,9 +103,11 @@ import dev.sourovstore.moviehouse.download.TubeDownloads
 import dev.sourovstore.moviehouse.download.sizeText
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
+import dev.sourovstore.moviehouse.ui.theme.MhRedDark
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * MH TUBE — DOWNLOADS (owner, 2026-12-10 — night queue 1)
@@ -877,6 +894,75 @@ private fun TubeDownloadRow(
     }
 }
 
+
+/**
+ * A finished download that deletes when swiped toward its end edge,
+ * arranged as Flow's download rows are (its code read 2026-12-20, own
+ * code here): start-to-end never dismisses, the red ground with the
+ * delete mark stands behind the row while it moves, selection mode
+ * turns the gesture off, and TalkBack gets Delete as a custom action
+ * because a swipe is not reachable from a screen reader.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TubeDownloadSwipeDelete(
+    enabled: Boolean,
+    onDelete: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    if (!enabled) {
+        content()
+        return
+    }
+    // Not saveable: a download brought back by Undo must not return
+    // already swiped away and delete itself again.
+    val state = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart) {
+                onDelete()
+                true
+            } else {
+                false
+            }
+        },
+    )
+    SwipeToDismissBox(
+        state = state,
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction("Delete") {
+                        onDelete()
+                        true
+                    },
+                )
+            },
+        enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(MhRedDark)
+                        .padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Icon(
+                        Icons.Outlined.Delete,
+                        contentDescription = null,
+                        tint = Color.White,
+                    )
+                }
+            }
+        },
+    ) {
+        // The row draws no ground of its own, so the page colour keeps
+        // the red ground hidden under it until it moves.
+        Box(Modifier.background(MhBg)) { content() }
+    }
+}
+
 /** How the Downloads page orders its rows (Flow's DownloadSort). */
 private enum class TubeDownloadSort(val label: String) {
     NEWEST("Newest"), OLDEST("Oldest"), LARGEST("Largest"),
@@ -894,8 +980,11 @@ private enum class TubeDownloadSort(val label: String) {
  * downloads stand under Music, picture downloads under Videos, as
  * Flow splits its lists. Search matches title and channel, Flow's
  * filter. Selection mode is Flow's (checklist, select-all, checkbox
- * rows, floating delete toolbar). Gaps named in the checkpoint: no
- * collections shelf, no recovery card, no swipe-delete yet.
+ * rows, floating delete toolbar). A finished row swipes toward its
+ * end edge to delete, Flow's way: no confirm, an Undo snackbar, and
+ * the file only goes when that snackbar closes without Undo (or the
+ * page leaves). Gaps named in the checkpoint: no collections shelf,
+ * no recovery card.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -928,6 +1017,37 @@ fun TubeDownloadsPage(
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var deleteSelected by remember { mutableStateOf(false) }
+    // Flow's swipe delete: the row hides at once, the file goes only
+    // when the Undo snackbar closes without Undo, a newer swipe
+    // commits the older one, and leaving the page commits the rest.
+    var pendingSwipe by remember { mutableStateOf<List<Download>>(emptyList()) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val latestPending by rememberUpdatedState(pendingSwipe)
+    DisposableEffect(Unit) {
+        onDispose {
+            latestPending.forEach { TubeDownloads.remove(context, it) }
+        }
+    }
+    fun swipeDelete(download: Download) {
+        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+        pendingSwipe = pendingSwipe + download
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = "Download deleted",
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Long,
+            )
+            pendingSwipe = pendingSwipe.filterNot {
+                it.request.id == download.request.id
+            }
+            if (result != SnackbarResult.ActionPerformed) {
+                TubeDownloads.remove(context, download)
+            }
+        }
+    }
     fun exitSelection() {
         selectionMode = false
         selectedIds = emptySet()
@@ -940,6 +1060,9 @@ fun TubeDownloadsPage(
     fun isMusic(download: Download): Boolean =
         download.request.mimeType?.startsWith("audio") == true
     val shown = downloads
+        .filter { download ->
+            pendingSwipe.none { it.request.id == download.request.id }
+        }
         .filter { isMusic(it) == musicKind }
         .filter { download ->
             val needle = query.trim()
@@ -1248,6 +1371,11 @@ fun TubeDownloadsPage(
                     }
                 }
                 items(shown, key = { it.request.id }) { download ->
+                  TubeDownloadSwipeDelete(
+                    enabled = !selectionMode &&
+                        download.state == Download.STATE_COMPLETED,
+                    onDelete = { swipeDelete(download) },
+                  ) {
                     TubeDownloadRow(
                         download = download,
                         onOpen = {
@@ -1284,10 +1412,17 @@ fun TubeDownloadsPage(
                             }
                         },
                     )
+                  }
                 }
             }
         }
     }
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = 16.dp),
+    )
     // Flow's floating selection toolbar: inverse surface, summary,
     // delete action, shown only while something is selected.
     AnimatedVisibility(
