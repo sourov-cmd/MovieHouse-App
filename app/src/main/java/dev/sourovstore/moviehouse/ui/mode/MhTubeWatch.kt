@@ -1256,6 +1256,17 @@ fun TubeWatchScreen(
                 thumbnailUrl = pb.thumbnailUrl,
                 aspect = videoAspect,
                 playedSeconds = playedSeconds,
+                // The mini walks the same order this page would: the
+                // playlist queue when this video stands in it, else
+                // the related rows (hidden ones already left out).
+                upNext = TubePlaylistQueueMemory.queue
+                    ?.takeIf { it.indexOf(videoId) >= 0 }
+                    ?.videos
+                    ?.dropWhile { it.videoId != videoId }
+                    ?.drop(1)
+                    ?: displayedRelated.filter { it.videoId != videoId },
+                inPlaylistQueue = TubePlaylistQueueMemory.queue
+                    ?.indexOf(videoId)?.let { it >= 0 } == true,
             ),
         )
         onBack()

@@ -113,6 +113,7 @@ object TubeSettingsStore {
     private val _loadingAnimation = mutableStateOf(LOADING_ANIMATION_PULSE)
     private val _skeletonGradient = mutableStateOf(false)
     private val _miniSkipControls = mutableStateOf(false)
+    private val _miniNextPrevControls = mutableStateOf(false)
     private val _overlayCaptionsButton = mutableStateOf(false)
     private val _overlayPipButton = mutableStateOf(true)
     private val _overlayLockButton = mutableStateOf(true)
@@ -272,6 +273,9 @@ object TubeSettingsStore {
 
     /** The video mini shows skip back/forward 10s (Flow's default: off). */
     val miniSkipControls: Boolean get() = _miniSkipControls.value
+
+    /** The video mini shows previous/next (Flow's default: off). */
+    val miniNextPrevControls: Boolean get() = _miniNextPrevControls.value
 
     /** A captions button stands in the fullscreen top row (Flow: off). */
     val overlayCaptionsButton: Boolean get() = _overlayCaptionsButton.value
@@ -543,6 +547,8 @@ object TubeSettingsStore {
                 ?: LOADING_ANIMATION_PULSE
         _skeletonGradient.value = sp.getBoolean(K_SKELETON_GRADIENT, false)
         _miniSkipControls.value = sp.getBoolean(K_MINI_SKIP_CONTROLS, false)
+        _miniNextPrevControls.value =
+            sp.getBoolean(K_MINI_NEXT_PREV_CONTROLS, false)
         _overlayCaptionsButton.value =
             sp.getBoolean(K_OVERLAY_CAPTIONS_BUTTON, false)
         _shortsCaptionChoice.value =
@@ -800,6 +806,13 @@ object TubeSettingsStore {
     fun setMiniSkipControls(on: Boolean) {
         _miniSkipControls.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_MINI_SKIP_CONTROLS, on).apply()
+    }
+
+    fun setMiniNextPrevControls(on: Boolean) {
+        _miniNextPrevControls.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_MINI_NEXT_PREV_CONTROLS, on).apply()
+        }
     }
 
     fun setShortsCaptionChoice(choice: String) {
@@ -1167,6 +1180,7 @@ object TubeSettingsStore {
     private const val K_LOADING_ANIMATION = "loading_animation"
     private const val K_SKELETON_GRADIENT = "skeleton_gradient"
     private const val K_MINI_SKIP_CONTROLS = "mini_skip_controls"
+    private const val K_MINI_NEXT_PREV_CONTROLS = "mini_next_prev_controls"
     private const val K_OVERLAY_CAPTIONS_BUTTON = "overlay_captions_button"
     private const val K_SHORTS_CAPTION_CHOICE = "shorts_caption_choice"
     private const val K_OVERLAY_PIP_BUTTON = "overlay_pip_button"

@@ -658,6 +658,14 @@ fun TubeSettingsScreen(
                     onChange = { TubeSettingsStore.setMiniSkipControls(it) },
                 )
                 TubeSettingsSwitchRow(
+                    title = "Mini player next and previous",
+                    body = "Previous and next buttons along the foot " +
+                        "of the small floating video window. Next " +
+                        "follows the playlist, or the related videos.",
+                    checked = TubeSettingsStore.miniNextPrevControls,
+                    onChange = { TubeSettingsStore.setMiniNextPrevControls(it) },
+                )
+                TubeSettingsSwitchRow(
                     title = "Fullscreen turns landscape",
                     body = "Opening fullscreen turns the phone sideways. " +
                         "Off keeps the phone's own direction in fullscreen.",

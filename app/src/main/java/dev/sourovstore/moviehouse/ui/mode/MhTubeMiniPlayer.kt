@@ -27,6 +27,8 @@ import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -37,6 +39,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,13 +53,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeEq
+import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.ui.common.PauseWhenAway
 import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.theme.MhRed
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -93,14 +100,21 @@ object TubeVideoMiniSession {
 
     class Session(
         val player: ExoPlayer,
-        val videoId: String,
-        val title: String,
-        val channelName: String,
-        val thumbnailUrl: String?,
-        val aspect: Float,
+        var videoId: String,
+        var title: String,
+        var channelName: String,
+        var thumbnailUrl: String?,
+        var aspect: Float,
         /** Seconds actually played on the watch page before collapsing. */
         var playedSeconds: Long,
-    )
+        /** What Next walks: playlist rows after this one, else related. */
+        var upNext: List<TubeVideo> = emptyList(),
+        /** A playlist queue plays through whether autoplay is on or not. */
+        var inPlaylistQueue: Boolean = false,
+    ) {
+        /** Videos already left behind in this sitting, for Previous. */
+        val history = mutableListOf<TubeVideo>()
+    }
 
     var session by mutableStateOf<Session?>(null)
         private set
@@ -162,6 +176,8 @@ fun TubeVideoMiniPlayer(
     var ended by remember(session) {
         mutableStateOf(player.playbackState == Player.STATE_ENDED)
     }
+    val scope = rememberCoroutineScope()
+    var advancing by remember(session) { mutableStateOf(false) }
     var positionMs by remember(session) { mutableLongStateOf(0L) }
     var durationMs by remember(session) { mutableLongStateOf(0L) }
 
@@ -171,6 +187,14 @@ fun TubeVideoMiniPlayer(
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 ended = state == Player.STATE_ENDED
+            }
+            override fun onVideoSizeChanged(
+                videoSize: androidx.media3.common.VideoSize,
+            ) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    session.aspect = videoSize.width.toFloat() *
+                        videoSize.pixelWidthHeightRatio / videoSize.height
+                }
             }
         }
         player.addListener(listener)
@@ -211,6 +235,99 @@ fun TubeVideoMiniPlayer(
             positionMs = player.currentPosition.coerceAtLeast(0)
             durationMs = player.duration.coerceAtLeast(0)
             delay(500)
+        }
+    }
+    // Next/Previous and autoplay advance inside the mini itself (Flow's
+    // mini walks the same queue): the same player loads the next video,
+    // the finished one's seconds go to the ledger, and the new video's
+    // related rows become the road onward. A playlist queue plays
+    // through whether autoplay-next is on or not, as on the watch page.
+    fun loadInMini(target: TubeVideo, rememberCurrent: Boolean) {
+        if (advancing) return
+        advancing = true
+        scope.launch {
+            val pbDeferred = async { TubeClient.player(target.videoId) }
+            val nxDeferred = async { TubeClient.watchNext(target.videoId) }
+            val pb = pbDeferred.await()
+            val source = pb?.let { tubeMediaSource(it, null) }
+            if (pb == null || source == null) {
+                advancing = false
+                return@launch
+            }
+            if (rememberCurrent) {
+                session.history.add(
+                    TubeVideo(
+                        videoId = session.videoId,
+                        title = session.title,
+                        channelName = session.channelName,
+                        channelId = null,
+                        thumbnailUrl = session.thumbnailUrl,
+                        durationText = null,
+                        viewCountText = null,
+                        publishedText = null,
+                    ),
+                )
+            }
+            if (session.playedSeconds >= TubeWatchStatsStore.MIN_SECONDS &&
+                TubeSettingsStore.allowsLearning()
+            ) {
+                TubeWatchStatsStore.record(
+                    session.videoId, session.title, session.channelName,
+                    session.thumbnailUrl, session.playedSeconds,
+                    isSong = false,
+                )
+            }
+            val nx = nxDeferred.await()
+            session.videoId = target.videoId
+            session.title = pb.title.ifBlank { target.title }
+            session.channelName = pb.channelName
+            session.thumbnailUrl = pb.thumbnailUrl
+            session.playedSeconds = 0
+            if (!session.inPlaylistQueue) {
+                session.upNext = nx?.related.orEmpty()
+                    .filter { it.videoId != target.videoId }
+            } else {
+                session.upNext = session.upNext
+                    .dropWhile { it.videoId != target.videoId }.drop(1)
+            }
+            player.setMediaSource(source)
+            player.prepare()
+            player.playWhenReady = true
+            advancing = false
+        }
+    }
+    fun goNextInMini() {
+        session.upNext.firstOrNull { it.videoId != session.videoId }
+            ?.let { loadInMini(it, rememberCurrent = true) }
+    }
+    fun goPreviousInMini() {
+        val prev = session.history.lastOrNull()
+        if (prev == null) {
+            player.seekTo(0)
+            player.play()
+        } else {
+            session.history.removeAt(session.history.lastIndex)
+            // The video being left goes back to the head of the road.
+            session.upNext = listOf(
+                TubeVideo(
+                    videoId = session.videoId,
+                    title = session.title,
+                    channelName = session.channelName,
+                    channelId = null,
+                    thumbnailUrl = session.thumbnailUrl,
+                    durationText = null,
+                    viewCountText = null,
+                    publishedText = null,
+                ),
+            ) + session.upNext
+            loadInMini(prev, rememberCurrent = false)
+        }
+    }
+    LaunchedEffect(ended, session) {
+        if (ended && (session.inPlaylistQueue ||
+                TubeSettingsStore.autoplayNext)
+        ) {
+            goNextInMini()
         }
     }
     // With Background play off, leaving the app pauses the mini too.
@@ -356,11 +473,12 @@ fun TubeVideoMiniPlayer(
                     )
                 }
             }
-            // Skip back/forward 10s along the foot, when the setting
-            // asks for them (Flow's mini skip controls, default off;
-            // its next/previous pair needs a queue the mini has not
-            // got yet — named gap).
-            if (TubeSettingsStore.miniSkipControls) {
+            // Foot row in Flow's order: Previous, skip back, skip
+            // forward, Next — each pair behind its own setting, both
+            // defaulting off there (36dp touch, 24dp circle and mark).
+            if (TubeSettingsStore.miniSkipControls ||
+                TubeSettingsStore.miniNextPrevControls
+            ) {
                 Row(
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -369,24 +487,71 @@ fun TubeVideoMiniPlayer(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    listOf(
-                        Icons.Rounded.Replay10 to -10_000L,
-                        Icons.Rounded.Forward10 to 10_000L,
-                    ).forEach { (icon, delta) ->
+                    val buttons = buildList {
+                        if (TubeSettingsStore.miniNextPrevControls) {
+                            add(
+                                Triple(
+                                    Icons.Rounded.SkipPrevious,
+                                    "Previous",
+                                ) { goPreviousInMini() },
+                            )
+                        }
+                        if (TubeSettingsStore.miniSkipControls) {
+                            add(
+                                Triple(
+                                    Icons.Rounded.Replay10,
+                                    "Skip back 10 seconds",
+                                ) {
+                                    runCatching {
+                                        val d = player.duration
+                                        val to = (player.currentPosition -
+                                            10_000L).coerceAtLeast(0L)
+                                        player.seekTo(
+                                            if (d > 0) {
+                                                to.coerceAtMost(d - 1_000)
+                                            } else {
+                                                to
+                                            },
+                                        )
+                                    }
+                                    Unit
+                                },
+                            )
+                            add(
+                                Triple(
+                                    Icons.Rounded.Forward10,
+                                    "Skip forward 10 seconds",
+                                ) {
+                                    runCatching {
+                                        val d = player.duration
+                                        val to = (player.currentPosition +
+                                            10_000L).coerceAtLeast(0L)
+                                        player.seekTo(
+                                            if (d > 0) {
+                                                to.coerceAtMost(d - 1_000)
+                                            } else {
+                                                to
+                                            },
+                                        )
+                                    }
+                                    Unit
+                                },
+                            )
+                        }
+                        if (TubeSettingsStore.miniNextPrevControls) {
+                            add(
+                                Triple(
+                                    Icons.Rounded.SkipNext,
+                                    "Next",
+                                ) { goNextInMini() },
+                            )
+                        }
+                    }
+                    buttons.forEach { (icon, label, action) ->
                         Box(
                             Modifier
                                 .size(36.dp)
-                                .clickable {
-                                    runCatching {
-                                        val d = player.duration
-                                        val to = (player.currentPosition + delta)
-                                            .coerceAtLeast(0L)
-                                        player.seekTo(
-                                            if (d > 0) to.coerceAtMost(d - 1_000)
-                                            else to,
-                                        )
-                                    }
-                                },
+                                .clickable { action() },
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(
@@ -398,11 +563,7 @@ fun TubeVideoMiniPlayer(
                             ) {
                                 Icon(
                                     imageVector = icon,
-                                    contentDescription = if (delta < 0) {
-                                        "Skip back 10 seconds"
-                                    } else {
-                                        "Skip forward 10 seconds"
-                                    },
+                                    contentDescription = label,
                                     tint = Color.White,
                                     modifier = Modifier.size(24.dp),
                                 )
