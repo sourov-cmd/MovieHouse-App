@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +22,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -683,6 +688,118 @@ fun TubeMusicScreen(
                                     }
                                 }
                                 Spacer(Modifier.height(8.dp))
+                            }
+                        }
+                        // Speed dial (Flow): three rows of compact tiles
+                        // led by a shuffle tile, from the songs this
+                        // phone reaches for — liked first, then the
+                        // shelves' songs, distinct, at most eighteen.
+                        val speedDial = (likedSongs +
+                            shelves.flatMap { it.songs })
+                            .distinctBy { it.videoId }
+                            .take(18)
+                        if (speedDial.isNotEmpty() && pickedChip == null) {
+                            item { TubeMusicSectionTitle("Speed dial") }
+                            item {
+                                LazyHorizontalGrid(
+                                    rows = GridCells.Fixed(3),
+                                    contentPadding = PaddingValues(
+                                        horizontal = 16.dp,
+                                    ),
+                                    horizontalArrangement =
+                                        Arrangement.spacedBy(8.dp),
+                                    verticalArrangement =
+                                        Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(64.dp * 3 + 8.dp * 2),
+                                ) {
+                                    item(key = "speed_dial_shuffle") {
+                                        Row(
+                                            Modifier
+                                                .width(220.dp)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(MhCard)
+                                                .clickable {
+                                                    val shuffled =
+                                                        speedDial.shuffled()
+                                                    queueSongs = shuffled
+                                                    currentSong =
+                                                        shuffled.first()
+                                                }
+                                                .padding(horizontal = 12.dp),
+                                            verticalAlignment =
+                                                Alignment.CenterVertically,
+                                            horizontalArrangement =
+                                                Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Shuffle,
+                                                contentDescription = null,
+                                                tint = MhTextPrimary,
+                                            )
+                                            Text(
+                                                text = "Shuffle",
+                                                color = MhTextPrimary,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                        }
+                                    }
+                                    gridItems(
+                                        speedDial,
+                                        key = { "speed_dial:" + it.videoId },
+                                    ) { song ->
+                                        Row(
+                                            Modifier
+                                                .width(220.dp)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(MhCard)
+                                                .clickable {
+                                                    queueSongs = speedDial
+                                                    currentSong = song
+                                                },
+                                            verticalAlignment =
+                                                Alignment.CenterVertically,
+                                        ) {
+                                            AsyncImage(
+                                                model = song.thumbnailUrl,
+                                                contentDescription = null,
+                                                contentScale =
+                                                    ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(64.dp)
+                                                    .background(MhBg),
+                                            )
+                                            Column(
+                                                Modifier.padding(
+                                                    horizontal = 12.dp,
+                                                ),
+                                            ) {
+                                                Text(
+                                                    text = song.title,
+                                                    color = MhTextPrimary,
+                                                    fontSize = 14.sp,
+                                                    fontWeight =
+                                                        FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow =
+                                                        TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = song.artist,
+                                                    color = MhTextSecondary,
+                                                    fontSize = 12.sp,
+                                                    maxLines = 1,
+                                                    overflow =
+                                                        TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                         // This phone's keeps, above YouTube's shelves.
