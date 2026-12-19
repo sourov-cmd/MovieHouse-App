@@ -11,6 +11,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,7 +38,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -983,8 +987,9 @@ private enum class TubeDownloadSort(val label: String) {
  * rows, floating delete toolbar). A finished row swipes toward its
  * end edge to delete, Flow's way: no confirm, an Undo snackbar, and
  * the file only goes when that snackbar closes without Undo (or the
- * page leaves). Gaps named in the checkpoint: no collections shelf,
- * no recovery card.
+ * page leaves). Playlists taken with Download all stand as one item
+ * in Flow's collections shelf above the rows. Gap named in the
+ * checkpoint: no recovery card.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -1021,6 +1026,20 @@ fun TubeDownloadsPage(
     // when the Undo snackbar closes without Undo, a newer swipe
     // commits the older one, and leaving the page commits the rest.
     var pendingSwipe by remember { mutableStateOf<List<Download>>(emptyList()) }
+    // Flow's collections shelf: playlists downloaded as one item stand
+    // above the loose downloads; a tap opens the collection's own list
+    // here, a long press offers to remove it (files deleted, or only
+    // the grouping kept-files hides until a fresh download stands).
+    var openCollectionId by remember { mutableStateOf<String?>(null) }
+    var removeCollectionId by remember { mutableStateOf<String?>(null) }
+    val collectionPrefs = remember {
+        context.getSharedPreferences("tube_download_collections", 0)
+    }
+    var hiddenCollections by remember {
+        mutableStateOf(
+            collectionPrefs.all.mapValues { (_, v) -> (v as? Long) ?: 0L },
+        )
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -1053,7 +1072,11 @@ fun TubeDownloadsPage(
         selectedIds = emptySet()
     }
     androidx.activity.compose.BackHandler {
-        if (selectionMode) exitSelection() else onBack()
+        when {
+            selectionMode -> exitSelection()
+            openCollectionId != null -> openCollectionId = null
+            else -> onBack()
+        }
     }
 
     fun metaOf(download: Download) = DownloadMeta.fromBytes(download.request.data)
@@ -1089,6 +1112,42 @@ fun TubeDownloadsPage(
     val shownIds = shown
         .filter { it.state == Download.STATE_COMPLETED }
         .map { it.request.id }
+    // One card per playlist taken with Download all, from the members'
+    // own meta; complete when every wanted video stands finished.
+    val collections = downloads
+        .filter { download ->
+            isMusic(download) == musicKind &&
+                pendingSwipe.none { it.request.id == download.request.id }
+        }
+        .mapNotNull { download ->
+            val meta = metaOf(download)
+            val id = meta?.tubeCollectionId?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            if (meta.createdAt <= (hiddenCollections[id] ?: 0L)) {
+                return@mapNotNull null
+            }
+            id to download
+        }
+        .groupBy({ it.first }, { it.second })
+        .map { (id, members) ->
+            val metas = members.mapNotNull { metaOf(it) }
+            TubeDownloadCollection(
+                id = id,
+                title = metas.firstOrNull { it.tubeCollectionTitle.isNotBlank() }
+                    ?.tubeCollectionTitle ?: "Playlist",
+                total = metas.maxOfOrNull { it.tubeCollectionTotal } ?: members.size,
+                downloaded = members.count {
+                    it.state == Download.STATE_COMPLETED
+                },
+                bytes = members.sumOf { it.bytesDownloaded },
+                cover = metas.firstNotNullOfOrNull {
+                    it.poster?.takeIf { poster -> poster.isNotBlank() }
+                },
+                members = members,
+            )
+        }
+        .sortedBy { it.title.lowercase() }
+    val openCollection = collections.firstOrNull { it.id == openCollectionId }
     val videoBytes = downloads.filter { !isMusic(it) }.sumOf { it.bytesDownloaded }
     val musicBytes = downloads.filter { isMusic(it) }.sumOf { it.bytesDownloaded }
     val freeBytes = remember(tick) {
@@ -1156,6 +1215,37 @@ fun TubeDownloadsPage(
         )
     }
 
+    collections.firstOrNull { it.id == removeCollectionId }?.let { collection ->
+        AlertDialog(
+            onDismissRequest = { removeCollectionId = null },
+            title = { Text("Remove ${collection.title}?", color = MhTextPrimary) },
+            text = {
+                Text(
+                    "Its downloads are deleted too, unless another " +
+                        "downloaded playlist holds them.",
+                    color = MhTextSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    collection.members.forEach { TubeDownloads.remove(context, it) }
+                    if (openCollectionId == collection.id) openCollectionId = null
+                    removeCollectionId = null
+                }) { Text("Delete downloads", color = MhTubeAccent) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    val now = System.currentTimeMillis()
+                    collectionPrefs.edit().putLong(collection.id, now).apply()
+                    hiddenCollections = hiddenCollections + (collection.id to now)
+                    if (openCollectionId == collection.id) openCollectionId = null
+                    removeCollectionId = null
+                }) { Text("Keep files", color = MhTextPrimary) }
+            },
+            containerColor = MhCard,
+        )
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -1174,15 +1264,19 @@ fun TubeDownloadsPage(
                 tint = MhTextPrimary,
                 modifier = Modifier
                     .clickable {
-                        if (selectionMode) exitSelection() else onBack()
+                        when {
+                            selectionMode -> exitSelection()
+                            openCollectionId != null -> openCollectionId = null
+                            else -> onBack()
+                        }
                     }
                     .padding(8.dp),
             )
             Text(
-                text = if (selectionMode) {
-                    "${selectedIds.size} selected"
-                } else {
-                    "Downloads"
+                text = when {
+                    selectionMode -> "${selectedIds.size} selected"
+                    openCollection != null -> openCollection.title
+                    else -> "Downloads"
                 },
                 color = MhTextPrimary,
                 fontSize = 18.sp,
@@ -1350,6 +1444,15 @@ fun TubeDownloadsPage(
                         )
                     }
                 }
+                if (openCollection == null && collections.isNotEmpty()) {
+                    item(key = "collections") {
+                        TubeCollectionsShelf(
+                            collections = collections,
+                            onOpen = { openCollectionId = it.id },
+                            onRemove = { removeCollectionId = it.id },
+                        )
+                    }
+                }
                 if (shown.isEmpty()) {
                     item {
                         Text(
@@ -1370,7 +1473,10 @@ fun TubeDownloadsPage(
                         )
                     }
                 }
-                items(shown, key = { it.request.id }) { download ->
+                items(
+                    openCollection?.members ?: shown,
+                    key = { it.request.id },
+                ) { download ->
                   TubeDownloadSwipeDelete(
                     enabled = !selectionMode &&
                         download.state == Download.STATE_COMPLETED,
@@ -1454,5 +1560,131 @@ fun TubeDownloadsPage(
             }
         }
     }
+    }
+}
+
+/** One playlist taken with Download all, as the shelf stands it. */
+@androidx.annotation.OptIn(UnstableApi::class)
+private data class TubeDownloadCollection(
+    val id: String,
+    val title: String,
+    val total: Int,
+    val downloaded: Int,
+    val bytes: Long,
+    val cover: String?,
+    val members: List<Download>,
+) {
+    val isComplete: Boolean get() = total > 0 && downloaded >= total
+}
+
+/**
+ * The playlists downloaded as one item, above the loose downloads of
+ * the same tab, arranged as Flow's collections shelf is (its code read
+ * 2026-12-20, own code here): FolderOpen header with no chevron, square
+ * cards whose artwork is the shelf card's 16:9 height, a finished
+ * collection prints its size and wears the offline badge, an unfinished
+ * one prints "N of M downloaded". A tap opens the collection, a long
+ * press offers to remove it.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun TubeCollectionsShelf(
+    collections: List<TubeDownloadCollection>,
+    onOpen: (TubeDownloadCollection) -> Unit,
+    onRemove: (TubeDownloadCollection) -> Unit,
+) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                Icons.Outlined.FolderOpen,
+                contentDescription = null,
+                tint = MhTubeAccent,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = "Playlists and albums",
+                color = MhTextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        LazyRow(
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                horizontal = 16.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(collections, key = { it.id }) { collection ->
+                Column(
+                    Modifier
+                        .width(123.75.dp)
+                        .combinedClickable(
+                            onClick = { onOpen(collection) },
+                            onLongClick = { onRemove(collection) },
+                        )
+                        .padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(123.75.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MhCard),
+                    ) {
+                        if (!collection.cover.isNullOrBlank()) {
+                            AsyncImage(
+                                model = collection.cover,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        if (collection.isComplete) {
+                            Icon(
+                                Icons.Rounded.OfflinePin,
+                                contentDescription = "Downloaded",
+                                tint = Color.White,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .size(20.dp),
+                            )
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = collection.title,
+                            color = MhTextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = if (collection.isComplete) {
+                                Formatter.formatShortFileSize(
+                                    context, collection.bytes,
+                                )
+                            } else {
+                                "${collection.downloaded} of " +
+                                    "${collection.total} downloaded"
+                            },
+                            color = MhTextSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
