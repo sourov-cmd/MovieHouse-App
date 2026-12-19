@@ -3230,6 +3230,7 @@ fun TubeWatchScreen(
         if (downloadOpen && pbForDownload != null) {
             TubeDownloadSheet(
                 playback = pbForDownload,
+                playingCodecMime = player.videoFormat?.sampleMimeType,
                 onDismiss = { downloadOpen = false },
             )
         }

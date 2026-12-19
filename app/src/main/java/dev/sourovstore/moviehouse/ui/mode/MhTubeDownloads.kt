@@ -158,6 +158,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun TubeDownloadSheet(
     playback: TubePlayback,
+    // The mime type of the picture actually playing, when the caller
+    // has a player: Flow's Auto codec falls back to it.
+    playingCodecMime: String? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -189,24 +192,36 @@ fun TubeDownloadSheet(
     // Opens on the tallest height up to the Download quality setting
     // (Flow's preselect; 720p until changed) — taller heights are one
     // tap away, not a surprise download.
+    val openingHeight = byHeight.firstOrNull {
+        it.key <= TubeSettingsStore.defaultDownloadHeight
+    }?.key ?: byHeight.lastOrNull()?.key
     var chosenHeight by remember(playback.videoId) {
-        mutableStateOf(
-            byHeight.firstOrNull {
-                it.key <= TubeSettingsStore.defaultDownloadHeight
-            }?.key ?: byHeight.lastOrNull()?.key,
-        )
+        mutableStateOf(openingHeight)
     }
-    // And in the Default Download Codec when that height offers it;
-    // under Auto, in the codec the last download took, as Flow's
-    // Auto promises ("your last choice"). Neither offered: the
-    // height's own first stream stands.
-    fun openingCodec(): String? =
-        TubeSettingsStore.defaultDownloadCodec
-            .takeIf { it != TubeSettingsStore.DOWNLOAD_CODEC_AUTO }
-            ?.replace("H.264", "H264")
-            ?: TubeSettingsStore.lastDownloadCodec.takeIf { it.isNotBlank() }
+    // And in the codec Flow's chain picks for that height: the
+    // Default Download Codec, then (Auto's promise) the codec the
+    // last download took, then the codec of the picture actually
+    // playing; the first of those the height offers stands, else
+    // the height's own first stream.
+    fun openingCodec(streams: List<TubeStream>): String? {
+        val offered = streams.map { tubeCodecLabel(it) }.distinct()
+        val candidates = listOfNotNull(
+            TubeSettingsStore.defaultDownloadCodec
+                .takeIf { it != TubeSettingsStore.DOWNLOAD_CODEC_AUTO }
+                ?.replace("H.264", "H264"),
+            TubeSettingsStore.lastDownloadCodec.takeIf { it.isNotBlank() },
+            playingCodecMime?.takeIf { it.isNotBlank() }
+                ?.let { tubeCodecLabelFromMime(it) },
+        )
+        return candidates.firstOrNull { it in offered }
+    }
     var chosenCodec by remember(playback.videoId) {
-        mutableStateOf<String?>(openingCodec())
+        mutableStateOf<String?>(
+            openingCodec(
+                byHeight.firstOrNull { it.key == openingHeight }
+                    ?.value.orEmpty(),
+            ),
+        )
     }
     var chosenAudio by remember(playback.videoId) { mutableStateOf<TubeStream?>(null) }
     var subtitleChoice by remember(playback.videoId) {
@@ -383,9 +398,16 @@ fun TubeDownloadSheet(
                     TubeDownloadSectionHeader("Video")
                     TubeDownloadTileGrid(byHeight, columns = 3) { (height, streams), modifier ->
                         // The tile sizes the codec it would download
-                        // (Flow's tileOption), not just the first.
+                        // (Flow's tileOption): the picked codec on
+                        // the chosen height, the chain's pick on
+                        // every other height.
+                        val tileCodec = if (height == chosenHeight) {
+                            chosenCodec
+                        } else {
+                            openingCodec(streams)
+                        }
                         val stream = streams.firstOrNull {
-                            tubeCodecLabel(it) == chosenCodec
+                            tubeCodecLabel(it) == tileCodec
                         } ?: streams.first()
                         val size = sizeText(tileBytes(stream))
                         TubeDownloadTile(
@@ -401,7 +423,7 @@ fun TubeDownloadSheet(
                             onClick = {
                                 chosenHeight = height
                                 chosenAudio = null
-                                chosenCodec = openingCodec()
+                                chosenCodec = openingCodec(streams)
                             },
                             modifier = modifier,
                         )
@@ -667,13 +689,16 @@ private fun tubeQualityLabel(stream: TubeStream): String =
     stream.qualityLabel?.takeIf { it.isNotBlank() } ?: "${stream.height}p"
 
 /** The codec a stream carries, from its mime type: H264, VP9 or AV1. */
-private fun tubeCodecLabel(stream: TubeStream): String {
-    val mime = stream.mimeType.lowercase()
+private fun tubeCodecLabel(stream: TubeStream): String =
+    tubeCodecLabelFromMime(stream.mimeType)
+
+private fun tubeCodecLabelFromMime(mimeType: String): String {
+    val mime = mimeType.lowercase()
     return when {
         "av01" in mime -> "AV1"
         "vp9" in mime || "vp09" in mime -> "VP9"
         "avc1" in mime || "mp4v" in mime -> "H264"
-        else -> stream.mimeType.substringBefore(";").substringAfter("/")
+        else -> mimeType.substringBefore(";").substringAfter("/")
             .uppercase().ifBlank { "MP4" }
     }
 }

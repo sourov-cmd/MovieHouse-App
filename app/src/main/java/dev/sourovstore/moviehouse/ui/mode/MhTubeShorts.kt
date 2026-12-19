@@ -100,6 +100,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.util.UnstableApi
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeEq
@@ -463,6 +464,7 @@ fun TubeShortsScreen(
 }
 
 /** One short, full-screen: its own player, its overlay, its rail. */
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun TubeShortPage(
     video: TubeVideo,
@@ -1387,6 +1389,7 @@ private fun TubeShortPage(
         playback?.let { pb ->
             TubeDownloadSheet(
                 playback = pb,
+                playingCodecMime = player.videoFormat?.sampleMimeType,
                 onDismiss = { downloadOpen = false },
             )
         }
