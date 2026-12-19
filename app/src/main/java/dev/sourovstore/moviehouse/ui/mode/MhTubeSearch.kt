@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.os.Build
 import android.speech.RecognizerIntent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -197,6 +198,8 @@ fun TubeSearchScreen(
     onOpenChannel: (TubeChannel) -> Unit = {},
     onOpenPlaylist: (TubePlaylist) -> Unit = {},
     onOpenPost: (String) -> Unit = {},
+    onOpenMusicArtist: (browseId: String, name: String) -> Unit = { _, _ -> },
+    onOpenMusicAlbum: (browseId: String, title: String) -> Unit = { _, _ -> },
     onBack: () -> Unit = {},
 ) {
     val searchStale = remember {
@@ -329,7 +332,11 @@ fun TubeSearchScreen(
                 return
             }
             is TubeYouTubeLink.Channel -> {
-                onOpenChannel(TubeChannel(link.channelId, "", null, null, null))
+                if (link.isMusic) {
+                    onOpenMusicArtist(link.channelId, "")
+                } else {
+                    onOpenChannel(TubeChannel(link.channelId, "", null, null, null))
+                }
                 return
             }
             is TubeYouTubeLink.ChannelLink -> {
@@ -347,7 +354,29 @@ fun TubeSearchScreen(
                 return
             }
             is TubeYouTubeLink.Playlist -> {
-                onOpenPlaylist(TubePlaylist(link.playlistId, "", "", null, null))
+                if (link.isMusic) {
+                    // Albums and music playlists share the album page;
+                    // its browse door wants the VL-prefixed id.
+                    onOpenMusicAlbum("VL" + link.playlistId, "")
+                } else {
+                    onOpenPlaylist(TubePlaylist(link.playlistId, "", "", null, null))
+                }
+                return
+            }
+            is TubeYouTubeLink.Album -> {
+                onOpenMusicAlbum(link.browseId, "")
+                return
+            }
+            is TubeYouTubeLink.Post -> {
+                onOpenPost(link.postId)
+                return
+            }
+            is TubeYouTubeLink.Unsupported -> {
+                Toast.makeText(
+                    context,
+                    "MH Tube can't open this kind of link",
+                    Toast.LENGTH_SHORT,
+                ).show()
                 return
             }
             is TubeYouTubeLink.Search -> return submit(link.query, voice, withFilters)
@@ -2366,25 +2395,48 @@ internal fun TubeSearchGridCard(video: TubeVideo, onOpen: () -> Unit) {
 }
 
 /**
- * A pasted YouTube link, read for the search field (Flow opens the link
- * instead of searching its text). Only the shapes that name a video,
- * channel, playlist or search are read; anything else stays words.
- * A handle link (@name), an old /c/ or /user/ link and a bare custom
- * name carry no channel id, so they stand as a [ChannelLink] to be
- * resolved before opening; a reserved top-level page is never a
- * channel.
+ * What a pasted link names, read the way Flow reads one: YouTube,
+ * YouTube Music and the front-ends (Piped, Invidious) all name the
+ * same things by the same paths, and a share message around the link
+ * still finds it. Only shapes that name a video, short, channel,
+ * playlist, album, community post or search are read; anything else
+ * stays words, and a mix or an account list standing alone is
+ * [Unsupported] rather than searched as text. A handle link, an old
+ * /c/ or /user/ link and a bare custom name carry no channel id, so
+ * they stand as a [ChannelLink] to be resolved before opening; a
+ * reserved top-level page is never a channel.
  */
 internal sealed interface TubeYouTubeLink {
-    data class Video(val videoId: String, val isShort: Boolean) : TubeYouTubeLink
-    data class Channel(val channelId: String) : TubeYouTubeLink
+    data class Video(
+        val videoId: String,
+        val isShort: Boolean,
+        val isMusic: Boolean = false,
+        val playlistId: String? = null,
+    ) : TubeYouTubeLink
+
+    data class Channel(val channelId: String, val isMusic: Boolean = false) :
+        TubeYouTubeLink
+
     data class ChannelLink(val url: String, val words: String) : TubeYouTubeLink
-    data class Playlist(val playlistId: String) : TubeYouTubeLink
+    data class Playlist(val playlistId: String, val isMusic: Boolean = false) :
+        TubeYouTubeLink
+
+    data class Album(val browseId: String) : TubeYouTubeLink
+    data class Post(val postId: String) : TubeYouTubeLink
     data class Search(val query: String) : TubeYouTubeLink
+    data object Unsupported : TubeYouTubeLink
 
     companion object {
-        private val ID = Regex("[A-Za-z0-9_-]{6,}")
+        private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
+        private val CHANNEL_ID = Regex("UC[A-Za-z0-9_-]{22}")
+        private val PLAYLIST_ID = Regex("[A-Za-z0-9_-]{2,}")
+        private val ALBUM_ID = Regex("MPREb_[A-Za-z0-9_-]+")
+        private val POST_ID = Regex("Ug[A-Za-z0-9_-]{8,}")
         private val HANDLE = Regex("@[\\p{L}\\p{N}._-]{3,}")
         private val NAME = Regex("[\\p{L}\\p{N}._-]+")
+        private val URL_IN_TEXT = Regex("(?i)https?://\\S+")
+        private val MUSIC_HOSTS = setOf("music.youtube.com", "m.music.youtube.com")
+        private val VIDEO_PATHS = setOf("live", "embed", "v", "e")
         private val CHANNEL_TABS = setOf(
             "featured", "videos", "shorts", "streams", "playlists",
             "community", "posts", "about",
@@ -2396,68 +2448,124 @@ internal sealed interface TubeYouTubeLink {
             "feed", "gaming", "hashtag", "howyoutubeworks", "iframe_api",
             "jobs", "kids", "live_chat", "logout", "music", "new",
             "oembed", "post", "premium", "redirect", "reporthistory",
-            "s", "signin", "studio", "t", "upload", "trending",
+            "s", "signin", "sitemap.xml", "robots.txt", "favicon.ico",
+            "studio", "t", "upload", "trending",
         )
+        // The account's own lists and a mix cannot be browsed from a
+        // bare link here; they are named unsupported, never searched.
+        private val ACCOUNT_LISTS = setOf("LL", "WL", "LM")
 
         fun parse(raw: String): TubeYouTubeLink? {
-            val text = raw.trim()
-            val lower = text.lowercase()
-            val hostAt = listOf("youtube.com/", "youtu.be/", "youtube-nocookie.com/")
-                .map { lower.indexOf(it) }
-                .filter { it >= 0 }
-                .minOrNull() ?: return null
-            val rest = text.substring(hostAt)
-            val path = rest.substringAfter('/', "")
-            val query = path.substringAfter('?', "")
-            fun param(name: String): String? = query.split('&')
-                .firstOrNull { it.startsWith("$name=") }
-                ?.substringAfter('=')
-                ?.let { java.net.URLDecoder.decode(it, "UTF-8") }
-                ?.takeIf { it.isNotBlank() }
-            val first = path.substringBefore('?').trim('/')
+            val uri = firstUri(raw.trim()) ?: return null
+            val host = uri.host?.lowercase() ?: return null
+            val seg = uri.path.orEmpty().split('/').filter { it.isNotEmpty() }
+            val query = queryOf(uri)
+            fun under(domain: String) = host == domain || host.endsWith(".$domain")
             return when {
-                lower.contains("youtu.be/") ->
-                    first.takeIf { ID.matches(it) }?.let { Video(it, isShort = false) }
-                first == "watch" ->
-                    param("v")?.takeIf { ID.matches(it) }?.let { Video(it, isShort = false) }
-                first.startsWith("shorts/") ->
-                    first.removePrefix("shorts/").substringBefore('/')
-                        .takeIf { ID.matches(it) }?.let { Video(it, isShort = true) }
-                first.startsWith("live/") ->
-                    first.removePrefix("live/").substringBefore('/')
-                        .takeIf { ID.matches(it) }?.let { Video(it, isShort = false) }
-                first.startsWith("channel/") ->
-                    first.removePrefix("channel/").substringBefore('/')
-                        .takeIf { ID.matches(it) }?.let { Channel(it) }
-                first == "playlist" ->
-                    param("list")?.takeIf { ID.matches(it) }?.let { Playlist(it) }
-                first == "results" ->
-                    param("search_query")?.let { Search(it) }
-                else -> {
-                    val seg = first.split('/').filter { it.isNotEmpty() }
-                    val head = seg.firstOrNull()
-                    when {
-                        head != null && HANDLE.matches(head) ->
-                            ChannelLink(
-                                "https://www.youtube.com/$head", head,
-                            )
-                        (head == "c" || head == "user") &&
-                            seg.getOrNull(1)?.let { NAME.matches(it) } == true ->
-                            ChannelLink(
-                                "https://www.youtube.com/$head/${seg[1]}",
-                                seg[1],
-                            )
-                        head != null && head.lowercase() !in RESERVED &&
-                            NAME.matches(head) &&
-                            (seg.size == 1 ||
-                                (seg.size == 2 && seg[1] in CHANNEL_TABS)) ->
-                            ChannelLink(
-                                "https://www.youtube.com/$head", head,
-                            )
-                        else -> null
-                    }
+                under("youtu.be") ->
+                    seg.firstOrNull()?.takeIf { VIDEO_ID.matches(it) }
+                        ?.let { Video(it, isShort = false) }
+                under("youtube.com") || under("youtube-nocookie.com") -> {
+                    val isMusic = host in MUSIC_HOSTS
+                    pathLink(seg, query, isMusic)
+                        ?: customName(seg).takeUnless { isMusic }
                 }
+                under("piped.video") || under("yewtu.be") ->
+                    pathLink(seg, query, isMusic = false)
+                else -> null
             }
+        }
+
+        private fun firstUri(text: String): java.net.URI? {
+            val found = URL_IN_TEXT.find(text)?.value
+                ?.trimEnd { it in ".,;:!?)]}>\"'"" }
+            val candidate = found
+                ?: text.takeIf { it.isNotEmpty() && it.none { c -> c.isWhitespace() } }
+                    ?.let { "https://$it" }
+                ?: return null
+            return runCatching { java.net.URI(candidate) }.getOrNull()
+        }
+
+        private fun queryOf(uri: java.net.URI): Map<String, String> =
+            uri.rawQuery.orEmpty().split('&').mapNotNull { pair ->
+                val key = pair.substringBefore('=')
+                if (key.isEmpty()) {
+                    null
+                } else {
+                    val value = pair.substringAfter('=', "")
+                    key to runCatching {
+                        java.net.URLDecoder.decode(value, "UTF-8")
+                    }.getOrDefault(value)
+                }
+            }.toMap()
+
+        private fun pathLink(
+            seg: List<String>,
+            query: Map<String, String>,
+            isMusic: Boolean,
+        ): TubeYouTubeLink? {
+            val first = seg.firstOrNull() ?: return null
+            val second = seg.getOrNull(1)
+            return when {
+                first == "watch" -> {
+                    val list = query["list"]?.takeIf { PLAYLIST_ID.matches(it) }
+                    query["v"]?.takeIf { VIDEO_ID.matches(it) }
+                        ?.let { Video(it, isShort = false, isMusic, list) }
+                        ?: list?.let { playlist(it, isMusic) }
+                }
+                first == "playlist" -> query["list"]?.let { playlist(it, isMusic) }
+                first == "shorts" ->
+                    second?.takeIf { VIDEO_ID.matches(it) }
+                        ?.let { Video(it, isShort = true) }
+                first in VIDEO_PATHS ->
+                    second?.takeIf { VIDEO_ID.matches(it) }
+                        ?.let { Video(it, isShort = false, isMusic) }
+                first == "channel" ->
+                    second?.takeIf { CHANNEL_ID.matches(it) }
+                        ?.let { Channel(it, isMusic) }
+                first == "browse" -> second?.let { browse(it, isMusic) }
+                (first == "c" || first == "user") &&
+                    second?.let { NAME.matches(it) } == true ->
+                    ChannelLink("https://www.youtube.com/$first/$second", second)
+                first.startsWith("@") ->
+                    first.takeIf { HANDLE.matches(it) }?.let {
+                        ChannelLink("https://www.youtube.com/$it", it)
+                    }
+                first == "post" ->
+                    second?.takeIf { POST_ID.matches(it) }?.let { Post(it) }
+                first == "results" ->
+                    query["search_query"]?.trim()?.takeIf { it.isNotEmpty() }
+                        ?.let { Search(it) }
+                else -> null
+            }
+        }
+
+        /** What a browse id opens: an album, a channel or a playlist. */
+        private fun browse(browseId: String, isMusic: Boolean): TubeYouTubeLink? =
+            when {
+                ALBUM_ID.matches(browseId) -> Album(browseId)
+                CHANNEL_ID.matches(browseId) -> Channel(browseId, isMusic)
+                browseId.startsWith("VL") ->
+                    playlist(browseId.removePrefix("VL"), isMusic)
+                else -> null
+            }
+
+        private fun playlist(id: String, isMusic: Boolean): TubeYouTubeLink? {
+            if (!PLAYLIST_ID.matches(id)) return null
+            val mix = id.startsWith("RD") && !id.startsWith("RDCLAK")
+            if (mix || id in ACCOUNT_LISTS) return Unsupported
+            // An album playlist is music wherever it is linked from.
+            return Playlist(id, isMusic || id.startsWith("OLAK5uy_"))
+        }
+
+        /** A bare custom name, optionally on one of its channel tabs. */
+        private fun customName(seg: List<String>): TubeYouTubeLink? {
+            val name = seg.firstOrNull() ?: return null
+            if (seg.size > 2 || (seg.size == 2 && seg[1] !in CHANNEL_TABS)) {
+                return null
+            }
+            if (name.lowercase() in RESERVED || !NAME.matches(name)) return null
+            return ChannelLink("https://www.youtube.com/$name", name)
         }
     }
 }

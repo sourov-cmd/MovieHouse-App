@@ -404,6 +404,8 @@ fun MhTubeShellScreen(
                         onOpenChannel = { channel -> onOpenChannel(channel.channelId, channel.name) },
                         onOpenPlaylist = { playlist -> onOpenPlaylist(playlist.playlistId, playlist.title) },
                         onOpenPost = onOpenPost,
+                        onOpenMusicArtist = { id, name -> onOpenMusicArtist(id, name) },
+                        onOpenMusicAlbum = { id, title -> onOpenMusicAlbum(id, title) },
                         onBack = { searchOpen = false },
                     )
                 }
