@@ -537,6 +537,11 @@ private fun TubeShortPage(
     var durationMs by remember(video.videoId) { mutableLongStateOf(0L) }
     var seekFraction by remember(video.videoId) { mutableStateOf<Float?>(null) }
     var qualityHeight by remember(video.videoId) { mutableStateOf<Int?>(null) }
+    // The picked form's printed quality, HDR named; null while Auto
+    // opened it, when only the height is honestly known.
+    var qualityPickedLabel by remember(video.videoId) {
+        mutableStateOf<String?>(null)
+    }
     // The rail counts (Flow): Like and Comments carry YouTube's printed
     // counts once the reel overlay answers; until then the plain words.
     var overlay by remember(video.videoId) {
@@ -1342,7 +1347,7 @@ private fun TubeShortPage(
                 speed = next
                 player.setPlaybackSpeed(next)
             },
-            qualityLabel = (qualityHeight
+            qualityLabel = qualityPickedLabel ?: (qualityHeight
                 ?: playback?.muxedStreams?.maxOfOrNull { it.height })
                 ?.let { "${it}p" },
             onQuality = {
@@ -1360,6 +1365,7 @@ private fun TubeShortPage(
                         val stream = next.value.maxByOrNull { it.bitrate }
                         if (stream != null) {
                             qualityHeight = next.key
+                            qualityPickedLabel = stream.qualityDisplayLabel
                             val at = player.currentPosition
                             tubeMediaSource(pb, stream, captionTrack)?.let { source ->
                                 player.setMediaSource(source, at)

@@ -1315,8 +1315,12 @@ fun TubeWatchScreen(
     } else {
         playback?.videoStreams.orEmpty()
     }.filter { it.qualityLabel != null && TubeDecoderCheck.offers(it) }
-        .sortedByDescending { it.height }
-        .distinctBy { it.qualityLabel }
+        .sortedWith(
+            compareByDescending<TubeStream> { it.height }
+                .thenBy { it.isHdr }
+                .thenByDescending { it.bitrate },
+        )
+        .distinctBy { it.qualityLabel to it.isHdr }
     fun cycleQuality() {
         if (qualityStreams.isEmpty()) return
         val idx = qualityStreams.indexOfFirst {
@@ -2090,7 +2094,7 @@ fun TubeWatchScreen(
                         )
                         TubeFullscreenSettingsPanel(
                             qualityLabels = listOf("Auto") +
-                                qualityStreams.mapNotNull { it.qualityLabel },
+                                qualityStreams.map { it.qualityDisplayLabel },
                             qualityIndex = if (chosenQuality == null) {
                                 0
                             } else {
@@ -2155,7 +2159,7 @@ fun TubeWatchScreen(
                 if (statsOpen) {
                     TubeStatsCard(
                         videoId = videoId,
-                        qualityLabel = chosenQuality?.qualityLabel ?: "Auto",
+                        qualityLabel = chosenQuality?.qualityDisplayLabel ?: "Auto",
                         speedLabel = TubeSettingsStore.speedLabel(speed),
                         positionMs = positionMs,
                         durationMs = durationMs,
@@ -2260,7 +2264,7 @@ fun TubeWatchScreen(
                                 .padding(horizontal = 14.dp, vertical = 7.dp),
                         ) {
                             Text(
-                                text = chosenQuality?.qualityLabel ?: "Auto",
+                                text = chosenQuality?.qualityDisplayLabel ?: "Auto",
                                 color = Color.White,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
@@ -2459,7 +2463,7 @@ fun TubeWatchScreen(
                 }
                 if (playerSettingsOpen) {
                     TubePlayerSettingsPanel(
-                        qualityLabel = chosenQuality?.qualityLabel ?: "Auto",
+                        qualityLabel = chosenQuality?.qualityDisplayLabel ?: "Auto",
                         onQuality = { cycleQuality() },
                         speedLabel = TubeSettingsStore.speedLabel(speed),
                         onSpeed = { cycleSpeed() },
@@ -2517,7 +2521,7 @@ fun TubeWatchScreen(
                                 .padding(horizontal = 14.dp, vertical = 7.dp),
                         ) {
                             Text(
-                                text = chosenQuality?.qualityLabel ?: "Auto",
+                                text = chosenQuality?.qualityDisplayLabel ?: "Auto",
                                 color = Color.White,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
@@ -3839,11 +3843,19 @@ private fun TubeQualityRow(
 ) {
     Row(Modifier.fillMaxWidth()) {
         TubeQualityChip(label = "Auto", selected = chosen == null) { onPick(null) }
-        // One chip per quality label — two streams at the same height are one chip.
-        qualities.mapNotNull { it.qualityLabel }.distinct().forEach { label ->
-            val stream = qualities.first { it.qualityLabel == label }
+        // One chip per quality form: streams at one height are one chip,
+        // but its SDR and HDR forms stand apart, SDR first, each chip
+        // carrying the best-bitrate stream of its form.
+        qualities.filter { it.qualityLabel != null }
+            .sortedWith(
+                compareByDescending<TubeStream> { it.height }
+                    .thenBy { it.isHdr }
+                    .thenByDescending { it.bitrate },
+            )
+            .distinctBy { it.qualityLabel to it.isHdr }
+            .forEach { stream ->
             TubeQualityChip(
-                label = label,
+                label = stream.qualityDisplayLabel,
                 selected = chosen?.itag == stream.itag,
             ) { onPick(stream) }
         }

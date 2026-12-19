@@ -720,9 +720,9 @@ private fun TubeDownloadDropdown(
     }
 }
 
-/** The quality as Flow prints it: YouTube's own label, else the height. */
+/** The quality as Flow prints it, HDR named when the form is HDR. */
 private fun tubeQualityLabel(stream: TubeStream): String =
-    stream.qualityLabel?.takeIf { it.isNotBlank() } ?: "${stream.height}p"
+    stream.qualityDisplayLabel
 
 /**
  * The codec option a stream is, as Flow lists them: codec and HDR

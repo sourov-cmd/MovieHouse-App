@@ -242,6 +242,22 @@ data class TubeStream(
 ) {
     /** A stream the player can open as-is, with no deciphering step. */
     val playable: Boolean get() = !url.isNullOrBlank()
+
+    /**
+     * The quality as the viewer reads it: YouTube's label (else the
+     * height), with HDR named once when this form is HDR and the label
+     * does not already say so — Flow appends its HDR word the same way,
+     * so an SDR and an HDR form at one height never read as one choice.
+     */
+    val qualityDisplayLabel: String
+        get() {
+            val label = qualityLabel?.takeIf { it.isNotBlank() } ?: "${height}p"
+            return if (isHdr && !label.contains("HDR", ignoreCase = true)) {
+                "$label HDR"
+            } else {
+                label
+            }
+        }
 }
 
 /** One caption track the player answer offers (a language, auto-made or not). */
