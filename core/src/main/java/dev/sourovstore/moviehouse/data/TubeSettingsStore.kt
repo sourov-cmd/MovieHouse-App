@@ -79,6 +79,7 @@ object TubeSettingsStore {
     private val _hideShortsInFeed = mutableStateOf(false)
     private val _hideLiveInFeed = mutableStateOf(false)
     private val _hideWatchedInFeed = mutableStateOf(false)
+    private val _removeWatchedFromWatchLater = mutableStateOf(false)
     private val _captionTextSize = mutableStateOf(CAPTION_SIZE_MEDIUM)
     private val _captionWeight = mutableStateOf(CAPTION_WEIGHT_MEDIUM)
     private val _captionBackground = mutableStateOf(true)
@@ -408,6 +409,10 @@ object TubeSettingsStore {
     /** Watched rows are left out of the Home feed, unless the Watched chip is tapped. */
     val hideWatchedInFeed: Boolean get() = _hideWatchedInFeed.value
 
+    /** A video leaves Watch Later once it counts as watched (Flow, default off). */
+    val removeWatchedFromWatchLater: Boolean
+        get() = _removeWatchedFromWatchLater.value
+
     /** Subtitle text size on the watch page (Medium = the size it always had). */
     val captionTextSize: String get() = _captionTextSize.value
 
@@ -466,6 +471,8 @@ object TubeSettingsStore {
         _hideShortsInFeed.value = sp.getBoolean(K_HIDE_SHORTS_FEED, false)
         _hideLiveInFeed.value = sp.getBoolean(K_HIDE_LIVE_FEED, false)
         _hideWatchedInFeed.value = sp.getBoolean(K_HIDE_WATCHED_FEED, false)
+        _removeWatchedFromWatchLater.value =
+            sp.getBoolean(K_REMOVE_WATCHED_WATCH_LATER, false)
         _captionTextSize.value = sp.getString(K_CAPTION_TEXT_SIZE, CAPTION_SIZE_MEDIUM)
             ?.takeIf { it in CAPTION_SIZE_OPTIONS } ?: CAPTION_SIZE_MEDIUM
         _captionWeight.value = sp.getString(K_CAPTION_WEIGHT, CAPTION_WEIGHT_MEDIUM)
@@ -974,6 +981,13 @@ object TubeSettingsStore {
         if (::sp.isInitialized) sp.edit().putBoolean(K_HIDE_WATCHED_FEED, on).apply()
     }
 
+    fun setRemoveWatchedFromWatchLater(on: Boolean) {
+        _removeWatchedFromWatchLater.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_REMOVE_WATCHED_WATCH_LATER, on).apply()
+        }
+    }
+
     fun setCaptionTextSize(option: String) {
         if (option !in CAPTION_SIZE_OPTIONS) return
         _captionTextSize.value = option
@@ -1149,6 +1163,8 @@ object TubeSettingsStore {
     private const val K_HIDE_SHORTS_FEED = "hide_shorts_feed"
     private const val K_HIDE_LIVE_FEED = "hide_live_feed"
     private const val K_HIDE_WATCHED_FEED = "hide_watched_feed"
+    private const val K_REMOVE_WATCHED_WATCH_LATER =
+        "remove_watched_from_watch_later"
     private const val K_CAPTION_TEXT_SIZE = "caption_text_size"
     private const val K_CAPTION_WEIGHT = "caption_weight"
     private const val K_CAPTION_BACKGROUND = "caption_background"

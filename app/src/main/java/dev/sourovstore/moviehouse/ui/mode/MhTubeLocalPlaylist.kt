@@ -53,7 +53,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import dev.sourovstore.moviehouse.data.TubePlaylistQueue
+import dev.sourovstore.moviehouse.data.TubeLocalPlaylistItem
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
+import dev.sourovstore.moviehouse.data.TubeWatchLaterCleanup
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -325,6 +327,16 @@ fun TubeLocalPlaylistScreen(
     val name = list?.name?.takeIf { it.isNotBlank() }
         ?: nameHint.takeIf { it.isNotBlank() } ?: "Playlist"
     var confirmDelete by remember { mutableStateOf(false) }
+    // Opening Watch Later sweeps out the already-watched ones (Flow),
+    // once per opening, and says so with an Undo.
+    var swept by remember(playlistId) {
+        mutableStateOf<List<TubeLocalPlaylistItem>>(emptyList())
+    }
+    LaunchedEffect(playlistId) {
+        if (playlistId == TubePlaylistStore.WATCH_LATER_ID) {
+            swept = TubeWatchLaterCleanup.sweep()
+        }
+    }
 
     if (confirmDelete) {
         AlertDialog(
@@ -409,6 +421,41 @@ fun TubeLocalPlaylistScreen(
                     modifier = Modifier
                         .clickable { confirmDelete = true }
                         .padding(horizontal = 8.dp, vertical = 8.dp),
+                )
+            }
+        }
+
+        if (swept.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MhCard)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (swept.size == 1) {
+                        "Removed 1 watched video"
+                    } else {
+                        "Removed ${swept.size} watched videos"
+                    },
+                    color = MhTextPrimary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "Undo",
+                    color = MhRed,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clickable {
+                            TubePlaylistStore.restoreItems(swept)
+                            swept = emptyList()
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
         }

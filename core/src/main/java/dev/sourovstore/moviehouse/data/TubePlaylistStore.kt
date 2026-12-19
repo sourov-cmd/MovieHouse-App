@@ -160,6 +160,17 @@ object TubePlaylistStore {
         persist()
     }
 
+    /** Puts removed rows back with their added-at order (the sweep's Undo). */
+    fun restoreItems(restored: List<TubeLocalPlaylistItem>) {
+        val fresh = restored.filter { item ->
+            playlistOf(item.playlistId) != null &&
+                !contains(item.playlistId, item.videoId)
+        }
+        if (fresh.isEmpty()) return
+        items = (items + fresh).sortedBy { it.addedAt }
+        persist()
+    }
+
     /** Every saved video in every list, for the Sync codec's snapshot. */
     fun allItems(): List<TubeLocalPlaylistItem> = items.toList()
 

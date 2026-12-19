@@ -759,6 +759,13 @@ fun TubeSettingsScreen(
                     onChange = { TubeSettingsStore.setShowSavedShortsShelf(it) },
                     enabled = TubeSettingsStore.shortsContent,
                 )
+                TubeSettingsSection("Watch Later")
+                TubeSettingsSwitchRow(
+                    title = "Remove watched videos",
+                    body = "Take videos out of Watch later once you finish them",
+                    checked = TubeSettingsStore.removeWatchedFromWatchLater,
+                    onChange = { TubeSettingsStore.setRemoveWatchedFromWatchLater(it) },
+                )
                 TubeSettingsSection("Home feed")
                 TubeSettingsSwitchRow(
                     title = "Hide Shorts in Home feed",

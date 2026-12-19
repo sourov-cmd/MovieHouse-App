@@ -33,6 +33,9 @@ data class TubeHistoryEntry(
     val channelName: String,
     val thumbnailUrl: String?,
     val watchedAt: Long,
+    /** How far the video was played, and its length; 0 when never measured. */
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
 ) {
     /** As a feed video, so the Library's rows can reuse the feed's row shape. */
     fun toVideo(watchedText: String): TubeVideo = TubeVideo(
@@ -62,15 +65,33 @@ object TubeHistoryStore {
     /** Records a watched video at the front; an old entry for it moves, not duplicates. */
     fun record(videoId: String, title: String, channelName: String, thumbnailUrl: String?) {
         if (videoId.isBlank()) return
+        val before = history.firstOrNull { it.videoId == videoId }
         val entry = TubeHistoryEntry(
             videoId = videoId,
             title = title.ifBlank { "Untitled video" },
             channelName = channelName,
             thumbnailUrl = thumbnailUrl?.takeIf { it.isNotBlank() },
             watchedAt = System.currentTimeMillis(),
+            positionMs = before?.positionMs ?: 0L,
+            durationMs = before?.durationMs ?: 0L,
         )
         history = (listOf(entry) + history.filterNot { it.videoId == videoId })
             .take(MAX)
+        persist()
+    }
+
+    /** Notes how far [videoId] has been played; the row keeps its place. */
+    fun updateProgress(videoId: String, positionMs: Long, durationMs: Long) {
+        if (positionMs <= 0L || durationMs <= 0L) return
+        val row = history.firstOrNull { it.videoId == videoId } ?: return
+        if (row.positionMs == positionMs && row.durationMs == durationMs) return
+        history = history.map {
+            if (it.videoId == videoId) {
+                it.copy(positionMs = positionMs, durationMs = durationMs)
+            } else {
+                it
+            }
+        }
         persist()
     }
 
@@ -120,12 +141,16 @@ object TubeHistoryStore {
     }
 
     private fun encode(e: TubeHistoryEntry): String =
-        listOf(e.videoId, e.title, e.channelName, e.thumbnailUrl ?: "", e.watchedAt.toString())
-            .joinToString(SEP)
+        listOf(
+            e.videoId, e.title, e.channelName, e.thumbnailUrl ?: "",
+            e.watchedAt.toString(), e.positionMs.toString(),
+            e.durationMs.toString(),
+        ).joinToString(SEP)
 
     private fun decode(raw: String): TubeHistoryEntry? {
         val parts = raw.split(SEP)
-        if (parts.size != 5) return null
+        // Rows written before progress was kept carry five fields.
+        if (parts.size != 5 && parts.size != 7) return null
         val at = parts[4].toLongOrNull() ?: return null
         return TubeHistoryEntry(
             videoId = parts[0],
@@ -133,6 +158,8 @@ object TubeHistoryStore {
             channelName = parts[2],
             thumbnailUrl = parts[3].takeIf { it.isNotBlank() },
             watchedAt = at,
+            positionMs = parts.getOrNull(5)?.toLongOrNull() ?: 0L,
+            durationMs = parts.getOrNull(6)?.toLongOrNull() ?: 0L,
         )
     }
 

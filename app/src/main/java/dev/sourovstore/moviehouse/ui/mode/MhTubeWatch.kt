@@ -196,6 +196,7 @@ import dev.sourovstore.moviehouse.data.TubeTitledTranslation
 import dev.sourovstore.moviehouse.data.splitTitle
 import dev.sourovstore.moviehouse.data.tubeTitledText
 import dev.sourovstore.moviehouse.data.tubeTranslateText
+import dev.sourovstore.moviehouse.data.TubeWatchLaterCleanup
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.TubeStream
 import dev.sourovstore.moviehouse.data.TubeVideo
@@ -923,6 +924,11 @@ fun TubeWatchScreen(
             override fun onIsPlayingChanged(v: Boolean) { isPlaying = v }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
+                if (state == Player.STATE_ENDED) {
+                    // Played to its end: it leaves Watch Later when the
+                    // viewer turned that on (Flow), autoplay or not.
+                    TubeWatchLaterCleanup.onFinished(videoId)
+                }
                 if (state == Player.STATE_ENDED && !endedFired) {
                     // A playlist queue plays through in order whether
                     // or not autoplay-next is on; without a queue, the
@@ -988,10 +994,22 @@ fun TubeWatchScreen(
     // The clock under the picture: position and length, refreshed twice a second.
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
+    var progressSavedAt by remember(videoId) { mutableLongStateOf(0L) }
     LaunchedEffect(player, isPlaying) {
         while (true) {
             positionMs = player.currentPosition.coerceAtLeast(0)
             durationMs = player.duration.coerceAtLeast(0)
+            // The kept progress feeds the Watch Later sweep; saving it
+            // every tick would rewrite the store twice a second, so it
+            // lands every five seconds of play and at the watched line.
+            if (durationMs > 0 && positionMs > 0 &&
+                (positionMs - progressSavedAt >= 5_000 ||
+                    TubeWatchLaterCleanup.isWatched(positionMs, durationMs))
+            ) {
+                progressSavedAt = positionMs
+                TubeHistoryStore.updateProgress(videoId, positionMs, durationMs)
+                TubeWatchLaterCleanup.onProgress(videoId, positionMs, durationMs)
+            }
             delay(500)
         }
     }
