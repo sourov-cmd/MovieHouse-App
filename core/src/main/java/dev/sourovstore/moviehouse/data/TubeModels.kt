@@ -258,6 +258,46 @@ data class TubeStream(
                 label
             }
         }
+
+    /**
+     * The codec this stream is, named as Flow names it in its quality
+     * list (AV1, VP9, VP8, HEVC, H264), read from the mime type.
+     */
+    val codecLabel: String
+        get() {
+            val mime = mimeType.lowercase()
+            return when {
+                "av01" in mime || "av1" in mime -> "AV1"
+                "vp09" in mime || "vp9" in mime -> "VP9"
+                "vp08" in mime || "vp8" in mime -> "VP8"
+                "hev1" in mime || "hvc1" in mime || "hevc" in mime -> "HEVC"
+                else -> "H264"
+            }
+        }
+
+    /** Flow's playback order inside one height: H264, VP9, VP8, HEVC, AV1. */
+    val codecRank: Int
+        get() = when (codecLabel) {
+            "H264" -> 0
+            "VP9" -> 1
+            "VP8" -> 2
+            "HEVC" -> 3
+            "AV1" -> 4
+            else -> 5
+        }
+
+    /**
+     * One quality-list choice as Flow prints it: height (with frame
+     * rate), then codec, then HDR when the form is HDR — "1080p60 VP9",
+     * "2160p VP9 HDR" — so codec forms at one height stand apart.
+     */
+    val qualityOptionLabel: String
+        get() {
+            val label = (qualityLabel?.takeIf { it.isNotBlank() }
+                ?: "${height}p")
+                .replace(Regex("(?i)\\s*HDR\\s*$"), "")
+            return "$label $codecLabel" + if (isHdr) " HDR" else ""
+        }
 }
 
 /** One caption track the player answer offers (a language, auto-made or not). */

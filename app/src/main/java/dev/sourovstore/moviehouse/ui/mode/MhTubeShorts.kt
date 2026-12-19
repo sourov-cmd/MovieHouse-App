@@ -1365,7 +1365,7 @@ private fun TubeShortPage(
                         val stream = next.value.maxByOrNull { it.bitrate }
                         if (stream != null) {
                             qualityHeight = next.key
-                            qualityPickedLabel = stream.qualityDisplayLabel
+                            qualityPickedLabel = stream.qualityOptionLabel
                             val at = player.currentPosition
                             tubeMediaSource(pb, stream, captionTrack)?.let { source ->
                                 player.setMediaSource(source, at)

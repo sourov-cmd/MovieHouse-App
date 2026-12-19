@@ -1318,9 +1318,10 @@ fun TubeWatchScreen(
         .sortedWith(
             compareByDescending<TubeStream> { it.height }
                 .thenBy { it.isHdr }
+                .thenBy { it.codecRank }
                 .thenByDescending { it.bitrate },
         )
-        .distinctBy { it.qualityLabel to it.isHdr }
+        .distinctBy { Triple(it.qualityLabel, it.codecLabel, it.isHdr) }
     fun cycleQuality() {
         if (qualityStreams.isEmpty()) return
         val idx = qualityStreams.indexOfFirst {
@@ -2094,7 +2095,7 @@ fun TubeWatchScreen(
                         )
                         TubeFullscreenSettingsPanel(
                             qualityLabels = listOf("Auto") +
-                                qualityStreams.map { it.qualityDisplayLabel },
+                                qualityStreams.map { it.qualityOptionLabel },
                             qualityIndex = if (chosenQuality == null) {
                                 0
                             } else {
@@ -3843,19 +3844,20 @@ private fun TubeQualityRow(
 ) {
     Row(Modifier.fillMaxWidth()) {
         TubeQualityChip(label = "Auto", selected = chosen == null) { onPick(null) }
-        // One chip per quality form: streams at one height are one chip,
-        // but its SDR and HDR forms stand apart, SDR first, each chip
-        // carrying the best-bitrate stream of its form.
+        // One chip per quality form: codec forms at one height stand
+        // apart like Flow's list (H264, VP9, AV1), SDR before HDR,
+        // each chip carrying the best-bitrate stream of its form.
         qualities.filter { it.qualityLabel != null }
             .sortedWith(
                 compareByDescending<TubeStream> { it.height }
                     .thenBy { it.isHdr }
+                    .thenBy { it.codecRank }
                     .thenByDescending { it.bitrate },
             )
-            .distinctBy { it.qualityLabel to it.isHdr }
+            .distinctBy { Triple(it.qualityLabel, it.codecLabel, it.isHdr) }
             .forEach { stream ->
             TubeQualityChip(
-                label = stream.qualityDisplayLabel,
+                label = stream.qualityOptionLabel,
                 selected = chosen?.itag == stream.itag,
             ) { onPick(stream) }
         }
