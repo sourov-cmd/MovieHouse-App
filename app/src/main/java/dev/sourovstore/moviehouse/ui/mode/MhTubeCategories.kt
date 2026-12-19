@@ -3,10 +3,18 @@ package dev.sourovstore.moviehouse.ui.mode
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +33,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +71,7 @@ import dev.sourovstore.moviehouse.data.TubeHiddenRows
 import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeMusicHome
 import dev.sourovstore.moviehouse.data.TubeMusicShelf
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -238,6 +248,7 @@ fun TubeCategoriesScreen(
     var gridLoading by remember(selected) { mutableStateOf(false) }
     var gridPaging by remember(selected) { mutableStateOf(false) }
     var gridFailed by remember(selected) { mutableStateOf(false) }
+    var gridPagingFailed by remember(selected) { mutableStateOf(false) }
     BackHandler(enabled = openShelf != null) { openShelf = null }
 
     // The last row hide, for the Undo bar under the list. It stands a
@@ -313,11 +324,14 @@ fun TubeCategoriesScreen(
         val token = gridContinuation ?: return
         if (gridPaging || gridLoading || gridItems.isEmpty()) return
         gridPaging = true
+        gridPagingFailed = false
         val feed = TubeClient.channelMore(token)
         if (feed != null) {
             val have = gridItems.map { it.key() }.toSet()
             gridItems = gridItems + feed.items.filterNot { it.key() in have }
             gridContinuation = feed.continuation
+        } else {
+            gridPagingFailed = true
         }
         gridPaging = false
     }
@@ -375,14 +389,22 @@ fun TubeCategoriesScreen(
         TubeCategoriesMemory.scrollIndex = listState.firstVisibleItemIndex
         TubeCategoriesMemory.scrollOffset = listState.firstVisibleItemScrollOffset
     }
+    val categoriesGridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = TubeCategoriesMemory.scrollIndex,
+        initialFirstVisibleItemScrollOffset = TubeCategoriesMemory.scrollOffset,
+    )
+    // Which shelves stand expanded past their preview (Flow's expander).
+    var expandedShelves by remember(selected) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
     // One page ahead of the finger, on a video destination only — the
     // Music charts page with a Load more button instead.
-    LaunchedEffect(listState, items.size, posts.size, selected) {
+    LaunchedEffect(categoriesGridState, items.size, posts.size, selected) {
         snapshotFlow {
-            listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-        }.collect { last ->
-            val rows = items.size + posts.size
-            if (selected != TubeCategory.MUSIC && rows > 0 && last >= rows - 3) {
+            val info = categoriesGridState.layoutInfo
+            (info.visibleItemsInfo.lastOrNull()?.index ?: 0) to info.totalItemsCount
+        }.collect { (last, total) ->
+            if (selected != TubeCategory.MUSIC && total > 0 && last >= total - 4) {
                 loadMoreExplore()
             }
         }
@@ -395,6 +417,7 @@ fun TubeCategoriesScreen(
     LaunchedEffect(selected) {
         if (previousSelected != null && previousSelected != selected) {
             listState.scrollToItem(0)
+            categoriesGridState.scrollToItem(0)
         }
         previousSelected = selected
     }
@@ -423,7 +446,33 @@ fun TubeCategoriesScreen(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            // Flow's view toggle: thumbnail-left rows, or cards. It
+            // governs the shelf see-all grid and the loading skeleton;
+            // the shelf page itself follows the feed columns.
+            IconButton(
+                onClick = {
+                    TubeSettingsStore.setCategoriesListView(
+                        !TubeSettingsStore.categoriesListView,
+                    )
+                },
+            ) {
+                Icon(
+                    imageVector = if (TubeSettingsStore.categoriesListView) {
+                        Icons.Filled.GridView
+                    } else {
+                        Icons.Filled.ViewList
+                    },
+                    contentDescription = if (TubeSettingsStore.categoriesListView) {
+                        "Switch to grid view"
+                    } else {
+                        "Switch to list view"
+                    },
+                    tint = MhTextPrimary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
 
         // The destinations: one pill each, the picked one in the Tube blue.
@@ -513,6 +562,8 @@ fun TubeCategoriesScreen(
                         displayedGridItems.isEmpty(),
                     loading = gridLoading,
                     paging = gridPaging,
+                    pagingFailed = gridPagingFailed,
+                    isListView = TubeSettingsStore.categoriesListView,
                     failed = gridFailed,
                     hasMore = gridContinuation != null,
                     onRetry = { scope.launch { openShelf?.let { loadShelfGrid(it) } } },
@@ -522,7 +573,13 @@ fun TubeCategoriesScreen(
                     onOpenPlaylist = onOpenPlaylist,
                     onHideNotice = { hiddenNotice = it },
                 )
-                isLoading && isEmpty -> CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+                isLoading && isEmpty -> if (isMusic) {
+                    TubeRowSkeleton(Modifier.fillMaxSize())
+                } else if (TubeSettingsStore.categoriesListView) {
+                    TubeListRowSkeleton(Modifier.fillMaxSize())
+                } else {
+                    TubeFeedSkeleton(Modifier.fillMaxSize())
+                }
                 isFailed && isEmpty -> TubeCategoriesError(
                     onRetry = {
                         scope.launch {
@@ -604,156 +661,289 @@ fun TubeCategoriesScreen(
                     }
                     item { Spacer(Modifier.height(8.dp)) }
                 }
-                else -> LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    // The destination's own sub-tabs (News): the answer
-                    // marks the selected one; a tap re-browses with that
-                    // tab's browse id and params.
-                    if (tabs.size > 1) {
-                        item {
-                            LazyRow(modifier = Modifier.fillMaxWidth()) {
-                                items(tabs, key = { it.title }) { tab ->
-                                    val picked = tab.selected
-                                    Box(
-                                        Modifier
-                                            .padding(start = 12.dp, top = 4.dp, bottom = 8.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(if (picked) MhTubeAccent else MhCard)
-                                            .clickable {
-                                                scope.launch {
-                                                    loadExplore(tab.browseId ?: selected.browseId, tab.params)
-                                                }
-                                            }
-                                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = tab.title,
-                                            color = if (picked) Color.White else MhTextPrimary,
-                                            fontSize = 13.sp,
-                                            fontWeight = if (picked) FontWeight.Bold else FontWeight.Normal,
-                                        )
-                                    }
-                                }
-                                item { Spacer(Modifier.width(12.dp)) }
-                            }
-                        }
-                    }
-                    if (isHiddenEmpty) {
-                        item(key = "hidden-empty") {
-                            TubeHiddenEmpty(
-                                canLoadMore = continuation != null,
-                                paging = paging,
-                                onLoadMore = {
-                                    scope.launch { loadMoreExplore() }
-                                },
-                            )
-                        }
-                    }
-                    // The answer's shelves under their own titles, each
-                    // with its See all where the answer published one.
-                    displayedShelves.forEachIndexed { shelfIndex, shelf ->
-                        if (!shelf.title.isNullOrBlank() || shelf.moreParams != null ||
-                            shelf.moreBrowseId?.startsWith("VL") == true
-                        ) {
-                            item(key = "shelf-head:$shelfIndex") {
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = shelf.title.orEmpty(),
-                                        color = MhTextPrimary,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    val playlistDoor = shelf.moreBrowseId
-                                        ?.takeIf { it.startsWith("VL") }
-                                        ?.removePrefix("VL")
-                                    if (playlistDoor != null || shelf.moreParams != null) {
-                                        Text(
-                                            text = "See all",
-                                            color = MhTubeAccent,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
+                else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                    // Flow's shelf page: the feed plan's columns (the
+                    // Home columns choice), each shelf previewing four
+                    // rows on a phone or two grid rows wider, the rest
+                    // behind the expander chevron. Shelf rows stand
+                    // thumbnail-left; grid cells stand as cards, a
+                    // partial row's trailing cards full-row.
+                    val plan = tubeFeedGridPlan(
+                        widthDp = maxWidth.value,
+                        listMode = false,
+                        spansOwnRow = emptyList(),
+                        includeLastRun = true,
+                    )
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(plan.columns),
+                        state = categoriesGridState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(
+                            if (plan.columns > 1) plan.rowSpacingDp.dp else 0.dp,
+                        ),
+                    ) {
+                        if (tabs.size > 1) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                LazyRow(modifier = Modifier.fillMaxWidth()) {
+                                    items(tabs, key = { it.title }) { tab ->
+                                        val picked = tab.selected
+                                        Box(
+                                            Modifier
+                                                .padding(top = 4.dp, bottom = 8.dp, end = 12.dp)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(if (picked) MhTubeAccent else MhCard)
                                                 .clickable {
-                                                    if (playlistDoor != null) {
-                                                        onOpenPlaylist(
-                                                            playlistDoor,
-                                                            shelf.title.orEmpty(),
-                                                        )
-                                                    } else {
-                                                        scope.launch { loadShelfGrid(shelf) }
+                                                    scope.launch {
+                                                        loadExplore(tab.browseId ?: selected.browseId, tab.params)
                                                     }
                                                 }
-                                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                                        )
+                                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = tab.title,
+                                                color = if (picked) Color.White else MhTextPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = if (picked) FontWeight.Bold else FontWeight.Normal,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                        items(shelf.items, key = { "shelf:$shelfIndex:" + it.key() }) { item ->
-                            TubeCategoryRow(
-                                item, onOpenVideo, onOpenChannel, onOpenPlaylist,
-                            ) { hiddenNotice = it }
-                        }
-                    }
-                    // Rows served outside any shelf, and later pages:
-                    // after the shelves, never a second copy of a shelf row.
-                    items(
-                        displayedLoose,
-                        key = { it.key() },
-                    ) { item ->
-                        TubeCategoryRow(
-                            item, onOpenVideo, onOpenChannel, onOpenPlaylist,
-                        ) { hiddenNotice = it }
-                    }
-                    if (displayedPosts.isNotEmpty()) {
-                        item(key = "posts-heading") {
-                            Text(
-                                text = "Community posts",
-                                color = MhTextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            )
-                        }
-                        items(displayedPosts, key = { "post:" + it.id }) { post ->
-                            TubePostCard(
-                                post = post,
-                                onOpenPost = { onOpenPost(post.id) },
-                                onOpenVideo = onOpenVideo,
-                                onOpenPlaylist = onOpenPlaylist,
-                                onOpenChannel = onOpenChannel,
-                            )
-                        }
-                    }
-                    if (paging) {
-                        item {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 14.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                CircularProgressIndicator(
-                                    color = MhTubeAccent,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(18.dp),
+                        if (isHiddenEmpty) {
+                            item(key = "hidden-empty", span = { GridItemSpan(maxLineSpan) }) {
+                                TubeHiddenEmpty(
+                                    canLoadMore = continuation != null,
+                                    paging = paging,
+                                    onLoadMore = {
+                                        scope.launch { loadMoreExplore() }
+                                    },
                                 )
                             }
                         }
+                        displayedShelves.forEachIndexed { shelfIndex, shelf ->
+                            val shelfKey = "$shelfIndex:${shelf.title}"
+                            val playlistDoor = shelf.moreBrowseId
+                                ?.takeIf { it.startsWith("VL") }
+                                ?.removePrefix("VL")
+                            val hasDoor = playlistDoor != null || shelf.moreParams != null
+                            if (!shelf.title.isNullOrBlank() || hasDoor) {
+                                item(
+                                    key = "shelf-head:$shelfKey",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .then(
+                                                if (hasDoor) {
+                                                    Modifier.clickable {
+                                                        if (playlistDoor != null) {
+                                                            onOpenPlaylist(
+                                                                playlistDoor,
+                                                                shelf.title.orEmpty(),
+                                                            )
+                                                        } else {
+                                                            scope.launch { loadShelfGrid(shelf) }
+                                                        }
+                                                    }
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
+                                            .padding(horizontal = 4.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            text = shelf.title.orEmpty(),
+                                            color = MhTextPrimary,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (hasDoor) {
+                                            Icon(
+                                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = MhTextSecondary,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            val previewCount = if (
+                                plan.columns > 1 && shelf.items.size > 1
+                            ) {
+                                plan.columns * 2
+                            } else {
+                                4
+                            }
+                            val expanded = shelfKey in expandedShelves
+                            val visible = if (expanded) {
+                                shelf.items
+                            } else {
+                                shelf.items.take(previewCount)
+                            }
+                            val partial = tubePartialRows(
+                                visible.map { it is TubeFeedItem.Channel },
+                                plan.columns,
+                                includeLastRun = true,
+                            )
+                            gridItemsIndexed(
+                                visible,
+                                key = { _, item -> "shelf:$shelfKey:" + item.key() },
+                                span = { index, item ->
+                                    if (
+                                        plan.columns > 1 &&
+                                        item !is TubeFeedItem.Channel &&
+                                        index !in partial
+                                    ) {
+                                        GridItemSpan(1)
+                                    } else {
+                                        GridItemSpan(maxLineSpan)
+                                    }
+                                },
+                            ) { index, item ->
+                                TubeCategoryShelfItem(
+                                    item = item,
+                                    gridCard = plan.columns > 1 &&
+                                        index !in partial,
+                                    thumbnailWidthDp = plan.listThumbnailWidthDp,
+                                    onOpenVideo = onOpenVideo,
+                                    onOpenChannel = onOpenChannel,
+                                    onOpenPlaylist = onOpenPlaylist,
+                                    onHideNotice = { hiddenNotice = it },
+                                )
+                            }
+                            if (shelf.items.size > previewCount) {
+                                item(
+                                    key = "shelf-expander:$shelfKey",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    Box(
+                                        Modifier.fillMaxWidth(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        IconButton(
+                                            onClick = {
+                                                expandedShelves = if (expanded) {
+                                                    expandedShelves - shelfKey
+                                                } else {
+                                                    expandedShelves + shelfKey
+                                                }
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = if (expanded) {
+                                                    Icons.Rounded.KeyboardArrowUp
+                                                } else {
+                                                    Icons.Rounded.KeyboardArrowDown
+                                                },
+                                                contentDescription = if (expanded) {
+                                                    "Show less"
+                                                } else {
+                                                    "Show more"
+                                                },
+                                                tint = MhTextSecondary,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (plan.columns == 1) {
+                                item(
+                                    key = "shelf-gap:$shelfKey",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) { Spacer(Modifier.height(12.dp)) }
+                            }
+                        }
+                        // Rows served outside any shelf, and later pages:
+                        // after the shelves, never a second copy of a shelf row.
+                        val loosePartial = tubePartialRows(
+                            displayedLoose.map { it is TubeFeedItem.Channel },
+                            plan.columns,
+                            includeLastRun = continuation == null,
+                        )
+                        gridItemsIndexed(
+                            displayedLoose,
+                            key = { _, item -> item.key() },
+                            span = { index, item ->
+                                if (
+                                    plan.columns > 1 &&
+                                    item !is TubeFeedItem.Channel &&
+                                    index !in loosePartial
+                                ) {
+                                    GridItemSpan(1)
+                                } else {
+                                    GridItemSpan(maxLineSpan)
+                                }
+                            },
+                        ) { index, item ->
+                            TubeCategoryShelfItem(
+                                item = item,
+                                gridCard = plan.columns > 1 &&
+                                    index !in loosePartial,
+                                thumbnailWidthDp = plan.listThumbnailWidthDp,
+                                onOpenVideo = onOpenVideo,
+                                onOpenChannel = onOpenChannel,
+                                onOpenPlaylist = onOpenPlaylist,
+                                onHideNotice = { hiddenNotice = it },
+                            )
+                        }
+                        if (displayedPosts.isNotEmpty()) {
+                            item(
+                                key = "posts-heading",
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) {
+                                Text(
+                                    text = "Community posts",
+                                    color = MhTextPrimary,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(
+                                        horizontal = 4.dp, vertical = 8.dp,
+                                    ),
+                                )
+                            }
+                            gridItems(
+                                displayedPosts,
+                                key = { "post:" + it.id },
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) { post ->
+                                TubePostCard(
+                                    post = post,
+                                    onOpenPost = { onOpenPost(post.id) },
+                                    onOpenVideo = onOpenVideo,
+                                    onOpenPlaylist = onOpenPlaylist,
+                                    onOpenChannel = onOpenChannel,
+                                )
+                            }
+                        }
+                        if (paging) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 14.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = MhTubeAccent,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
-                    item { Spacer(Modifier.height(8.dp)) }
                 }
             }
         }
@@ -866,10 +1056,74 @@ private fun TubeCategoryRow(
 }
 
 /**
- * One shelf's see-all grid: two columns of video cards, paging by the
- * answer's continuation token as the finger nears the end. A channel or
- * playlist row spans both columns in its usual row shape. Loading,
- * failed-with-Retry and answered-but-empty all say so plainly.
+ * One shelf-page item: a card in a grid cell, else Flow's shelf row —
+ * thumbnail left at the plan's width, words beside it — with the local
+ * hide menu kept. Channel rows always stand full-row.
+ */
+@Composable
+private fun TubeCategoryShelfItem(
+    item: TubeFeedItem,
+    gridCard: Boolean,
+    thumbnailWidthDp: Int,
+    onOpenVideo: (videoId: String, title: String) -> Unit,
+    onOpenChannel: (channelId: String, name: String) -> Unit,
+    onOpenPlaylist: (playlistId: String, title: String) -> Unit,
+    onHideNotice: (TubeHiddenNotice) -> Unit,
+) {
+    when (item) {
+        is TubeFeedItem.Video -> if (gridCard) {
+            TubeShelfGridCard(item.video, onHideNotice = onHideNotice) {
+                onOpenVideo(item.video.videoId, item.video.title)
+            }
+        } else {
+            TubeCategoryListRow(item.video, thumbnailWidthDp, onHideNotice) {
+                onOpenVideo(item.video.videoId, item.video.title)
+            }
+        }
+        is TubeFeedItem.Playlist -> if (gridCard) {
+            TubeSearchPlaylistCard(item.playlist) {
+                onOpenPlaylist(item.playlist.playlistId, item.playlist.title)
+            }
+        } else {
+            TubePlaylistRow(item.playlist) {
+                onOpenPlaylist(item.playlist.playlistId, item.playlist.title)
+            }
+        }
+        else -> TubeCategoryRow(
+            item, onOpenVideo, onOpenChannel, onOpenPlaylist, onHideNotice,
+        )
+    }
+}
+
+/** A thumbnail-left video row with the hide menu beside the words. */
+@Composable
+private fun TubeCategoryListRow(
+    video: TubeVideo,
+    thumbnailWidthDp: Int,
+    onHideNotice: (TubeHiddenNotice) -> Unit,
+    onOpen: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Box(Modifier.weight(1f)) {
+            TubeSearchListRow(video, thumbnailWidthDp, onOpen)
+        }
+        TubeHideMenuButton(
+            videoId = video.videoId,
+            channelId = video.channelId,
+            channelName = video.channelName,
+            onHideNotice = onHideNotice,
+        )
+    }
+}
+
+/**
+ * One shelf's see-all page, paged by the answer's continuation token
+ * as the finger nears the end, laid out by the feed plan the way Flow
+ * lays its category grid out: cards in the plan's columns, or
+ * thumbnail-left rows when the view toggle says list (a partial row's
+ * trailing cards stand full-row; channel rows span). Loading shows
+ * the skeleton in the standing shape; failed and empty say so plainly;
+ * the foot is the shared paging footer.
  */
 @Composable
 private fun TubeShelfGrid(
@@ -877,6 +1131,8 @@ private fun TubeShelfGrid(
     allHidden: Boolean,
     loading: Boolean,
     paging: Boolean,
+    pagingFailed: Boolean,
+    isListView: Boolean,
     failed: Boolean,
     hasMore: Boolean,
     onRetry: () -> Unit,
@@ -887,8 +1143,11 @@ private fun TubeShelfGrid(
     onHideNotice: (TubeHiddenNotice) -> Unit,
 ) {
     when {
-        loading && items.isEmpty() && !allHidden ->
-            CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+        loading && items.isEmpty() && !allHidden -> if (isListView) {
+            TubeListRowSkeleton(Modifier.fillMaxSize())
+        } else {
+            TubeFeedSkeleton(Modifier.fillMaxSize())
+        }
         failed && items.isEmpty() && !allHidden ->
             TubeCategoriesError(onRetry = onRetry)
         allHidden -> TubeHiddenEmpty(
@@ -914,7 +1173,13 @@ private fun TubeShelfGrid(
                 textAlign = TextAlign.Center,
             )
         }
-        else -> {
+        else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+            val plan = tubeFeedGridPlan(
+                widthDp = maxWidth.value,
+                listMode = isListView,
+                spansOwnRow = items.map { it is TubeFeedItem.Channel },
+                includeLastRun = !hasMore,
+            )
             val gridState = rememberLazyGridState()
             LaunchedEffect(gridState, items.size, hasMore) {
                 snapshotFlow {
@@ -926,48 +1191,89 @@ private fun TubeShelfGrid(
                 }
             }
             LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
+                columns = GridCells.Fixed(plan.columns),
                 state = gridState,
                 modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = if (plan.dense) 4.dp else 12.dp,
+                    end = if (plan.dense) 4.dp else 12.dp,
+                    top = 4.dp,
+                    bottom = 8.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(
+                    if (plan.dense) 8.dp else 12.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(plan.rowSpacingDp.dp),
             ) {
-                gridItems(
+                gridItemsIndexed(
                     items,
-                    key = { it.key() },
-                    span = { item ->
-                        if (item is TubeFeedItem.Video) GridItemSpan(1)
-                        else GridItemSpan(2)
-                    },
-                ) { item ->
-                    when (item) {
-                        is TubeFeedItem.Video -> TubeShelfGridCard(
-                            item.video,
-                            onHideNotice = onHideNotice,
+                    key = { _, item -> item.key() },
+                    span = { index, item ->
+                        if (
+                            item is TubeFeedItem.Channel ||
+                            index in plan.partialRows
                         ) {
-                            onOpenVideo(item.video.videoId, item.video.title)
+                            GridItemSpan(maxLineSpan)
+                        } else {
+                            GridItemSpan(1)
                         }
+                    },
+                ) { index, item ->
+                    when (item) {
+                        is TubeFeedItem.Video -> when {
+                            plan.isListCard(index) -> TubeCategoryListRow(
+                                item.video,
+                                plan.listThumbnailWidthDp,
+                                onHideNotice,
+                            ) {
+                                onOpenVideo(item.video.videoId, item.video.title)
+                            }
+                            plan.columns == 1 -> TubeVideoRow(
+                                item.video,
+                                onOpenChannel = {
+                                    onOpenChannel(it.channelId, it.name)
+                                },
+                                onHideNotice = onHideNotice,
+                            ) {
+                                onOpenVideo(item.video.videoId, item.video.title)
+                            }
+                            else -> TubeShelfGridCard(
+                                item.video,
+                                onHideNotice = onHideNotice,
+                            ) {
+                                onOpenVideo(item.video.videoId, item.video.title)
+                            }
+                        }
+                        is TubeFeedItem.Playlist ->
+                            if (plan.isListCard(index) || plan.columns == 1) {
+                                TubePlaylistRow(item.playlist) {
+                                    onOpenPlaylist(
+                                        item.playlist.playlistId,
+                                        item.playlist.title,
+                                    )
+                                }
+                            } else {
+                                TubeSearchPlaylistCard(item.playlist) {
+                                    onOpenPlaylist(
+                                        item.playlist.playlistId,
+                                        item.playlist.title,
+                                    )
+                                }
+                            }
                         else -> TubeCategoryRow(
                             item, onOpenVideo, onOpenChannel, onOpenPlaylist,
                             onHideNotice,
                         )
                     }
                 }
-                if (paging) {
-                    item(span = { GridItemSpan(2) }) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 14.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(
-                                color = MhTubeAccent,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    TubePagingFooter(
+                        paging = paging,
+                        pagingFailed = pagingFailed,
+                        endReached = !hasMore,
+                        onRetry = onLoadMore,
+                    )
                 }
-                item(span = { GridItemSpan(2) }) { Spacer(Modifier.height(8.dp)) }
             }
         }
     }
