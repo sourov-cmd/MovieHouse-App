@@ -203,6 +203,7 @@ import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.data.tubeLikeCountText
 import dev.sourovstore.moviehouse.download.DownloadMeta
 import dev.sourovstore.moviehouse.download.Downloads
+import dev.sourovstore.moviehouse.download.TubeDecoderCheck
 import dev.sourovstore.moviehouse.download.TubeDownloads
 import dev.sourovstore.moviehouse.ui.common.PauseWhenAway
 import dev.sourovstore.moviehouse.ui.player.Pip
@@ -1115,7 +1116,7 @@ fun TubeWatchScreen(
                 context, it, TubeDownloads.savedSubtitle(context, videoId),
             )
         }
-            ?: tubeMediaSource(pb, chosenQuality, captionTrack)) ?: run {
+            ?: tubeMediaSource(pb, chosenQuality, captionTrack, context)) ?: run {
             playError = true
             return@LaunchedEffect
         }
@@ -3274,10 +3275,12 @@ fun TubeWatchScreen(
  * identity). Shared with the Shorts reel, which plays the same
  * answers one short at a time.
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 internal fun tubeMediaSource(
     pb: TubePlayback,
     chosen: TubeStream?,
     caption: TubeCaptionTrack? = null,
+    context: android.content.Context? = null,
 ): androidx.media3.exoplayer.source.MediaSource? {
     val factory = ProgressiveMediaSource.Factory(DefaultHttpDataSource.Factory())
     fun single(url: String) = factory.createMediaSource(MediaItem.fromUri(url))
@@ -3334,7 +3337,16 @@ internal fun tubeMediaSource(
         return DefaultMediaSourceFactory(DefaultHttpDataSource.Factory())
             .createMediaSource(item)
     }
-    val video = chosen ?: pb.bestMuxed
+    // Auto on a screen that cannot show HDR leaves HDR streams for a
+    // manual pick, like Flow's forAuto: tone-mapped down at best,
+    // washed out at worst — unless the video has nothing else. A
+    // picked stream is never filtered.
+    val sdrScreen = chosen == null && context != null &&
+        !TubeDecoderCheck.screenShowsHdr(context)
+    fun autoPick(pool: List<TubeStream>): TubeStream? =
+        (if (sdrScreen) pool.filterNot { it.isHdr }.ifEmpty { pool } else pool)
+            .maxByOrNull { it.height }
+    val video = chosen ?: autoPick(pb.muxedStreams)
     if (video != null && video.playable) {
         val videoSource = picture(video.url!!)
         if (video.isMuxed) return videoSource
@@ -3342,7 +3354,7 @@ internal fun tubeMediaSource(
         return MergingMediaSource(videoSource, single(audio.url!!))
     }
     // No muxed stream at all: best separate picture + sound.
-    val v = pb.bestVideoOnly ?: return null
+    val v = autoPick(pb.videoStreams.filter { !it.isMuxed }) ?: return null
     val videoSource = picture(v.url!!)
     val audio = pb.bestAudio ?: return videoSource
     return MergingMediaSource(videoSource, single(audio.url!!))

@@ -685,7 +685,7 @@ private fun TubeShortPage(
             player.currentPosition
         }
         cueText = ""
-        val source = tubeMediaSource(pb, null, captionTrack) ?: run {
+        val source = tubeMediaSource(pb, null, captionTrack, context) ?: run {
             playError = true
             return@LaunchedEffect
         }

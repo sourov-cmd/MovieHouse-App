@@ -1184,7 +1184,11 @@ object TubeSettingsStore {
      */
     fun preferredStream(pb: TubePlayback): TubeStream? {
         if (preferredQuality == QUALITY_AUTO) return null
-        return pb.videoStreams.firstOrNull { it.qualityLabel == preferredQuality }
+        // The SDR form of the height first: HDR is a manual pick,
+        // never the opening picture (Flow's Auto rule).
+        return pb.videoStreams
+            .sortedBy { it.isHdr }
+            .firstOrNull { it.qualityLabel == preferredQuality }
     }
 
     /** The audio stream the mini player opens: the best, or the lightest when saving data. */

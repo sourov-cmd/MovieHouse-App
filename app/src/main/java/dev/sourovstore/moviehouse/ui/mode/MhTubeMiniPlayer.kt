@@ -249,7 +249,7 @@ fun TubeVideoMiniPlayer(
             val pbDeferred = async { TubeClient.player(target.videoId) }
             val nxDeferred = async { TubeClient.watchNext(target.videoId) }
             val pb = pbDeferred.await()
-            val source = pb?.let { tubeMediaSource(it, null) }
+            val source = pb?.let { tubeMediaSource(it, null, context = context) }
             if (pb == null || source == null) {
                 advancing = false
                 return@launch
