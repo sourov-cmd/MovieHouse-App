@@ -30,6 +30,8 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.StickyNote2
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.outlined.WatchLater
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -292,6 +294,86 @@ fun TubeLibraryScreen(
                                     } else {
                                         onOpenPlaylist(collection.id, collection.title)
                                     }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Watch Later shelf (Flow's order: after Playlists).
+            if (TubeSettingsStore.showWatchLaterShelf) item {
+                val watchLater = TubePlaylistStore.videosOf(
+                    TubePlaylistStore.WATCH_LATER_ID,
+                )
+                TubeLibraryShelfHeader(
+                    icon = Icons.Outlined.WatchLater,
+                    title = "Watch Later",
+                    actionLabel = if (watchLater.isNotEmpty()) "See all" else null,
+                    onAction = {
+                        onOpenLocalPlaylist(
+                            TubePlaylistStore.WATCH_LATER_ID, "Watch Later",
+                        )
+                    },
+                )
+                if (watchLater.isEmpty()) {
+                    TubeLibraryEmptyShelf(
+                        "Save a video to Watch Later and it will stand here.",
+                    )
+                } else {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(watchLater, key = { "wl:" + it.videoId }) { video ->
+                            TubeLibraryVideoCard(
+                                video = video,
+                                subtitle = video.channelName,
+                                onOpen = { onOpenVideo(video) },
+                                onRemove = {
+                                    TubePlaylistStore.remove(
+                                        TubePlaylistStore.WATCH_LATER_ID,
+                                        video.videoId,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Liked videos shelf (Flow's order: before Liked music).
+            if (TubeSettingsStore.showLikedVideosShelf) item {
+                val likedVideos = TubePlaylistStore.videosOf(
+                    TubePlaylistStore.LIKED_VIDEOS_ID,
+                )
+                TubeLibraryShelfHeader(
+                    icon = Icons.Outlined.ThumbUp,
+                    title = "Liked videos",
+                    actionLabel = if (likedVideos.isNotEmpty()) "See all" else null,
+                    onAction = {
+                        onOpenLocalPlaylist(
+                            TubePlaylistStore.LIKED_VIDEOS_ID, "Liked videos",
+                        )
+                    },
+                )
+                if (likedVideos.isEmpty()) {
+                    TubeLibraryEmptyShelf(
+                        "Videos you like on the watch page will collect here.",
+                    )
+                } else {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(likedVideos, key = { "ll:" + it.videoId }) { video ->
+                            TubeLibraryVideoCard(
+                                video = video,
+                                subtitle = video.channelName,
+                                onOpen = { onOpenVideo(video) },
+                                onRemove = {
+                                    dev.sourovstore.moviehouse.data
+                                        .TubeReactionStore.unlike(video.videoId)
                                 },
                             )
                         }

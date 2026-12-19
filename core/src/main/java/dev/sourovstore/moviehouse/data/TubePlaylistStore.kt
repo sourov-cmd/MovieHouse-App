@@ -67,16 +67,31 @@ object TubePlaylistStore {
         sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
         playlists = sp.getStringSet(K_LISTS, emptySet()).orEmpty()
             .mapNotNull { decodeList(it) }
+            .filterNot { isFixedList(it.playlistId) }
             .sortedByDescending { it.createdAt }
             .take(MAX_PLAYLISTS)
         items = sp.getStringSet(K_ITEMS, emptySet()).orEmpty()
             .mapNotNull { decodeItem(it) }
-            .filter { item -> playlists.any { it.playlistId == item.playlistId } }
+            .filter { item ->
+                isFixedList(item.playlistId) ||
+                    playlists.any { it.playlistId == item.playlistId }
+            }
             .sortedBy { it.addedAt }
     }
 
+    /** The fixed lists (Flow's Watch Later and Liked videos): they always
+     * stand, are never created or deleted, and never count among the
+     * viewer's own playlists. Their videos live with the rest. */
+    const val WATCH_LATER_ID = "watch_later"
+    const val LIKED_VIDEOS_ID = "liked_videos"
+
+    fun isFixedList(playlistId: String): Boolean =
+        playlistId == WATCH_LATER_ID || playlistId == LIKED_VIDEOS_ID
+
     fun playlistOf(playlistId: String): TubeLocalPlaylist? =
-        playlists.firstOrNull { it.playlistId == playlistId }
+        tubeFixedListName(playlistId)?.let { name ->
+            TubeLocalPlaylist(playlistId = playlistId, name = name, createdAt = 0L)
+        } ?: playlists.firstOrNull { it.playlistId == playlistId }
 
     /** How many videos a list holds. */
     fun videoCount(playlistId: String): Int = items.count { it.playlistId == playlistId }
@@ -109,8 +124,10 @@ object TubePlaylistStore {
         return list
     }
 
-    /** Deletes a list and every video saved in it. The videos themselves stay watchable. */
+    /** Deletes a list and every video saved in it. The videos themselves stay watchable.
+     * A fixed list (Watch Later, Liked videos) is never deleted. */
     fun delete(playlistId: String) {
+        if (isFixedList(playlistId)) return
         if (playlists.none { it.playlistId == playlistId }) return
         playlists = playlists.filterNot { it.playlistId == playlistId }
         items = items.filterNot { it.playlistId == playlistId }
@@ -158,7 +175,9 @@ object TubePlaylistStore {
         val usedNames = playlists.map { it.name }.toMutableSet()
         val merged = playlists.toMutableList()
         incoming.forEach { list ->
-            if (list.playlistId.isBlank() || list.playlistId in before) return@forEach
+            if (list.playlistId.isBlank() || list.playlistId in before ||
+                isFixedList(list.playlistId)
+            ) return@forEach
             val base = list.name.ifBlank { "Playlist" }
             var name = base
             var suffix = 0
@@ -186,7 +205,8 @@ object TubePlaylistStore {
      * added — the Sync screen's Done summary.
      */
     fun mergeItems(incoming: List<TubeLocalPlaylistItem>): Int {
-        val knownLists = playlists.map { it.playlistId }.toSet()
+        val knownLists = playlists.map { it.playlistId }.toSet() +
+            setOf(WATCH_LATER_ID, LIKED_VIDEOS_ID)
         val before = items.map { it.playlistId to it.videoId }.toSet()
         val merged = (items + incoming.filter {
             it.videoId.isNotBlank() && it.playlistId in knownLists
@@ -250,4 +270,11 @@ object TubePlaylistStore {
     private const val MAX_VIDEOS = 500
     /** A separator no title, channel name or URL carries, between the fields of one entry. */
     private const val SEP = "\u0001"
+}
+
+/** The name a fixed list stands under, or null for the viewer's own lists. */
+fun tubeFixedListName(playlistId: String): String? = when (playlistId) {
+    TubePlaylistStore.WATCH_LATER_ID -> "Watch Later"
+    TubePlaylistStore.LIKED_VIDEOS_ID -> "Liked videos"
+    else -> null
 }

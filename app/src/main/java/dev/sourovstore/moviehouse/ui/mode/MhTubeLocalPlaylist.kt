@@ -108,6 +108,50 @@ fun TubeSaveSheet(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            // Watch Later stands first, always (Flow's Save sheet): the
+            // fixed list, above the viewer's own playlists.
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        if (TubePlaylistStore.contains(
+                                TubePlaylistStore.WATCH_LATER_ID, video.videoId,
+                            )
+                        ) {
+                            TubePlaylistStore.remove(
+                                TubePlaylistStore.WATCH_LATER_ID, video.videoId,
+                            )
+                        } else {
+                            TubePlaylistStore.add(
+                                TubePlaylistStore.WATCH_LATER_ID, video,
+                            )
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Watch Later",
+                        color = MhTextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${TubePlaylistStore.videoCount(TubePlaylistStore.WATCH_LATER_ID)} videos",
+                        color = MhTextSecondary,
+                        fontSize = 12.sp,
+                    )
+                }
+                if (TubePlaylistStore.contains(
+                        TubePlaylistStore.WATCH_LATER_ID, video.videoId,
+                    )
+                ) {
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = MhTubeAccent, modifier = Modifier.size(20.dp))
+                }
+            }
             if (lists.isEmpty()) {
                 Text(
                     text = "No playlists yet — create one below.",
@@ -356,7 +400,7 @@ fun TubeLocalPlaylistScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (list != null) {
+            if (list != null && !TubePlaylistStore.isFixedList(playlistId)) {
                 Text(
                     text = "Delete playlist",
                     color = MhRed,
@@ -424,14 +468,27 @@ fun TubeLocalPlaylistScreen(
                     modifier = Modifier.padding(horizontal = 32.dp),
                 ) {
                     Text(
-                        text = "No videos in this playlist yet",
+                        text = when (playlistId) {
+                            TubePlaylistStore.WATCH_LATER_ID ->
+                                "Nothing saved for later yet"
+                            TubePlaylistStore.LIKED_VIDEOS_ID ->
+                                "No liked videos yet"
+                            else -> "No videos in this playlist yet"
+                        },
                         color = MhTextPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Save videos from the watch page and they will appear here.",
+                        text = when (playlistId) {
+                            TubePlaylistStore.WATCH_LATER_ID ->
+                                "Save a video to Watch Later and it will stand here."
+                            TubePlaylistStore.LIKED_VIDEOS_ID ->
+                                "Videos you like on the watch page will collect here."
+                            else ->
+                                "Save videos from the watch page and they will appear here."
+                        },
                         color = MhTextSecondary,
                         fontSize = 14.sp,
                         textAlign = TextAlign.Center,
@@ -453,7 +510,16 @@ fun TubeLocalPlaylistScreen(
                                 )
                                 onOpenVideo(video.videoId, video.title)
                             },
-                            onRemove = { TubePlaylistStore.remove(playlistId, video.videoId) },
+                            onRemove = {
+                                // Taking a video out of Liked videos is
+                                // taking its like back (Flow).
+                                if (playlistId == TubePlaylistStore.LIKED_VIDEOS_ID) {
+                                    dev.sourovstore.moviehouse.data.TubeReactionStore
+                                        .unlike(video.videoId)
+                                } else {
+                                    TubePlaylistStore.remove(playlistId, video.videoId)
+                                }
+                            },
                         )
                     }
                     item { Spacer(Modifier.height(8.dp)) }

@@ -145,6 +145,8 @@ internal object TubeMusicMemory {
     /** A song a YouTube Music link asked for (video id, queue list id),
      * waiting for the Music screen to open it in the player (Flow). */
     var pendingSong by mutableStateOf<Pair<String, String?>?>(null)
+    /** An LM link asked for the Liked music page (Flow). */
+    var pendingLikedMusic by mutableStateOf(false)
     private var epoch: Int = -1
 
     /** A language/country switch drops the held home and search. */
@@ -228,6 +230,15 @@ fun TubeMusicScreen(
     val savedCollections = TubeMusicSaveStore.collections
     var isPlaying by remember { mutableStateOf(false) }
     val audioControl = remember { TubeAudioControl() }
+    // The Liked music page an LM link opened; Back returns to the shelves.
+    var likedMusicOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(TubeMusicMemory.pendingLikedMusic) {
+        if (TubeMusicMemory.pendingLikedMusic) {
+            TubeMusicMemory.pendingLikedMusic = false
+            likedMusicOpen = true
+        }
+    }
+    BackHandler(enabled = likedMusicOpen) { likedMusicOpen = false }
     val focusManager = LocalFocusManager.current
 
     // Music search, over the shelves: the field, its results, and the
@@ -484,7 +495,7 @@ fun TubeMusicScreen(
                 }
             }
         }
-        if (!searchOpen) {
+        if (!searchOpen && !likedMusicOpen) {
             // Flow's moods shelf header: big title, arrow at the end,
             // the whole row opens the moods page (tiles live there).
             Row(
@@ -517,6 +528,64 @@ fun TubeMusicScreen(
             contentAlignment = Alignment.Center,
         ) {
             when {
+                likedMusicOpen -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    item {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = { likedMusicOpen = false }) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = MhTextPrimary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            Text(
+                                text = "Liked music",
+                                color = MhTextPrimary,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                    if (likedSongs.isEmpty()) {
+                        item {
+                            Text(
+                                text = "Songs you like in the music player " +
+                                    "will collect here.",
+                                color = MhTextSecondary,
+                                fontSize = 14.sp,
+                                modifier = Modifier.padding(horizontal = 32.dp),
+                            )
+                        }
+                    } else {
+                        items(likedSongs, key = { "lm:" + it.videoId }) { song ->
+                            TubeMusicSongRow(
+                                song = song,
+                                playing = currentSong?.videoId == song.videoId &&
+                                    isPlaying,
+                                onOpen = {
+                                    if (currentSong?.videoId == song.videoId) {
+                                        audioControl.togglePlay?.invoke()
+                                    } else {
+                                        queueSongs = likedSongs
+                                        currentSong = song
+                                    }
+                                },
+                                onOpenArtist = { id -> onOpenArtist(id, song.artist) },
+                                onOpenAlbum = { id ->
+                                    onOpenAlbum(id, song.album ?: "")
+                                },
+                            )
+                        }
+                    }
+                }
                 searchOpen -> TubeMusicSearchBody(
                     query = searchQuery.trim(),
                     result = searchResult,

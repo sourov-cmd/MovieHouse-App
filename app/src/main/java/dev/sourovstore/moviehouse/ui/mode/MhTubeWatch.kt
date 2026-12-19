@@ -2228,6 +2228,8 @@ fun TubeWatchScreen(
                                     Spacer(Modifier.height(10.dp))
                                     TubeWatchFailedActions(
                                         videoId = videoId,
+                                        videoTitle = titleHint,
+                                        channelName = nextChannelName ?: "",
                                         likeCountText = likeCountText,
                                         dislikeCount = dislikeCount,
                                         onSave = { saveOpen = true },
@@ -2389,7 +2391,19 @@ fun TubeWatchScreen(
                                         val reaction = TubeReactionStore.reactions[videoId]
                                         Button(
                                             onClick = {
-                                                TubeReactionStore.toggle(videoId, TubeReaction.LIKE)
+                                                TubeReactionStore.toggle(
+                                                    videoId, TubeReaction.LIKE,
+                                                    TubeVideo(
+                                                        videoId = videoId,
+                                                        title = pb.title.ifBlank { titleHint },
+                                                        channelName = pb.channelName,
+                                                        channelId = pb.channelId,
+                                                        thumbnailUrl = pb.thumbnailUrl,
+                                                        durationText = null,
+                                                        viewCountText = null,
+                                                        publishedText = null,
+                                                    ),
+                                                )
                                             },
                                             colors = ButtonDefaults.buttonColors(containerColor = MhCard),
                                         ) {
@@ -4523,6 +4537,8 @@ private fun TubeChaptersSheet(
 @Composable
 private fun TubeWatchFailedActions(
     videoId: String,
+    videoTitle: String = "",
+    channelName: String = "",
     likeCountText: String?,
     dislikeCount: Long? = null,
     onSave: () -> Unit,
@@ -4541,7 +4557,17 @@ private fun TubeWatchFailedActions(
     ) {
         val reaction = TubeReactionStore.reactions[videoId]
         Button(
-            onClick = { TubeReactionStore.toggle(videoId, TubeReaction.LIKE) },
+            onClick = {
+                TubeReactionStore.toggle(
+                    videoId, TubeReaction.LIKE,
+                    TubeVideo(
+                        videoId = videoId, title = videoTitle,
+                        channelName = channelName, channelId = null,
+                        thumbnailUrl = null, durationText = null,
+                        viewCountText = null, publishedText = null,
+                    ),
+                )
+            },
             colors = ButtonDefaults.buttonColors(containerColor = MhCard),
         ) {
             Icon(

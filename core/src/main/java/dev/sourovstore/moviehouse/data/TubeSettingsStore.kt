@@ -113,6 +113,8 @@ object TubeSettingsStore {
     private val _overlayCommentsButton = mutableStateOf(true)
     private val _showHistoryShelf = mutableStateOf(true)
     private val _showPlaylistsShelf = mutableStateOf(true)
+    private val _showWatchLaterShelf = mutableStateOf(true)
+    private val _showLikedVideosShelf = mutableStateOf(true)
     private val _showLikedMusicShelf = mutableStateOf(true)
     private val _showDownloadsShelf = mutableStateOf(true)
     private val _showSavedShortsShelf = mutableStateOf(true)
@@ -280,6 +282,8 @@ object TubeSettingsStore {
     /** Library shelves shown or hidden (Flow's library settings). */
     val showHistoryShelf: Boolean get() = _showHistoryShelf.value
     val showPlaylistsShelf: Boolean get() = _showPlaylistsShelf.value
+    val showWatchLaterShelf: Boolean get() = _showWatchLaterShelf.value
+    val showLikedVideosShelf: Boolean get() = _showLikedVideosShelf.value
     val showLikedMusicShelf: Boolean get() = _showLikedMusicShelf.value
     val showDownloadsShelf: Boolean get() = _showDownloadsShelf.value
     val showSavedShortsShelf: Boolean get() = _showSavedShortsShelf.value
@@ -516,6 +520,8 @@ object TubeSettingsStore {
             sp.getBoolean(K_OVERLAY_COMMENTS_BUTTON, true)
         _showHistoryShelf.value = sp.getBoolean(K_SHELF_HISTORY, true)
         _showPlaylistsShelf.value = sp.getBoolean(K_SHELF_PLAYLISTS, true)
+        _showWatchLaterShelf.value = sp.getBoolean(K_SHELF_WATCH_LATER, true)
+        _showLikedVideosShelf.value = sp.getBoolean(K_SHELF_LIKED_VIDEOS, true)
         _showLikedMusicShelf.value = sp.getBoolean(K_SHELF_LIKED_MUSIC, true)
         _showDownloadsShelf.value = sp.getBoolean(K_SHELF_DOWNLOADS, true)
         _showSavedShortsShelf.value = sp.getBoolean(K_SHELF_SAVED_SHORTS, true)
@@ -802,6 +808,16 @@ object TubeSettingsStore {
     fun setShowPlaylistsShelf(on: Boolean) {
         _showPlaylistsShelf.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_SHELF_PLAYLISTS, on).apply()
+    }
+
+    fun setShowWatchLaterShelf(on: Boolean) {
+        _showWatchLaterShelf.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_SHELF_WATCH_LATER, on).apply()
+    }
+
+    fun setShowLikedVideosShelf(on: Boolean) {
+        _showLikedVideosShelf.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_SHELF_LIKED_VIDEOS, on).apply()
     }
 
     fun setShowLikedMusicShelf(on: Boolean) {
@@ -1092,6 +1108,8 @@ object TubeSettingsStore {
     private const val K_OVERLAY_COMMENTS_BUTTON = "overlay_comments_button"
     private const val K_SHELF_HISTORY = "shelf_history"
     private const val K_SHELF_PLAYLISTS = "shelf_playlists"
+    private const val K_SHELF_WATCH_LATER = "shelf_watch_later"
+    private const val K_SHELF_LIKED_VIDEOS = "shelf_liked_videos"
     private const val K_SHELF_LIKED_MUSIC = "shelf_liked_music"
     private const val K_SHELF_DOWNLOADS = "shelf_downloads"
     private const val K_SHELF_SAVED_SHORTS = "shelf_saved_shorts"

@@ -87,15 +87,32 @@ class TubeYouTubeLinkTest {
         )
     }
 
-    @Test fun `mix and account lists stand unsupported`() {
+    @Test fun `mix stands unsupported`() {
         assertEquals(
             TubeYouTubeLink.Unsupported,
             TubeYouTubeLink.parse("https://www.youtube.com/playlist?list=RDdQw4w9WgXcQ"),
         )
+    }
+
+    @Test fun `account lists open this phone's lists`() {
         assertEquals(
-            TubeYouTubeLink.Unsupported,
+            TubeYouTubeLink.Playlist("LL", isMusic = false),
+            TubeYouTubeLink.parse("https://www.youtube.com/playlist?list=LL"),
+        )
+        assertEquals(
+            TubeYouTubeLink.Playlist("WL", isMusic = false),
             TubeYouTubeLink.parse("https://www.youtube.com/playlist?list=WL"),
         )
+        assertEquals(
+            TubeAccountList.LIKED_VIDEOS, tubeAccountListDestination("LL"),
+        )
+        assertEquals(
+            TubeAccountList.WATCH_LATER, tubeAccountListDestination("WL"),
+        )
+        assertEquals(
+            TubeAccountList.LIKED_MUSIC, tubeAccountListDestination("LM"),
+        )
+        assertNull(tubeAccountListDestination("PLabc123XYZ"))
     }
 
     @Test fun `words and unknown pages stay words`() {

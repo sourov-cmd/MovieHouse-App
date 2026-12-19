@@ -203,6 +203,8 @@ fun TubeSearchScreen(
     onOpenMusicArtist: (browseId: String, name: String) -> Unit = { _, _ -> },
     onOpenMusicAlbum: (browseId: String, title: String) -> Unit = { _, _ -> },
     onOpenMusicSong: (videoId: String, playlistId: String?) -> Unit = { _, _ -> },
+    onOpenLocalPlaylist: (playlistId: String, name: String) -> Unit = { _, _ -> },
+    onOpenLikedMusic: () -> Unit = {},
     onBack: () -> Unit = {},
 ) {
     val searchStale = remember {
@@ -407,6 +409,32 @@ fun TubeSearchScreen(
                 return
             }
             is TubeYouTubeLink.Playlist -> {
+                // The account's own lists are this phone's lists here
+                // (Flow): LL is Liked videos, WL is Watch Later, LM is
+                // Liked music — no YouTube account stands behind them.
+                when (tubeAccountListDestination(link.playlistId)) {
+                    TubeAccountList.LIKED_VIDEOS -> {
+                        onOpenLocalPlaylist(
+                            dev.sourovstore.moviehouse.data.TubePlaylistStore
+                                .LIKED_VIDEOS_ID,
+                            "Liked videos",
+                        )
+                        return
+                    }
+                    TubeAccountList.WATCH_LATER -> {
+                        onOpenLocalPlaylist(
+                            dev.sourovstore.moviehouse.data.TubePlaylistStore
+                                .WATCH_LATER_ID,
+                            "Watch Later",
+                        )
+                        return
+                    }
+                    TubeAccountList.LIKED_MUSIC -> {
+                        onOpenLikedMusic()
+                        return
+                    }
+                    null -> Unit
+                }
                 if (link.isMusic) {
                     // Albums and music playlists share the album page;
                     // its browse door wants the VL-prefixed id.
@@ -2429,6 +2457,17 @@ internal fun tubeMusicLinkQueueId(playlistId: String?): String? =
 /** The queue a plain watch link carries: its list, unless it is one of
  * the account's own (LL/WL/LM) or a mix YouTube builds around the video
  * (RD…, bar the RDCLAK radio lists), which play alone (Flow). */
+/** Which of this phone's lists an account-list link names (Flow). */
+internal enum class TubeAccountList { LIKED_VIDEOS, WATCH_LATER, LIKED_MUSIC }
+
+internal fun tubeAccountListDestination(playlistId: String): TubeAccountList? =
+    when (playlistId) {
+        "LL" -> TubeAccountList.LIKED_VIDEOS
+        "WL" -> TubeAccountList.WATCH_LATER
+        "LM" -> TubeAccountList.LIKED_MUSIC
+        else -> null
+    }
+
 internal fun tubeWatchLinkQueueId(playlistId: String?): String? =
     playlistId?.takeUnless {
         it in setOf("LL", "WL", "LM") ||
@@ -2526,9 +2565,9 @@ internal sealed interface TubeYouTubeLink {
             "s", "signin", "sitemap.xml", "robots.txt", "favicon.ico",
             "studio", "t", "upload", "trending",
         )
-        // The account's own lists and a mix cannot be browsed from a
-        // bare link here; they are named unsupported, never searched.
-        private val ACCOUNT_LISTS = setOf("LL", "WL", "LM")
+        // A mix cannot be browsed from a bare link here; it is named
+        // unsupported, never searched. The account's own lists (LL/WL/LM)
+        // open this phone's lists instead (Flow).
 
         fun parse(raw: String): TubeYouTubeLink? {
             val uri = firstUri(raw.trim()) ?: return null
@@ -2628,7 +2667,7 @@ internal sealed interface TubeYouTubeLink {
         private fun playlist(id: String, isMusic: Boolean): TubeYouTubeLink? {
             if (!PLAYLIST_ID.matches(id)) return null
             val mix = id.startsWith("RD") && !id.startsWith("RDCLAK")
-            if (mix || id in ACCOUNT_LISTS) return Unsupported
+            if (mix) return Unsupported
             // An album playlist is music wherever it is linked from.
             return Playlist(id, isMusic || id.startsWith("OLAK5uy_"))
         }

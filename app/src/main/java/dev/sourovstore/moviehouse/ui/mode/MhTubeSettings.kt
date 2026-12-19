@@ -721,6 +721,18 @@ fun TubeSettingsScreen(
                     onChange = { TubeSettingsStore.setShowPlaylistsShelf(it) },
                 )
                 TubeSettingsSwitchRow(
+                    title = "Watch Later shelf",
+                    body = "The Watch Later shelf in the Library tab.",
+                    checked = TubeSettingsStore.showWatchLaterShelf,
+                    onChange = { TubeSettingsStore.setShowWatchLaterShelf(it) },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Liked videos shelf",
+                    body = "The Liked videos shelf in the Library tab.",
+                    checked = TubeSettingsStore.showLikedVideosShelf,
+                    onChange = { TubeSettingsStore.setShowLikedVideosShelf(it) },
+                )
+                TubeSettingsSwitchRow(
                     title = "Liked music shelf",
                     body = "The Liked music shelf in the Library tab.",
                     checked = TubeSettingsStore.showLikedMusicShelf,

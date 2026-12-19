@@ -63,14 +63,32 @@ object TubeReactionStore {
 
     /**
      * Marks [videoId] with [reaction], moves an opposite mark, or clears
-     * the mark when it is already [reaction] — and persists it.
+     * the mark when it is already [reaction] — and persists it. A like
+     * also files the video under Liked videos (Flow's LL list) with the
+     * words the caller carried; losing the like takes it back out.
      */
-    fun toggle(videoId: String, reaction: TubeReaction) {
+    fun toggle(videoId: String, reaction: TubeReaction, video: TubeVideo? = null) {
         if (videoId.isBlank()) return
         val marks = reactions.toMutableMap()
         if (marks[videoId] == reaction) marks.remove(videoId) else marks[videoId] = reaction
         reactions = marks
         persist()
+        if (marks[videoId] == TubeReaction.LIKE) {
+            if (video != null) {
+                TubePlaylistStore.add(TubePlaylistStore.LIKED_VIDEOS_ID, video)
+            }
+        } else {
+            TubePlaylistStore.remove(TubePlaylistStore.LIKED_VIDEOS_ID, videoId)
+        }
+    }
+
+    /** Takes a like back (the Liked videos list's remove), whatever stands. */
+    fun unlike(videoId: String) {
+        if (reactions[videoId] == TubeReaction.LIKE) {
+            reactions = reactions - videoId
+            persist()
+        }
+        TubePlaylistStore.remove(TubePlaylistStore.LIKED_VIDEOS_ID, videoId)
     }
 
     /** The marks as Sync entries, in video-id order — a steady file. */
@@ -91,11 +109,33 @@ object TubeReactionStore {
         if (changed == 0) return 0
         reactions = merged
         persist()
+        // A like that arrived by Sync stands in Liked videos too, by id
+        // until the video itself is opened and liked with its words.
+        merged.forEach { (id, reaction) ->
+            if (reaction == TubeReaction.LIKE &&
+                !TubePlaylistStore.contains(TubePlaylistStore.LIKED_VIDEOS_ID, id)
+            ) {
+                TubePlaylistStore.add(
+                    TubePlaylistStore.LIKED_VIDEOS_ID,
+                    TubeVideo(
+                        videoId = id, title = "Liked video", channelName = "",
+                        channelId = null, thumbnailUrl = null,
+                        durationText = null, viewCountText = null,
+                        publishedText = null,
+                    ),
+                )
+            }
+        }
         return changed
     }
 
-    /** Clears every mark (the settings screen's clear action). */
+    /** Clears every mark (the settings screen's clear action), and the
+     * Liked videos list those marks filed. */
     fun clear() {
+        TubePlaylistStore.videosOf(TubePlaylistStore.LIKED_VIDEOS_ID)
+            .forEach {
+                TubePlaylistStore.remove(TubePlaylistStore.LIKED_VIDEOS_ID, it.videoId)
+            }
         if (reactions.isEmpty()) return
         reactions = emptyMap()
         persist()

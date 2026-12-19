@@ -419,6 +419,16 @@ fun MhTubeShellScreen(
                             searchOpen = false
                             tabIndex = TubeTab.MUSIC.ordinal
                         },
+                        onOpenLocalPlaylist = { id, name ->
+                            searchOpen = false
+                            onOpenLocalPlaylist(id, name)
+                        },
+                        onOpenLikedMusic = {
+                            TubeMusicMemory.pendingLikedMusic = true
+                            musicLinkOpen = true
+                            searchOpen = false
+                            tabIndex = TubeTab.MUSIC.ordinal
+                        },
                         onBack = { searchOpen = false },
                     )
                 }
