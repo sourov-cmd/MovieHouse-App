@@ -1182,12 +1182,13 @@ object TubeClient {
         val contents = secondary?.let { it.arr("results") ?: it.arr("contents") }
             ?: twoCol.obj("results")?.obj("results")?.arr("contents")
             ?: return null
-        val (items, token) = parseContents(contents)
+        val (related, collections, token) = parseRelated(contents)
         val (commentCount, commentsToken) = commentsEntry(root)
         val (chatToken, chatIsReplay) = liveChatEntry(root)
         return TubeWatchNext(
-            related = items.filterIsInstance<TubeFeedItem.Video>().map { it.video },
+            related = related,
             continuation = token,
+            collections = collections,
             likeCountText = likeCountText(root),
             commentCountText = commentCount,
             commentsContinuation = commentsToken,
@@ -1205,6 +1206,45 @@ object TubeClient {
             liveChatIsReplay = chatIsReplay,
             chapters = parseChapters(root),
         )
+    }
+
+    /**
+     * The related column in YouTube's own order: plain videos for the
+     * list (and autoplay), and the playlists, Mixes and Shorts shelf
+     * among them kept as collections at the place they were sent —
+     * a Shorts shelf's rows are the shelf's, never loose related
+     * videos. Any other shelf flattens into the list as before.
+     */
+    private fun parseRelated(
+        contents: JsonArray,
+    ): Triple<List<TubeVideo>, List<TubeRelatedCollection>, String?> {
+        val videos = mutableListOf<TubeVideo>()
+        val collections = mutableListOf<TubeRelatedCollection>()
+        var token: String? = null
+        contents.forEachIndexed { index, el ->
+            val o = el as? JsonObject ?: return@forEachIndexed
+            val shelfHolder = o.obj("richSectionRenderer")?.obj("content") ?: o
+            val shelf = parseSearchShelf(shelfHolder, index)
+            if (shelf != null && shelf.kind == TubeShelfKind.SHORTS) {
+                collections += TubeRelatedCollection.ShortsShelf(
+                    position = videos.size,
+                    title = shelf.title,
+                    shorts = shelf.videos,
+                )
+                return@forEachIndexed
+            }
+            val (items, tok) = parseContents(JsonArray(listOf(el)))
+            if (token == null) token = tok
+            for (item in items) {
+                when (item) {
+                    is TubeFeedItem.Video -> videos += item.video
+                    is TubeFeedItem.Playlist -> collections +=
+                        TubeRelatedCollection.PlaylistCard(videos.size, item.playlist)
+                    else -> Unit
+                }
+            }
+        }
+        return Triple(videos, collections.distinctBy { it.key }, token)
     }
 
     /**

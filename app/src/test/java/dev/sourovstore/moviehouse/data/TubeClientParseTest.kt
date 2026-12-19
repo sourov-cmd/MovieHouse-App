@@ -328,6 +328,21 @@ class TubeClientParseTest {
     }
 
     @Test
+    fun `watch next keeps playlists and the Shorts shelf as collections in place`() {
+        val next = TubeClient.parseNext(obj(NEXT_COLLECTIONS_JSON))
+        // Only plain videos stand in the related list autoplay walks.
+        assertEquals(listOf("rel1", "rel2"), next?.related?.map { it.videoId })
+        val collections = next?.collections.orEmpty()
+        assertEquals(2, collections.size)
+        val playlist = collections[0] as TubeRelatedCollection.PlaylistCard
+        assertEquals(1, playlist.position)
+        assertEquals("PLmix1", playlist.playlist.playlistId)
+        val shelf = collections[1] as TubeRelatedCollection.ShortsShelf
+        assertEquals(1, shelf.position)
+        assertEquals(listOf("short1"), shelf.shorts.map { it.videoId })
+    }
+
+    @Test
     fun `watch next parses the like count, comment count and comments token`() {
         val next = TubeClient.parseNext(obj(NEXT_ENGAGEMENT_JSON))
         assertEquals(1, next?.related?.size)
@@ -2216,6 +2231,37 @@ const val MUSIC_MOODS_JSON = """
             "lengthText":{"simpleText":"5:00"}
           }},
           {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"NEXT_TOKEN"}}}}
+        ]}}}}}
+        """
+
+        const val NEXT_COLLECTIONS_JSON = """
+        {"contents":{"twoColumnWatchNextResults":{"secondaryResults":{"secondaryResults":{"results":[
+          {"videoRenderer":{
+            "videoId":"rel1","title":{"runs":[{"text":"Related one"}]},
+            "ownerText":{"runs":[{"text":"Related Channel"}]},
+            "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/rel1/hqdefault.jpg","width":168,"height":94}]},
+            "lengthText":{"simpleText":"5:00"}
+          }},
+          {"playlistRenderer":{
+            "playlistId":"PLmix1","title":{"simpleText":"Mix - Related"},
+            "longBylineText":{"runs":[{"text":"YouTube"}]},
+            "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/rel1/hqdefault.jpg","width":168,"height":94}]},
+            "videoCountText":{"runs":[{"text":"25"}]}
+          }},
+          {"reelShelfRenderer":{
+            "title":{"simpleText":"Shorts"},
+            "items":[{"reelItemRenderer":{
+              "videoId":"short1","headline":{"simpleText":"A short"},
+              "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/short1/oar2.jpg","width":270,"height":480}]},
+              "viewCountText":{"simpleText":"1K views"}
+            }}]
+          }},
+          {"videoRenderer":{
+            "videoId":"rel2","title":{"runs":[{"text":"Related two"}]},
+            "ownerText":{"runs":[{"text":"Related Channel"}]},
+            "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/rel2/hqdefault.jpg","width":168,"height":94}]},
+            "lengthText":{"simpleText":"6:00"}
+          }}
         ]}}}}}
         """
 

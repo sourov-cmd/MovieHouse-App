@@ -814,9 +814,10 @@ internal fun TubeFeedItem.key(): String = when (this) {
  * the host's Undo bar work from the shelf exactly as from a row.
  */
 @Composable
-private fun TubeShortsShelf(
+internal fun TubeShortsShelf(
     videos: List<TubeVideo>,
     onHideNotice: (TubeHiddenNotice) -> Unit,
+    title: String? = null,
     onOpen: (TubeVideo) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -832,7 +833,7 @@ private fun TubeShortsShelf(
             )
             Spacer(Modifier.width(6.dp))
             Text(
-                text = "Shorts",
+                text = title?.takeIf { it.isNotBlank() } ?: "Shorts",
                 color = MhTextPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,

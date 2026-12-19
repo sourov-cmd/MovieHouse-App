@@ -179,6 +179,7 @@ import dev.sourovstore.moviehouse.data.TubeNoteStore
 import dev.sourovstore.moviehouse.data.TubeNoteSubject
 import dev.sourovstore.moviehouse.data.TubePlayback
 import dev.sourovstore.moviehouse.data.TubeReaction
+import dev.sourovstore.moviehouse.data.TubeRelatedCollection
 import dev.sourovstore.moviehouse.data.TubeReactionStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeTranslation
@@ -341,6 +342,7 @@ fun TubeWatchScreen(
     onBack: () -> Unit,
     onOpenVideo: (videoId: String, title: String) -> Unit,
     onOpenChannel: (channelId: String, name: String) -> Unit = { _, _ -> },
+    onOpenPlaylist: (playlistId: String, title: String) -> Unit = { _, _ -> },
     onOpenEqualizer: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -348,6 +350,9 @@ fun TubeWatchScreen(
 
     var playback by remember(videoId) { mutableStateOf<TubePlayback?>(null) }
     var related by remember(videoId) { mutableStateOf<List<TubeVideo>>(emptyList()) }
+    var relatedCollections by remember(videoId) {
+        mutableStateOf<List<TubeRelatedCollection>>(emptyList())
+    }
     var relatedToken by remember(videoId) { mutableStateOf<String?>(null) }
     var loading by remember(videoId) { mutableStateOf(true) }
     var failed by remember(videoId) { mutableStateOf(false) }
@@ -652,6 +657,7 @@ fun TubeWatchScreen(
         // related videos, comments and counts that did arrive — the
         // error card heads the page, the rest of the page stands.
         related = next?.related.orEmpty()
+        relatedCollections = next?.collections.orEmpty()
         relatedToken = next?.continuation
         likeCountText = next?.likeCountText
         commentCountText = next?.commentCountText
@@ -743,7 +749,15 @@ fun TubeWatchScreen(
         val next = TubeClient.watchNext(videoId, token)
         if (next != null) {
             val have = related.map { it.videoId }.toSet()
-            related = related + next.related.filterNot { it.videoId in have }
+            val fresh = next.related.filterNot { it.videoId in have }
+            // A further page's collections keep their place behind the
+            // videos already listed; a repeat of one already standing
+            // does not stand twice.
+            val offset = related.size
+            relatedCollections = (relatedCollections +
+                next.collections.map { it.at(offset + it.position) })
+                .distinctBy { it.key }
+            related = related + fresh
             relatedToken = next.continuation
         }
         relatedPaging = false
@@ -2599,7 +2613,79 @@ fun TubeWatchScreen(
                             }
                         }
                         if (TubeSettingsStore.showRelatedVideos) {
-                        items(displayedRelated, key = { it.videoId }) { video ->
+                        // Playlists, Mixes and the Shorts shelf stand
+                        // among the related videos at the place YouTube
+                        // sent them (Flow's related collections), when
+                        // their switch is on. The Shorts shelf also
+                        // follows the Shorts master switch and the
+                        // viewer's hides; autoplay never reads either.
+                        val shownCollections =
+                            if (TubeSettingsStore.showRelatedCollections) {
+                                relatedCollections.mapNotNull { collection ->
+                                    when (collection) {
+                                        is TubeRelatedCollection.PlaylistCard ->
+                                            collection
+                                        is TubeRelatedCollection.ShortsShelf -> {
+                                            if (!TubeSettingsStore.shortsContent) {
+                                                null
+                                            } else {
+                                                val kept = TubeHiddenRows
+                                                    .filterVideos(
+                                                        collection.shorts,
+                                                        TubeHiddenStore
+                                                            .hiddenVideoIds.toSet(),
+                                                        TubeHiddenStore
+                                                            .hiddenChannels.keys,
+                                                    )
+                                                collection.copy(shorts = kept)
+                                                    .takeIf { kept.isNotEmpty() }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                emptyList()
+                            }
+                        // A collection's place counts the raw related
+                        // list; among the rows actually shown it stands
+                        // behind the shown videos YouTube listed before
+                        // it, so a hidden row does not move it.
+                        val placedCollections = shownCollections.map { collection ->
+                            val before = related.take(collection.position)
+                                .map { it.videoId }.toSet()
+                            collection.at(
+                                displayedRelated.count { it.videoId in before },
+                            )
+                        }
+                        for (index in 0..displayedRelated.size) {
+                            for (collection in placedCollections.filter {
+                                it.position.coerceIn(
+                                    0, displayedRelated.size,
+                                ) == index
+                            }) {
+                                item(key = collection.key) {
+                                    when (collection) {
+                                        is TubeRelatedCollection.PlaylistCard ->
+                                            TubePlaylistRow(collection.playlist) {
+                                                onOpenPlaylist(
+                                                    collection.playlist.playlistId,
+                                                    collection.playlist.title,
+                                                )
+                                            }
+                                        is TubeRelatedCollection.ShortsShelf ->
+                                            TubeShortsShelf(
+                                                videos = collection.shorts,
+                                                onHideNotice = {
+                                                    hiddenNotice = it
+                                                },
+                                                title = collection.title,
+                                            ) { openRelated(it) }
+                                    }
+                                }
+                            }
+                            if (index < displayedRelated.size) {
+                                val video = displayedRelated[index]
+                                item(key = video.videoId) {
                             if (TubeSettingsStore.relatedCardStyle ==
                                 TubeSettingsStore.RELATED_CARD_COMPACT
                             ) {
@@ -2615,6 +2701,8 @@ fun TubeWatchScreen(
                                         video = video,
                                         onHideNotice = { hiddenNotice = it },
                                     ) { openRelated(video) }
+                                }
+                            }
                                 }
                             }
                         }

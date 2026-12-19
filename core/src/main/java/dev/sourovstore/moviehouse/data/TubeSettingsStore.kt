@@ -61,6 +61,7 @@ object TubeSettingsStore {
     private val _notifyUploads = mutableStateOf(true)
     private val _autoplayNext = mutableStateOf(true)
     private val _showRelatedVideos = mutableStateOf(true)
+    private val _showRelatedCollections = mutableStateOf(true)
     private val _relatedCardStyle = mutableStateOf(RELATED_CARD_FULL_WIDTH)
     private val _playbackSpeed = mutableStateOf(1f)
     private val _backgroundPlay = mutableStateOf(false)
@@ -157,6 +158,9 @@ object TubeSettingsStore {
 
     /** Related videos stand below the player (Flow's switch, on). */
     val showRelatedVideos: Boolean get() = _showRelatedVideos.value
+
+    /** Playlists, Mixes and the Shorts shelf among related videos (Flow's switch, on). */
+    val showRelatedCollections: Boolean get() = _showRelatedCollections.value
 
     /**
      * How related videos stand on the watch page: Compact rows or
@@ -415,6 +419,7 @@ object TubeSettingsStore {
         _notifyUploads.value = sp.getBoolean(K_NOTIFY_UPLOADS, true)
         _autoplayNext.value = sp.getBoolean(K_AUTOPLAY_NEXT, true)
         _showRelatedVideos.value = sp.getBoolean(K_SHOW_RELATED_VIDEOS, true)
+        _showRelatedCollections.value = sp.getBoolean(K_SHOW_RELATED_COLLECTIONS, true)
         _relatedCardStyle.value = sp.getString(K_RELATED_CARD_STYLE, RELATED_CARD_FULL_WIDTH)
             ?.takeIf { it in RELATED_CARD_OPTIONS } ?: RELATED_CARD_FULL_WIDTH
         _playbackSpeed.value = sp.getFloat(K_PLAYBACK_SPEED, 1f)
@@ -578,6 +583,13 @@ object TubeSettingsStore {
     fun setShowRelatedVideos(on: Boolean) {
         _showRelatedVideos.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_SHOW_RELATED_VIDEOS, on).apply()
+    }
+
+    fun setShowRelatedCollections(on: Boolean) {
+        _showRelatedCollections.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_SHOW_RELATED_COLLECTIONS, on).apply()
+        }
     }
 
     fun setRelatedCardStyle(option: String) {
@@ -1018,6 +1030,7 @@ object TubeSettingsStore {
     private const val K_NOTIFY_UPLOADS = "notify_uploads"
     private const val K_AUTOPLAY_NEXT = "autoplay_next"
     private const val K_SHOW_RELATED_VIDEOS = "show_related_videos"
+    private const val K_SHOW_RELATED_COLLECTIONS = "show_related_collections"
     private const val K_RELATED_CARD_STYLE = "related_card_style"
     private const val K_TIMED_COMMENTS_FOLLOW = "timed_comments_follow"
     private const val K_AMBIENT_MODE = "ambient_mode"

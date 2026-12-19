@@ -2478,7 +2478,7 @@ internal sealed interface TubeYouTubeLink {
 
         private fun firstUri(text: String): java.net.URI? {
             val found = URL_IN_TEXT.find(text)?.value
-                ?.trimEnd { it in ".,;:!?)]}>\"'"" }
+                ?.trimEnd { it in ".,;:!?)]}>\"'" }
             val candidate = found
                 ?: text.takeIf { it.isNotEmpty() && it.none { c -> c.isWhitespace() } }
                     ?.let { "https://$it" }

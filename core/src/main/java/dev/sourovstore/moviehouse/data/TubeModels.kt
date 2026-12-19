@@ -238,6 +238,36 @@ data class TubePlayback(
 }
 
 /**
+ * A related entry that is not a single video: a playlist or Mix card,
+ * or the Shorts shelf. [position] counts the related videos listed
+ * before it, so it stands before the video at that index. [key] is
+ * apart from every video id, so a lazy list can key on it.
+ */
+sealed interface TubeRelatedCollection {
+    val position: Int
+    val key: String
+    fun at(position: Int): TubeRelatedCollection
+
+    data class PlaylistCard(
+        override val position: Int,
+        val playlist: TubePlaylist,
+    ) : TubeRelatedCollection {
+        override val key: String get() = "related_playlist:" + playlist.playlistId
+        override fun at(position: Int) = copy(position = position)
+    }
+
+    data class ShortsShelf(
+        override val position: Int,
+        val title: String?,
+        val shorts: List<TubeVideo>,
+    ) : TubeRelatedCollection {
+        override val key: String
+            get() = "related_shorts:" + (shorts.firstOrNull()?.videoId ?: position)
+        override fun at(position: Int) = copy(position = position)
+    }
+}
+
+/**
  * The watch page's remainder: related videos, with the token for more —
  * plus what the same answer carries for the engagement row: the like
  * count as YouTube prints it ("1.2K"; the dislike count is not published
@@ -249,6 +279,12 @@ data class TubePlayback(
 data class TubeWatchNext(
     val related: List<TubeVideo>,
     val continuation: String?,
+    /**
+     * The playlists, Mixes and Shorts shelf standing among the related
+     * videos, each at the place YouTube sent it (Flow's related
+     * collections). Autoplay never reads these — it walks [related].
+     */
+    val collections: List<TubeRelatedCollection> = emptyList(),
     val likeCountText: String? = null,
     val commentCountText: String? = null,
     val commentsContinuation: String? = null,

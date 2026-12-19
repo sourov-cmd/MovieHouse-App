@@ -324,6 +324,13 @@ fun TubeSettingsScreen(
                     checked = TubeSettingsStore.showRelatedVideos,
                     onChange = { TubeSettingsStore.setShowRelatedVideos(it) },
                 )
+                TubeSettingsSwitchRow(
+                    title = "Show related collections",
+                    body = "Display playlists, Mixes and the Shorts shelf " +
+                        "among related videos.",
+                    checked = TubeSettingsStore.showRelatedCollections,
+                    onChange = { TubeSettingsStore.setShowRelatedCollections(it) },
+                )
                 TubeSettingsChoiceRow(
                     title = "Related Video Card Style",
                     body = "Choose how related videos appear in the player panel. " +

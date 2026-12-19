@@ -1237,6 +1237,7 @@ class MainActivity : FragmentActivity() {
                         onBack = { pop() },
                         onOpenVideo = { id, title -> push(Screen.MhTubeWatch(id, title)) },
                         onOpenChannel = { id, name -> push(Screen.MhTubeChannel(id, name)) },
+                        onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
                         onOpenEqualizer = { push(Screen.MhTubeEqualizer) },
                     )
 
