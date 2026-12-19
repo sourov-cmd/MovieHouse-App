@@ -391,7 +391,7 @@ data class TubePlayback(
     /** The player volume for [stream]'s gain; 1 when none applies. */
     fun loudnessVolume(stream: TubeStream?): Float =
         loudnessGainDb(stream)?.let {
-            kotlin.math.pow(10.0, it / 20.0).toFloat()
+            Math.pow(10.0, it / 20.0).toFloat()
         } ?: 1f
 
     val videoStreams: List<TubeStream> get() = streams.filter { !it.isAudioOnly && it.playable }
