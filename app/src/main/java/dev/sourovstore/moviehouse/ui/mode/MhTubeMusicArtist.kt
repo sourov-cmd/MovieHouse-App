@@ -1,7 +1,12 @@
 package dev.sourovstore.moviehouse.ui.mode
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material3.Icon
 
 import androidx.compose.foundation.background
@@ -42,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +60,8 @@ import dev.sourovstore.moviehouse.data.TubeMusicBrowseShelf
 import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeSong
+import dev.sourovstore.moviehouse.download.TubeCollectionDownloads
+import dev.sourovstore.moviehouse.download.TubeCollectionRef
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
@@ -772,6 +780,108 @@ fun TubeMusicAlbumScreen(
                                         subtitle = albumPage.artistName,
                                         thumbnailUrl = albumPage.thumbnailUrl,
                                     )
+                                    // Download all, as Flow's music
+                                    // header: a ring while the batch
+                                    // runs, the done mark once every
+                                    // song stands downloaded, and a
+                                    // tap that loads every page then
+                                    // queues what is new.
+                                    val albumContext = LocalContext.current
+                                    val albumBatch = TubeCollectionDownloads
+                                        .batchFor(albumPage.browseId)
+                                    val albumRunning = albumBatch != null &&
+                                        !albumBatch.finished
+                                    val albumAllIn = remember(
+                                        albumPage.browseId, songs.size,
+                                        albumBatch?.finished,
+                                    ) {
+                                        TubeCollectionDownloads
+                                            .allPresentSongs(albumContext, songs)
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            scope.launch {
+                                                var guard = 0
+                                                while (continuation != null &&
+                                                    guard++ < 20
+                                                ) {
+                                                    loadMore()
+                                                }
+                                                val list = songs
+                                                if (list.isEmpty()) {
+                                                    return@launch
+                                                }
+                                                Toast.makeText(
+                                                    albumContext,
+                                                    "Downloading " + list.size +
+                                                        if (list.size == 1) {
+                                                            " song"
+                                                        } else {
+                                                            " songs"
+                                                        },
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                                TubeCollectionDownloads
+                                                    .queueSongs(
+                                                        albumContext,
+                                                        TubeCollectionRef(
+                                                            albumPage.browseId,
+                                                            albumPage.title,
+                                                            list.size,
+                                                        ),
+                                                        list,
+                                                    ) { queued ->
+                                                        Handler(
+                                                            Looper
+                                                                .getMainLooper(),
+                                                        ).post {
+                                                            Toast.makeText(
+                                                                albumContext,
+                                                                if (queued > 0) {
+                                                                    queued.toString() +
+                                                                        if (queued == 1) {
+                                                                            " song queued for download"
+                                                                        } else {
+                                                                            " songs queued for download"
+                                                                        }
+                                                                } else {
+                                                                    "Everything here is already downloaded or unavailable"
+                                                                },
+                                                                Toast.LENGTH_LONG,
+                                                            ).show()
+                                                        }
+                                                    }
+                                            }
+                                        },
+                                        enabled = !albumRunning &&
+                                            songs.isNotEmpty(),
+                                    ) {
+                                        if (albumRunning) {
+                                            CircularProgressIndicator(
+                                                progress = {
+                                                    albumBatch!!.fraction
+                                                },
+                                                modifier = Modifier.size(28.dp),
+                                                color = MhTubeAccent,
+                                                strokeWidth = 2.dp,
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = if (albumAllIn) {
+                                                    Icons.Filled.DownloadDone
+                                                } else {
+                                                    Icons.Filled.Download
+                                                },
+                                                contentDescription =
+                                                    if (albumAllIn) {
+                                                        "Downloaded"
+                                                    } else {
+                                                        "Download all"
+                                                    },
+                                                tint = MhTextPrimary,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

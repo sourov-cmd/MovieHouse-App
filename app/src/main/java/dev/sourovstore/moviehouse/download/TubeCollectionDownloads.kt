@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.media3.common.util.UnstableApi
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.data.TubeVideo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -109,6 +110,59 @@ object TubeCollectionDownloads {
                     queued = batch.queued + if (queued) 1 else 0,
                 ))
             }
+        }
+    }
+
+    /** True when every listed song already stands in the downloads. */
+    fun allPresentSongs(context: Context, songs: List<TubeSong>): Boolean =
+        songs.isNotEmpty() && songs.all {
+            TubeDownloads.forVideo(context, it.videoId).isNotEmpty()
+        }
+
+    /**
+     * The album / music-playlist twin of [queueAll], as Flow queues a
+     * music collection: every song at the song download quality from
+     * Settings > Downloads, skipping what already stands downloaded,
+     * each copy carrying the collection so the Downloads page stands
+     * the album as one item under Music. [onDone] hears how many songs
+     * were newly queued (on the batch thread) so the page can say so.
+     */
+    fun queueSongs(
+        context: Context,
+        collection: TubeCollectionRef,
+        songs: List<TubeSong>,
+        onDone: (Int) -> Unit = {},
+    ) {
+        val distinct = songs.distinctBy { it.videoId }
+        if (distinct.isEmpty()) return
+        if (batches[collection.id]?.finished == false) return
+        val app = context.applicationContext
+        batches = batches + (collection.id to Batch(total = distinct.size))
+        scope.launch {
+            var queuedTotal = 0
+            for (song in distinct) {
+                var queued = false
+                runCatching {
+                    if (TubeDownloads.forVideo(app, song.videoId).isEmpty()) {
+                        val playback = TubeClient.player(song.videoId)
+                        val stream = playback?.let {
+                            TubeSettingsStore.downloadAudioStream(it)
+                        }
+                        if (playback != null && stream != null) {
+                            queued = TubeDownloads.start(
+                                app, playback, stream, collection,
+                            ) != null
+                        }
+                    }
+                }
+                if (queued) queuedTotal++
+                val batch = batches[collection.id] ?: return@launch
+                batches = batches + (collection.id to batch.copy(
+                    processed = batch.processed + 1,
+                    queued = batch.queued + if (queued) 1 else 0,
+                ))
+            }
+            onDone(queuedTotal)
         }
     }
 
