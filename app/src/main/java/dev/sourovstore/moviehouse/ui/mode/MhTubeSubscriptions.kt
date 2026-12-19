@@ -112,11 +112,9 @@ import kotlinx.coroutines.launch
  * mark, "No Subscriptions Yet", "Subscribe to channels to see their latest
  * videos here".
  *
- * Honest differences that stay: the feed is grouped by channel, not merged
- * chronologically — our rows carry only a relative published time, so a
- * merged order would pretend at a precision it does not have (the Recently
- * updated sort reads that same relative text, which is enough to rank
- * channels, not to interleave videos). No Posts chip, no music pill and no
+ * The feed is merged chronologically (Flow): rows carry only a relative
+ * published time, read as an approximate age, so the merge claims that
+ * order and no exact time. No Posts chip, no music pill and no
  * Shorts shelf yet: no posts/music-subscription/shorts-shelf data layer
  * behind them. The shell's own top bar stands above this screen, so
  * Flow's "Subscriptions" title bar is not duplicated here; its view
@@ -329,15 +327,29 @@ fun TubeSubscriptionsScreen(
                     if (visibleSections.isEmpty() && sections.isNotEmpty()) {
                         add(TubeSubEntry.GroupEmpty)
                     }
+                    // The merged feed (Flow): every followed channel's
+                    // uploads together, newest first by the printed
+                    // relative time read as an approximate age; rows
+                    // naming no age stand last. Failed channels and
+                    // each channel's Show more follow the feed.
+                    val merged = visibleSections
+                        .flatMap { section ->
+                            section.videos.map { section to it }
+                        }
+                        .sortedBy { (_, video) ->
+                            dev.sourovstore.moviehouse.data.TubeRelativeAge
+                                .minutesAgo(video.publishedText)
+                                ?: Long.MAX_VALUE
+                        }
+                    merged.forEach { (section, video) ->
+                        add(TubeSubEntry.Video(section, video))
+                    }
                     visibleSections.forEach { section ->
-                        add(TubeSubEntry.SectionHead(section))
                         when {
                             section.failed -> add(TubeSubEntry.Failed(section))
-                            section.videos.isEmpty() ->
+                            section.videos.isEmpty() && !section.failed ->
                                 add(TubeSubEntry.NoVideos(section))
-                            else -> section.videos.forEach { video ->
-                                add(TubeSubEntry.Video(section, video))
-                            }
+                            else -> Unit
                         }
                         if (section.continuation != null && !section.failed) {
                             add(TubeSubEntry.More(section))
@@ -503,7 +515,8 @@ fun TubeSubscriptionsScreen(
                                                 ),
                                         ) {
                                             Text(
-                                                "Show more",
+                                                "Show more from " +
+                                                    section.channel.name,
                                                 color = MhTextPrimary,
                                                 fontSize = 13.sp,
                                             )
