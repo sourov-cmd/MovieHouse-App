@@ -72,6 +72,7 @@ import dev.sourovstore.moviehouse.data.TubeTranslationServerType
 import dev.sourovstore.moviehouse.data.tubeTranslationHost
 import dev.sourovstore.moviehouse.data.TubeTopics
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
+import dev.sourovstore.moviehouse.data.TubeWatchedLine
 import dev.sourovstore.moviehouse.download.TubeDownloadLocation
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -765,6 +766,27 @@ fun TubeSettingsScreen(
                     body = "Take videos out of Watch later once you finish them",
                     checked = TubeSettingsStore.removeWatchedFromWatchLater,
                     onChange = { TubeSettingsStore.setRemoveWatchedFromWatchLater(it) },
+                )
+                TubeSettingsSection("Watched")
+                // Flow shows the watched line only while a watched
+                // filter is on; the import switch always stands.
+                if (TubeSettingsStore.hideWatchedInFeed ||
+                    TubeSettingsStore.removeWatchedFromWatchLater
+                ) {
+                    TubeSettingsChoiceRow(
+                        title = "Mark as watched when",
+                        body = "How much of a video you need to watch " +
+                            "before it counts as watched.",
+                        options = TubeWatchedLine.OPTIONS,
+                        selected = TubeSettingsStore.watchedThreshold,
+                        onPick = { TubeSettingsStore.setWatchedThreshold(it) },
+                    )
+                }
+                TubeSettingsSwitchRow(
+                    title = "Count imported history as watched",
+                    body = "Videos from a YouTube history import show as watched",
+                    checked = TubeSettingsStore.countImportedAsWatched,
+                    onChange = { TubeSettingsStore.setCountImportedAsWatched(it) },
                 )
                 TubeSettingsSection("Home feed")
                 TubeSettingsSwitchRow(

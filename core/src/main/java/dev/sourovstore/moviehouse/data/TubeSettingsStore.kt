@@ -80,6 +80,9 @@ object TubeSettingsStore {
     private val _hideLiveInFeed = mutableStateOf(false)
     private val _hideWatchedInFeed = mutableStateOf(false)
     private val _removeWatchedFromWatchLater = mutableStateOf(false)
+    private val _watchedThreshold =
+        mutableStateOf(TubeWatchedLine.ALMOST_FINISHED)
+    private val _countImportedAsWatched = mutableStateOf(false)
     private val _captionTextSize = mutableStateOf(CAPTION_SIZE_MEDIUM)
     private val _captionWeight = mutableStateOf(CAPTION_WEIGHT_MEDIUM)
     private val _captionBackground = mutableStateOf(true)
@@ -413,6 +416,12 @@ object TubeSettingsStore {
     val removeWatchedFromWatchLater: Boolean
         get() = _removeWatchedFromWatchLater.value
 
+    /** How much of a video counts as watched (Flow, almost finished). */
+    val watchedThreshold: String get() = _watchedThreshold.value
+
+    /** History-import rows count as watched (Flow, default off). */
+    val countImportedAsWatched: Boolean get() = _countImportedAsWatched.value
+
     /** Subtitle text size on the watch page (Medium = the size it always had). */
     val captionTextSize: String get() = _captionTextSize.value
 
@@ -473,6 +482,11 @@ object TubeSettingsStore {
         _hideWatchedInFeed.value = sp.getBoolean(K_HIDE_WATCHED_FEED, false)
         _removeWatchedFromWatchLater.value =
             sp.getBoolean(K_REMOVE_WATCHED_WATCH_LATER, false)
+        _watchedThreshold.value = sp.getString(K_WATCHED_THRESHOLD, null)
+            ?.takeIf { it in TubeWatchedLine.OPTIONS }
+            ?: TubeWatchedLine.ALMOST_FINISHED
+        _countImportedAsWatched.value =
+            sp.getBoolean(K_COUNT_IMPORTED_WATCHED, false)
         _captionTextSize.value = sp.getString(K_CAPTION_TEXT_SIZE, CAPTION_SIZE_MEDIUM)
             ?.takeIf { it in CAPTION_SIZE_OPTIONS } ?: CAPTION_SIZE_MEDIUM
         _captionWeight.value = sp.getString(K_CAPTION_WEIGHT, CAPTION_WEIGHT_MEDIUM)
@@ -988,6 +1002,19 @@ object TubeSettingsStore {
         }
     }
 
+    fun setWatchedThreshold(option: String) {
+        if (option !in TubeWatchedLine.OPTIONS) return
+        _watchedThreshold.value = option
+        if (::sp.isInitialized) sp.edit().putString(K_WATCHED_THRESHOLD, option).apply()
+    }
+
+    fun setCountImportedAsWatched(on: Boolean) {
+        _countImportedAsWatched.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_COUNT_IMPORTED_WATCHED, on).apply()
+        }
+    }
+
     fun setCaptionTextSize(option: String) {
         if (option !in CAPTION_SIZE_OPTIONS) return
         _captionTextSize.value = option
@@ -1165,6 +1192,8 @@ object TubeSettingsStore {
     private const val K_HIDE_WATCHED_FEED = "hide_watched_feed"
     private const val K_REMOVE_WATCHED_WATCH_LATER =
         "remove_watched_from_watch_later"
+    private const val K_WATCHED_THRESHOLD = "watched_threshold"
+    private const val K_COUNT_IMPORTED_WATCHED = "count_imported_as_watched"
     private const val K_CAPTION_TEXT_SIZE = "caption_text_size"
     private const val K_CAPTION_WEIGHT = "caption_weight"
     private const val K_CAPTION_BACKGROUND = "caption_background"

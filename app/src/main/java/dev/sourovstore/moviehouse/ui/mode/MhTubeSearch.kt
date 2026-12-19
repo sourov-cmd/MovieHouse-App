@@ -139,6 +139,7 @@ import dev.sourovstore.moviehouse.data.TubeShelfKind
 import dev.sourovstore.moviehouse.data.TubeSearchSuggestions
 import dev.sourovstore.moviehouse.data.TubeSuggestion
 import dev.sourovstore.moviehouse.data.TubeVideo
+import dev.sourovstore.moviehouse.data.TubeWatchedLine
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
@@ -251,7 +252,7 @@ fun TubeSearchScreen(
 
     // The rows the watch-state filter lets through; everything else
     // (paging, memory) works on the raw rows YouTube returned.
-    val watchedIds = TubeHistoryStore.history.map { it.videoId }.toSet()
+    val watchedIds = TubeWatchedLine.watchedIds(TubeHistoryStore.history)
     val beforeHidden = TubeSearchWatchFilter.apply(items, filters.watchState, watchedIds)
     // The viewer's own hides over the results, as on Home. Both lists
     // are Compose state, so hiding a row drops it at once and Undo

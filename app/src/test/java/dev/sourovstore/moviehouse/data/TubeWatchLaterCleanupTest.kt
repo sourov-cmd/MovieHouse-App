@@ -21,6 +21,25 @@ class TubeWatchLaterCleanupTest {
     }
 
     @Test
+    fun `picked lines and imported rows`() {
+        // 90% of a long video: the percent lines count it, almost
+        // finished does not while over a minute remains.
+        assertTrue(TubeWatchedLine.isWatched(
+            TubeWatchedLine.PERCENT_90, 540_000, 600_000, false))
+        assertFalse(TubeWatchedLine.isWatched(
+            TubeWatchedLine.PERCENT_95, 540_000, 600_000, false))
+        assertTrue(TubeWatchedLine.isWatched(
+            TubeWatchedLine.PERCENT_99, 595_000, 600_000, false))
+        assertFalse(TubeWatchedLine.isWatched(
+            TubeWatchedLine.ALMOST_FINISHED, 540_000, 600_000, false))
+        // An imported row counts only when the viewer counts imports.
+        assertFalse(TubeWatchedLine.isWatched(
+            TubeWatchedLine.ALMOST_FINISHED, 0, 0, false))
+        assertTrue(TubeWatchedLine.isWatched(
+            TubeWatchedLine.ALMOST_FINISHED, 0, 0, true))
+    }
+
+    @Test
     fun `sweep picks only the watched rows`() {
         val progress = mapOf(
             "done" to (545_000L to 600_000L),

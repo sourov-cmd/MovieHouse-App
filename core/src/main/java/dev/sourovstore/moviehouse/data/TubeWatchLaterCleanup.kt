@@ -10,17 +10,22 @@ package dev.sourovstore.moviehouse.data
  * ("almost finished") is the last minute of a long video and at least 90%
  * of a short one, so a one-minute video is not watched the moment it
  * starts; that line is [isWatched] here. Flow also lets the viewer pick a
- * different line (90/95/99%) — that picker is not built yet, so the
- * default line stands for everyone.
+ * different line (90/95/99% played, or almost finished) and count rows
+ * from a YouTube history import — rows with neither a position nor a
+ * duration — as watched; both picks stand in Settings > Content >
+ * Watched and every watched filter here reads them through
+ * [TubeWatchedLine].
  */
 object TubeWatchLaterCleanup {
 
-    /** Flow's default watched line: 90% played and at most a minute left. */
-    fun isWatched(positionMs: Long, durationMs: Long): Boolean {
-        if (positionMs <= 0L || durationMs <= 0L) return false
-        val percent = positionMs.toFloat() / durationMs.toFloat() * 100f
-        return percent >= 90f && durationMs - positionMs <= 60_000L
-    }
+    /** The viewer's picked watched line, applied to one row's progress. */
+    fun isWatched(positionMs: Long, durationMs: Long): Boolean =
+        TubeWatchedLine.isWatched(
+            TubeSettingsStore.watchedThreshold,
+            positionMs,
+            durationMs,
+            TubeSettingsStore.countImportedAsWatched,
+        )
 
     /** The ids among [videoIds] whose kept progress counts as watched. */
     fun watchedIds(
@@ -63,4 +68,51 @@ object TubeWatchLaterCleanup {
         }
         return removed
     }
+}
+
+/**
+ * How much of a video counts as watched (Flow's WatchedThreshold, own
+ * code): the options are the viewer's pick in Settings, "Almost
+ * finished" is Flow's default — the last minute of a long video and at
+ * least 90% of a short one, so a one-minute video is not watched the
+ * moment it starts. A row with neither position nor duration came from
+ * a history import (or a live stream opened here); it counts only when
+ * the viewer counts imported history as watched.
+ */
+object TubeWatchedLine {
+
+    const val ALMOST_FINISHED = "Almost finished (last minute)"
+    const val PERCENT_99 = "99% played"
+    const val PERCENT_95 = "95% played"
+    const val PERCENT_90 = "90% played"
+
+    /** Flow's dialog order. */
+    val OPTIONS: List<String> =
+        listOf(ALMOST_FINISHED, PERCENT_99, PERCENT_95, PERCENT_90)
+
+    fun isWatched(
+        option: String,
+        positionMs: Long,
+        durationMs: Long,
+        countImported: Boolean,
+    ): Boolean {
+        if (countImported && positionMs == 0L && durationMs == 0L) return true
+        if (positionMs <= 0L || durationMs <= 0L) return false
+        val percent = positionMs.toFloat() / durationMs.toFloat() * 100f
+        return when (option) {
+            PERCENT_90 -> percent >= 90f
+            PERCENT_95 -> percent >= 95f
+            PERCENT_99 -> percent >= 99f
+            else -> percent >= 90f && durationMs - positionMs <= 60_000L
+        }
+    }
+
+    /** The watched ids among kept history rows, on the viewer's line. */
+    fun watchedIds(history: List<TubeHistoryEntry>): Set<String> =
+        history.filter { isWatched(
+            TubeSettingsStore.watchedThreshold,
+            it.positionMs,
+            it.durationMs,
+            TubeSettingsStore.countImportedAsWatched,
+        ) }.map { it.videoId }.toSet()
 }

@@ -79,6 +79,7 @@ import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeTopic
 import dev.sourovstore.moviehouse.data.TubeTopics
 import dev.sourovstore.moviehouse.data.TubeVideo
+import dev.sourovstore.moviehouse.data.TubeWatchedLine
 import dev.sourovstore.moviehouse.data.tubePlaylistCountText
 import dev.sourovstore.moviehouse.data.tubePlaylistThumbnailBadgeText
 import dev.sourovstore.moviehouse.ui.theme.MhBg
@@ -339,7 +340,7 @@ fun TubeHomeFeed(
     // What the picked chip shows out of the loaded feed. The history ids
     // are Compose state, so watching a video moves it between New to you
     // and Watched without a reload.
-    val watchedIds = TubeHistoryStore.history.map { it.videoId }.toSet()
+    val watchedIds = TubeWatchedLine.watchedIds(TubeHistoryStore.history)
     // The standing content filters from Settings (hide Shorts / live /
     // watched) sit over whichever rows are showing; an explicit Live or
     // Watched chip pick wins over its own filter (see TubeHomeChips).
