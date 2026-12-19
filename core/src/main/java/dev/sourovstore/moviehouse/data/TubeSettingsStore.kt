@@ -91,6 +91,7 @@ object TubeSettingsStore {
     private val _fullscreenLandscape = mutableStateOf(true)
     private val _timedCommentsFollow = mutableStateOf(true)
     private val _ambientMode = mutableStateOf(false)
+    private val _groupedQualitySelector = mutableStateOf(false)
     private val _lastDownloadSubtitleLanguage = mutableStateOf("")
     private val _searchGridMode = mutableStateOf(false)
     private val _feedColumns = mutableStateOf(FEED_COLUMNS_AUTO)
@@ -188,6 +189,12 @@ object TubeSettingsStore {
 
     /** Fullscreen letterbox bars glow with the video's own colours (Flow's ambient). */
     val ambientMode: Boolean get() = _ambientMode.value
+
+    /**
+     * Quality choices stand one row per resolution with the codecs
+     * inside (Flow's grouped selector, off until asked).
+     */
+    val groupedQualitySelector: Boolean get() = _groupedQualitySelector.value
 
     /** The subtitle language the last download saved; blank for none (Flow's rule). */
     val lastDownloadSubtitleLanguage: String get() = _lastDownloadSubtitleLanguage.value
@@ -531,6 +538,8 @@ object TubeSettingsStore {
         _fullscreenLandscape.value = sp.getBoolean(K_FULLSCREEN_LANDSCAPE, true)
         _timedCommentsFollow.value = sp.getBoolean(K_TIMED_COMMENTS_FOLLOW, true)
         _ambientMode.value = sp.getBoolean(K_AMBIENT_MODE, false)
+        _groupedQualitySelector.value =
+            sp.getBoolean(K_GROUPED_QUALITY_SELECTOR, false)
         _lastDownloadSubtitleLanguage.value =
             sp.getString(K_LAST_DOWNLOAD_SUBTITLE, "") ?: ""
         _searchGridMode.value = sp.getBoolean(K_SEARCH_GRID_MODE, false)
@@ -704,6 +713,13 @@ object TubeSettingsStore {
     fun setAmbientMode(on: Boolean) {
         _ambientMode.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_AMBIENT_MODE, on).apply()
+    }
+
+    fun setGroupedQualitySelector(on: Boolean) {
+        _groupedQualitySelector.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_GROUPED_QUALITY_SELECTOR, on).apply()
+        }
     }
 
     fun setSearchGridMode(on: Boolean) {
@@ -1263,6 +1279,7 @@ object TubeSettingsStore {
     private const val K_RELATED_CARD_STYLE = "related_card_style"
     private const val K_TIMED_COMMENTS_FOLLOW = "timed_comments_follow"
     private const val K_AMBIENT_MODE = "ambient_mode"
+    private const val K_GROUPED_QUALITY_SELECTOR = "grouped_quality_selector"
     private const val K_LAST_DOWNLOAD_SUBTITLE = "last_download_subtitle_language"
     private const val K_SEARCH_GRID_MODE = "search_grid_mode"
     private const val K_FEED_COLUMNS = "feed_columns"

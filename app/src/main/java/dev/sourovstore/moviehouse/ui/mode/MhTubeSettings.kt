@@ -621,6 +621,14 @@ fun TubeSettingsScreen(
                     onChange = { TubeSettingsStore.setAmbientMode(it) },
                 )
                 TubeSettingsSwitchRow(
+                    title = "Grouped quality selector",
+                    body = "One row per resolution, with codecs inside.",
+                    checked = TubeSettingsStore.groupedQualitySelector,
+                    onChange = {
+                        TubeSettingsStore.setGroupedQualitySelector(it)
+                    },
+                )
+                TubeSettingsSwitchRow(
                     title = "Captions button in fullscreen",
                     body = "A captions button in the fullscreen top row; " +
                         "tapping it steps through the subtitle tracks. " +

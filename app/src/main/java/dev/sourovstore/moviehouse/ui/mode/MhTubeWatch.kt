@@ -2096,6 +2096,13 @@ fun TubeWatchScreen(
                         TubeFullscreenSettingsPanel(
                             qualityLabels = listOf("Auto") +
                                 qualityStreams.map { it.qualityOptionLabel },
+                            qualityHeights = listOf(0) +
+                                qualityStreams.map { it.height },
+                            qualityCodecLabels = listOf("") +
+                                qualityStreams.map {
+                                    it.codecLabel +
+                                        if (it.isHdr) " HDR" else ""
+                                },
                             qualityIndex = if (chosenQuality == null) {
                                 0
                             } else {
@@ -3550,6 +3557,8 @@ private fun TubePlayerSettingRow(
 @Composable
 private fun TubeFullscreenSettingsPanel(
     qualityLabels: List<String>,
+    qualityHeights: List<Int> = emptyList(),
+    qualityCodecLabels: List<String> = emptyList(),
     qualityIndex: Int,
     onQualityPick: (Int) -> Unit,
     speed: Float,
@@ -3609,10 +3618,75 @@ private fun TubeFullscreenSettingsPanel(
             )
         }
         when (page) {
-            "quality" -> qualityLabels.forEachIndexed { idx, label ->
-                TubeSettingsPickRow(label, idx == qualityIndex) {
-                    onQualityPick(idx)
+            "quality" -> if (
+                TubeSettingsStore.groupedQualitySelector &&
+                qualityHeights.size == qualityLabels.size
+            ) {
+                // Flow's grouped selector: Auto first, then one row
+                // per resolution with its codec chips inside; the
+                // row holding the pick names itself in the accent.
+                TubeSettingsPickRow("Auto", qualityIndex == 0) {
+                    onQualityPick(0)
                     page = "main"
+                }
+                qualityLabels.indices.drop(1)
+                    .groupBy { qualityHeights[it] }
+                    .entries.sortedByDescending { it.key }
+                    .forEach { (_, indices) ->
+                        val rowPicked = indices.any { it == qualityIndex }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = qualityLabels[indices.first()]
+                                    .removeSuffix(
+                                        " " + qualityCodecLabels
+                                            .getOrElse(indices.first()) { "" },
+                                    ),
+                                color = if (rowPicked) {
+                                    MhTubeAccent
+                                } else {
+                                    Color.White
+                                },
+                                fontSize = 15.sp,
+                                fontWeight = if (rowPicked) {
+                                    FontWeight.SemiBold
+                                } else {
+                                    FontWeight.Normal
+                                },
+                                maxLines = 1,
+                                modifier = Modifier.width(84.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Row(
+                                Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(rememberScrollState()),
+                            ) {
+                                indices.forEach { idx ->
+                                    TubeQualityChip(
+                                        label = qualityCodecLabels
+                                            .getOrElse(idx) {
+                                                qualityLabels[idx]
+                                            },
+                                        selected = idx == qualityIndex,
+                                    ) {
+                                        onQualityPick(idx)
+                                        page = "main"
+                                    }
+                                }
+                            }
+                        }
+                    }
+            } else {
+                qualityLabels.forEachIndexed { idx, label ->
+                    TubeSettingsPickRow(label, idx == qualityIndex) {
+                        onQualityPick(idx)
+                        page = "main"
+                    }
                 }
             }
             "speed" -> TubeSettingsStore.SPEEDS.forEach { option ->
@@ -3842,6 +3916,72 @@ private fun TubeQualityRow(
     chosen: TubeStream?,
     onPick: (TubeStream?) -> Unit,
 ) {
+    val forms = qualities.filter { it.qualityLabel != null }
+        .sortedWith(
+            compareByDescending<TubeStream> { it.height }
+                .thenBy { it.isHdr }
+                .thenBy { it.codecRank }
+                .thenByDescending { it.bitrate },
+        )
+        .distinctBy { Triple(it.qualityLabel, it.codecLabel, it.isHdr) }
+    if (TubeSettingsStore.groupedQualitySelector) {
+        // Flow's grouped selector: Auto first, then one row per
+        // resolution (label 84dp, 12dp gap) with codec chips inside.
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(bottom = 6.dp)) {
+                TubeQualityChip(label = "Auto", selected = chosen == null) {
+                    onPick(null)
+                }
+            }
+            forms.groupBy { it.height }.entries
+                .sortedByDescending { it.key }
+                .forEach { (_, group) ->
+                    val rowPicked = group.any { it.itag == chosen?.itag }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = (group.first().qualityLabel
+                                ?: "${group.first().height}p")
+                                .replace(
+                                    Regex("(?i)\\s*HDR\\s*$"), "",
+                                ),
+                            color = if (rowPicked) {
+                                MhTubeAccent
+                            } else {
+                                MhTextPrimary
+                            },
+                            fontSize = 15.sp,
+                            fontWeight = if (rowPicked) {
+                                FontWeight.SemiBold
+                            } else {
+                                FontWeight.Normal
+                            },
+                            maxLines = 1,
+                            modifier = Modifier.width(84.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                        ) {
+                            group.forEach { stream ->
+                                TubeQualityChip(
+                                    label = stream.codecLabel +
+                                        if (stream.isHdr) " HDR" else "",
+                                    selected = chosen?.itag == stream.itag,
+                                ) { onPick(stream) }
+                            }
+                        }
+                    }
+                }
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth()) {
         TubeQualityChip(label = "Auto", selected = chosen == null) { onPick(null) }
         // One chip per quality form: codec forms at one height stand
