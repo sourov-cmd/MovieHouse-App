@@ -320,11 +320,18 @@ fun TubeSettingsScreen(
                 TubeSettingsSection("Shorts player")
                 TubeSettingsSwitchRow(
                     title = "Disable Shorts player",
-                    body = "A Short opens on the watch page like a " +
-                        "normal video instead of the reel.",
+                    body = "Play Shorts in the regular video player",
                     checked = TubeSettingsStore.effectiveDisableShortsPlayer,
                     onChange = { TubeSettingsStore.setDisableShortsPlayer(it) },
                     enabled = TubeSettingsStore.shortsContent,
+                )
+                TubeSettingsSwitchRow(
+                    title = "Shorts player suggestion",
+                    body = "Ask before opening videos under 2 minutes as Shorts",
+                    checked = TubeSettingsStore.showShortsPlayerPrompt,
+                    onChange = { TubeSettingsStore.setShowShortsPlayerPrompt(it) },
+                    enabled = TubeSettingsStore.shortsContent &&
+                        !TubeSettingsStore.effectiveDisableShortsPlayer,
                 )
                 TubeSettingsSection("Watch page")
                 TubeSettingsSwitchRow(

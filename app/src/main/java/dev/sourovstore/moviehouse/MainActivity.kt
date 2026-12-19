@@ -117,6 +117,7 @@ import dev.sourovstore.moviehouse.ui.mode.TubePlayOnReceiver
 import dev.sourovstore.moviehouse.ui.mode.TubeSettingsScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeSyncScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeRecognitionScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeShortsMemory
 import dev.sourovstore.moviehouse.ui.mode.TubeWatchScreen
 import dev.sourovstore.moviehouse.ui.mode.MySpaceScreen
 import dev.sourovstore.moviehouse.ui.music.MusicScreen
@@ -1239,6 +1240,22 @@ class MainActivity : FragmentActivity() {
                         onOpenChannel = { id, name -> push(Screen.MhTubeChannel(id, name)) },
                         onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
                         onOpenEqualizer = { push(Screen.MhTubeEqualizer) },
+                        onPlayAsShort = { video ->
+                            // Flow closes the player and opens the
+                            // reel at this video; here every watch
+                            // page above the shell leaves and the
+                            // shell stands on the Shorts tab.
+                            TubeShortsMemory.requestOpen(video)
+                            TubeShortsMemory.pendingTabOpen = true
+                            if (stack.any { it == Screen.MhTubeShell }) {
+                                while (stack.last() != Screen.MhTubeShell) {
+                                    screenState.removeState(navKey(stack.last()))
+                                    stack.removeAt(stack.lastIndex)
+                                }
+                            } else {
+                                replace(Screen.MhTubeShell)
+                            }
+                        },
                     )
 
                     // MH TUBE CHANNEL (owner, 2026-12-10 — queue step 5, see ui.mode.MhTubeChannel):

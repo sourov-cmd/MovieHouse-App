@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.outlined.ThumbDown
@@ -109,6 +110,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
@@ -187,6 +189,7 @@ import dev.sourovstore.moviehouse.data.TubeRelatedCollection
 import dev.sourovstore.moviehouse.data.tubePlaylistBadgeText
 import dev.sourovstore.moviehouse.data.TubeReactionStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.TubeShortsVisibility
 import dev.sourovstore.moviehouse.data.TubeTranslation
 import dev.sourovstore.moviehouse.data.TubeTranslationResult
 import dev.sourovstore.moviehouse.data.TubeTitledTranslation
@@ -349,6 +352,7 @@ fun TubeWatchScreen(
     onOpenChannel: (channelId: String, name: String) -> Unit = { _, _ -> },
     onOpenPlaylist: (playlistId: String, title: String) -> Unit = { _, _ -> },
     onOpenEqualizer: () -> Unit = {},
+    onPlayAsShort: (TubeVideo) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -377,6 +381,10 @@ fun TubeWatchScreen(
     // Download (night queue 1): the quality sheet, and whether a finished
     // saved copy is what Auto plays on this page.
     var downloadOpen by remember(videoId) { mutableStateOf(false) }
+    // The Shorts-player suggestion (Flow): offered once on this page
+    // for a video of 80 seconds or less standing in no queue.
+    var shortsPromptOpen by remember(videoId) { mutableStateOf(false) }
+    var shortsPromptShown by remember(videoId) { mutableStateOf(false) }
     var offlineCopy by remember(videoId) { mutableStateOf(false) }
     var playOnPositionMs by remember(videoId) { mutableLongStateOf(0L) }
     // Engagement (night queue 1): the printed like/comment counts and the
@@ -819,6 +827,44 @@ fun TubeWatchScreen(
     val queuePrevious = playlistQueue?.previousBefore(videoId)
     val queueHasMorePages = playlistQueue != null &&
         TubePlaylistQueueMemory.continuation != null
+
+    // The Shorts-player suggestion (Flow's ShortVideoPromptEffect):
+    // one second after a short-enough video stands here outside any
+    // queue, offer the reel — once per page, and never while the
+    // reel player is disabled or the suggestion switch is off.
+    val promptDurationSec = playback?.lengthSeconds ?: 0L
+    val promptIsLive = playback?.isLiveNow == true
+    LaunchedEffect(
+        promptDurationSec, promptIsLive, playlistQueue != null,
+        TubeSettingsStore.effectiveDisableShortsPlayer,
+        TubeSettingsStore.showShortsPlayerPrompt, shortsPromptShown,
+    ) {
+        val eligible = TubeShortsVisibility.shortsPrompt(
+            durationSeconds = promptDurationSec,
+            inQueue = playlistQueue != null,
+            disablePlayer = TubeSettingsStore.effectiveDisableShortsPlayer,
+            showPrompt = TubeSettingsStore.showShortsPlayerPrompt,
+            isLive = promptIsLive,
+        )
+        if (!eligible) {
+            shortsPromptOpen = false
+            return@LaunchedEffect
+        }
+        if (!shortsPromptShown) {
+            delay(1_000)
+            if (TubeShortsVisibility.shortsPrompt(
+                    durationSeconds = promptDurationSec,
+                    inQueue = playlistQueue != null,
+                    disablePlayer = TubeSettingsStore.effectiveDisableShortsPlayer,
+                    showPrompt = TubeSettingsStore.showShortsPlayerPrompt,
+                    isLive = promptIsLive,
+                )
+            ) {
+                shortsPromptOpen = true
+                shortsPromptShown = true
+            }
+        }
+    }
 
     // A related tap leaves the list's order: the queue goes with it.
     fun openRelated(video: TubeVideo) {
@@ -2973,6 +3019,68 @@ fun TubeWatchScreen(
                 inFullscreenPanel = fullscreen,
                 onSeekMs = { player.seekTo(it) },
                 onDismiss = { descriptionOpen = false },
+            )
+        }
+
+        // The Shorts-player suggestion (Flow's dialog): SmartDisplay
+        // mark, Play Mode Suggestion, Shorts Player / Close.
+        if (shortsPromptOpen &&
+            !TubeSettingsStore.effectiveDisableShortsPlayer &&
+            TubeSettingsStore.showShortsPlayerPrompt
+        ) {
+            AlertDialog(
+                onDismissRequest = { shortsPromptOpen = false },
+                containerColor = MhCard,
+                icon = {
+                    Icon(
+                        Icons.Outlined.SmartDisplay,
+                        contentDescription = null,
+                        tint = MhTextPrimary,
+                    )
+                },
+                title = {
+                    Text(
+                        text = "Play Mode Suggestion",
+                        color = MhTextPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
+                text = {
+                    Text(
+                        text = "This video is less than 2 minutes long. " +
+                            "Would you like to switch to a specialized player?",
+                        color = MhTextSecondary,
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            shortsPromptOpen = false
+                            val pb = playback
+                            onPlayAsShort(
+                                TubeVideo(
+                                    videoId = videoId,
+                                    title = pb?.title?.ifBlank { titleHint }
+                                        ?: titleHint,
+                                    channelName = pb?.channelName.orEmpty(),
+                                    channelId = pb?.channelId,
+                                    thumbnailUrl = pb?.thumbnailUrl,
+                                    durationText = null,
+                                    viewCountText = null,
+                                    publishedText = null,
+                                    isShort = true,
+                                ),
+                            )
+                        },
+                    ) {
+                        Text(text = "Shorts Player", color = MhRed)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { shortsPromptOpen = false }) {
+                        Text(text = "Close", color = MhTextPrimary)
+                    }
+                },
             )
         }
 

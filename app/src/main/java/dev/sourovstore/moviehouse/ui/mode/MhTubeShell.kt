@@ -190,19 +190,32 @@ fun MhTubeShellScreen(
     // in Settings: the tab stands while they are on it, and leaving
     // it hands the bar back to their own shape.
     var musicLinkOpen by rememberSaveable { mutableStateOf(false) }
+    // The same for the watch page's Shorts-player suggestion.
+    var shortsLinkOpen by rememberSaveable { mutableStateOf(false) }
 
     // The bar the viewer shaped in Settings: Shorts and Music can be
     // hidden, Home/Subscriptions/Library cannot (Flow's rule). A tab
     // hidden while it was showing falls back to Home, never to a dead end.
     val visibleTabs = TubeTab.entries.filter { entry ->
         when (entry) {
-            TubeTab.SHORTS -> TubeSettingsStore.effectiveShortsTab
+            TubeTab.SHORTS -> TubeSettingsStore.effectiveShortsTab || shortsLinkOpen
             TubeTab.MUSIC -> TubeSettingsStore.showMusicTab || musicLinkOpen
             else -> true
         }
     }
     LaunchedEffect(visibleTabs) {
         if (tab !in visibleTabs) tabIndex = TubeTab.HOME.ordinal
+    }
+
+    // The watch page's Shorts-player suggestion was accepted: stand
+    // on the reel at that video (TubeShortsMemory.requestOpen has
+    // already placed it), tab hidden or not.
+    LaunchedEffect(TubeShortsMemory.pendingTabOpen) {
+        if (!TubeShortsMemory.pendingTabOpen) return@LaunchedEffect
+        TubeShortsMemory.pendingTabOpen = false
+        searchOpen = false
+        shortsLinkOpen = true
+        tabIndex = TubeTab.SHORTS.ordinal
     }
 
     // A home-screen widget tap asked for a tab (or Search): apply it once and
@@ -531,6 +544,7 @@ fun MhTubeShellScreen(
                             } else {
                                 searchOpen = false
                                 if (entry != TubeTab.MUSIC) musicLinkOpen = false
+                                if (entry != TubeTab.SHORTS) shortsLinkOpen = false
                                 tabIndex = entry.ordinal
                             }
                         },

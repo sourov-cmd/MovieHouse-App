@@ -73,6 +73,7 @@ object TubeSettingsStore {
     private val _searchShortsWhenHidden = mutableStateOf(false)
     private val _subscriptionShowShorts = mutableStateOf(true)
     private val _disableShortsPlayer = mutableStateOf(false)
+    private val _showShortsPlayerPrompt = mutableStateOf(true)
     private val _showShortsTab = mutableStateOf(true)
     private val _showMusicTab = mutableStateOf(true)
     private val _hideShortsInFeed = mutableStateOf(false)
@@ -389,6 +390,9 @@ object TubeSettingsStore {
     val effectiveDisableShortsPlayer: Boolean
         get() = TubeShortsVisibility.disablePlayer(shortsContent, _disableShortsPlayer.value)
 
+    /** The watch page offers the Shorts player for a short video (Flow, default on). */
+    val showShortsPlayerPrompt: Boolean get() = _showShortsPlayerPrompt.value
+
     /** The Shorts tab sits in the bottom bar (Home/Subscriptions/Library always do). */
     val showShortsTab: Boolean get() = _showShortsTab.value
 
@@ -455,6 +459,8 @@ object TubeSettingsStore {
             sp.getBoolean(K_SUBSCRIPTION_SHOW_SHORTS, true)
         _disableShortsPlayer.value =
             sp.getBoolean(K_DISABLE_SHORTS_PLAYER, false)
+        _showShortsPlayerPrompt.value =
+            sp.getBoolean(K_SHOW_SHORTS_PLAYER_PROMPT, true)
         _showShortsTab.value = sp.getBoolean(K_SHOW_SHORTS_TAB, true)
         _showMusicTab.value = sp.getBoolean(K_SHOW_MUSIC_TAB, true)
         _hideShortsInFeed.value = sp.getBoolean(K_HIDE_SHORTS_FEED, false)
@@ -936,6 +942,13 @@ object TubeSettingsStore {
         }
     }
 
+    fun setShowShortsPlayerPrompt(on: Boolean) {
+        _showShortsPlayerPrompt.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_SHOW_SHORTS_PLAYER_PROMPT, on).apply()
+        }
+    }
+
     fun setShowShortsTab(on: Boolean) {
         _showShortsTab.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_SHOW_SHORTS_TAB, on).apply()
@@ -1130,6 +1143,7 @@ object TubeSettingsStore {
     private const val K_SEARCH_SHORTS_WHEN_HIDDEN = "search_shorts_when_hidden"
     private const val K_SUBSCRIPTION_SHOW_SHORTS = "subscription_show_shorts"
     private const val K_DISABLE_SHORTS_PLAYER = "disable_shorts_player"
+    private const val K_SHOW_SHORTS_PLAYER_PROMPT = "show_shorts_player_prompt"
     private const val K_SHOW_SHORTS_TAB = "show_shorts_tab"
     private const val K_SHOW_MUSIC_TAB = "show_music_tab"
     private const val K_HIDE_SHORTS_FEED = "hide_shorts_feed"
@@ -1212,6 +1226,22 @@ object TubeShortsVisibility {
 
     /** The reel player is off while the master hides Shorts, or by its switch. */
     fun disablePlayer(master: Boolean, own: Boolean): Boolean = !master || own
+
+    /**
+     * The watch page offers the Shorts player once (Flow's rule): the
+     * reel player is not disabled, the suggestion switch is on, the
+     * video stands in no playlist queue, and it runs 80 seconds or
+     * less. A live stream is never offered the reel.
+     */
+    fun shortsPrompt(
+        durationSeconds: Long,
+        inQueue: Boolean,
+        disablePlayer: Boolean,
+        showPrompt: Boolean,
+        isLive: Boolean = false,
+    ): Boolean =
+        !disablePlayer && showPrompt && !inQueue && !isLive &&
+            durationSeconds in 1..80
 
     /**
      * Search rows carry Shorts while the master is on; with it off only

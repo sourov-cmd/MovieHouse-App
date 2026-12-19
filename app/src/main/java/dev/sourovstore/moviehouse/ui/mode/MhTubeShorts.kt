@@ -1709,6 +1709,14 @@ internal object TubeShortsMemory {
     /** The short opened on purpose from Home/Search, while it stands. */
     var explicitOpenId: String? = null
 
+    /**
+     * The watch page's Shorts-player suggestion was accepted: the
+     * shell stands on the Shorts tab when it next shows, even when
+     * the viewer hid that tab (the music-link rule). The shell
+     * consumes it once.
+     */
+    var pendingTabOpen by mutableStateOf(false)
+
     private val playbacks = mutableMapOf<String, TubePlayback>()
     private val commentsCache = mutableMapOf<String, TubeShortCommentsCache>()
     private var epoch: Int = -1

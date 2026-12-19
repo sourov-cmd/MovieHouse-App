@@ -61,6 +61,25 @@ class TubeShortsVisibilityTest {
     }
 
     @Test
+    fun `shorts prompt offers the reel once for a short video outside a queue`() {
+        fun prompt(
+            duration: Long = 60,
+            inQueue: Boolean = false,
+            disable: Boolean = false,
+            show: Boolean = true,
+            live: Boolean = false,
+        ) = TubeShortsVisibility.shortsPrompt(duration, inQueue, disable, show, live)
+        assertTrue(prompt(duration = 1))
+        assertTrue(prompt(duration = 80))
+        assertFalse(prompt(duration = 81))
+        assertFalse(prompt(duration = 0))
+        assertFalse(prompt(inQueue = true))
+        assertFalse(prompt(disable = true))
+        assertFalse(prompt(show = false))
+        assertFalse(prompt(live = true))
+    }
+
+    @Test
     fun `home feed hides shorts while master is off`() {
         assertTrue(TubeShortsVisibility.hideInFeed(master = false, hide = false))
         assertTrue(TubeShortsVisibility.hideInFeed(master = true, hide = true))
