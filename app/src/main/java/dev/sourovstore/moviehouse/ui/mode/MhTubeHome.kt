@@ -1035,6 +1035,7 @@ internal fun TubeVideoQuickActionsSheet(
                 )
             }
         }
+        TubeQuickActionGroupTitle("Options")
         TubeQuickActionRow("Save to playlist", Icons.Outlined.PlaylistAdd) { onSave() }
         TubeQuickActionRow("Share", Icons.Outlined.Share) {
             onDismiss()
@@ -1049,6 +1050,7 @@ internal fun TubeVideoQuickActionsSheet(
             }
             context.startActivity(Intent.createChooser(share, "Share video"))
         }
+        TubeQuickActionGroupTitle("Feed")
         TubeQuickActionRow("I want more like this", Icons.Outlined.ThumbUp) {
             onDismiss()
             TubeInterestStore.markInterested(video.channelName)
@@ -1569,6 +1571,19 @@ private fun TubeMixEmpty(
  * row menu: the mark counts one stated interest in the channel for
  * the Home mixes, and the toast answers in Flow's words.
  */
+@Composable
+internal fun TubeQuickActionGroupTitle(title: String) {
+    Text(
+        text = title,
+        color = MhTextSecondary,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(
+            start = 20.dp, end = 20.dp, top = 14.dp, bottom = 2.dp,
+        ),
+    )
+}
+
 @Composable
 internal fun TubeQuickActionRow(
     label: String,

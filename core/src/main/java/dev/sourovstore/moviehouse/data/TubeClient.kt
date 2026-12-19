@@ -486,7 +486,16 @@ object TubeClient {
      * the answer prints them — the legacy like button and the comment
      * count text — and either may be missing. Null when neither stands.
      */
+    private val shortsOverlayCache =
+        mutableMapOf<String, Pair<Long, TubeShortsOverlay?>>()
+
     suspend fun shortsOverlay(videoId: String): TubeShortsOverlay? {
+        // Flow keeps each reel's overlay for thirty minutes; scrolling
+        // back to a Short must not ask YouTube again.
+        val now = System.currentTimeMillis()
+        shortsOverlayCache[videoId]?.let { (at, cached) ->
+            if (now - at < 30 * 60_000L) return cached
+        }
         val extra = "\"playerRequest\":{\"videoId\":${q(videoId)}}," +
             "\"disablePlayerResponse\":true"
         val root = post("reel/reel_item_watch", TubeIdentity.WEB, extra) ?: return null
@@ -506,13 +515,15 @@ object TubeClient {
         if (like.isNullOrBlank() && comments.isNullOrBlank() &&
             sound.isNullOrBlank() && linked == null
         ) return null
-        return TubeShortsOverlay(
+        val overlay = TubeShortsOverlay(
             likeCountText = like?.takeIf { it.isNotBlank() },
             commentCountText = comments?.takeIf { it.isNotBlank() },
             soundTitle = sound?.takeIf { it.isNotBlank() },
             linkedVideoId = linked?.first,
             linkedVideoTitle = linked?.second,
         )
+        shortsOverlayCache[videoId] = now to overlay
+        return overlay
     }
 
     /** First object anywhere in the tree standing under [key]. */
