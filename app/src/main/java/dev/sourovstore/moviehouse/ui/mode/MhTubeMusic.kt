@@ -878,6 +878,85 @@ fun TubeMusicScreen(
                                 )
                             }
                         }
+                        // Quick picks (Flow): a four-row lane of
+                        // compact track rows. Ours draws from the
+                        // shelves' songs beyond the speed dial set.
+                        val quickPicks = shelves.flatMap { it.songs }
+                            .distinctBy { it.videoId }
+                            .filterNot { song ->
+                                speedDial.any { it.videoId == song.videoId }
+                            }
+                            .take(16)
+                        if (quickPicks.isNotEmpty() && pickedChip == null) {
+                            item { TubeMusicSectionTitle("Quick picks") }
+                            item {
+                                LazyHorizontalGrid(
+                                    rows = GridCells.Fixed(4),
+                                    contentPadding = PaddingValues(
+                                        horizontal = 16.dp,
+                                    ),
+                                    horizontalArrangement =
+                                        Arrangement.spacedBy(8.dp),
+                                    verticalArrangement =
+                                        Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(56.dp * 4 + 8.dp * 3),
+                                ) {
+                                    gridItems(
+                                        quickPicks,
+                                        key = { "quick_picks:" + it.videoId },
+                                    ) { song ->
+                                        Row(
+                                            Modifier
+                                                .width(280.dp)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(MhCard)
+                                                .clickable {
+                                                    queueSongs = quickPicks
+                                                    currentSong = song
+                                                }
+                                                .padding(end = 12.dp),
+                                            verticalAlignment =
+                                                Alignment.CenterVertically,
+                                        ) {
+                                            AsyncImage(
+                                                model = song.thumbnailUrl,
+                                                contentDescription = null,
+                                                contentScale =
+                                                    ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(56.dp)
+                                                    .background(MhBg),
+                                            )
+                                            Spacer(Modifier.width(12.dp))
+                                            Column {
+                                                Text(
+                                                    text = song.title,
+                                                    color = MhTextPrimary,
+                                                    fontSize = 14.sp,
+                                                    fontWeight =
+                                                        FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow =
+                                                        TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = song.artist,
+                                                    color = MhTextSecondary,
+                                                    fontSize = 12.sp,
+                                                    maxLines = 1,
+                                                    overflow =
+                                                        TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                            }
+                        }
                         if (savedCollections.isNotEmpty()) {
                             item { TubeMusicSectionTitle("Saved") }
                             items(
