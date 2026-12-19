@@ -133,6 +133,7 @@ object TubeSettingsStore {
     private val _lastDownloadCodec = mutableStateOf("")
     private val _musicDownloadQuality = mutableStateOf(MUSIC_DOWNLOAD_HIGH)
     private val _shortsCaptionChoice = mutableStateOf("")
+    private val _shortsPlaybackSpeed = mutableStateOf(1f)
     private val _deepFlowOn = mutableStateOf(false)
     private val _deepFlowActivatedAt = mutableStateOf(0L)
     private val _deepFlowExpireHours = mutableStateOf(4)
@@ -205,6 +206,13 @@ object TubeSettingsStore {
      * language code last picked for a reel.
      */
     val shortsCaptionChoice: String get() = _shortsCaptionChoice.value
+
+    /**
+     * The reel's own playback speed (Flow keeps it apart from the
+     * watch page's): picked in the Shorts More sheet, it stands
+     * for every Short until picked again.
+     */
+    val shortsPlaybackSpeed: Float get() = _shortsPlaybackSpeed.value
 
     /**
      * Search results stand as thumbnail-left rows instead of stacked
@@ -586,6 +594,9 @@ object TubeSettingsStore {
             sp.getBoolean(K_OVERLAY_CAPTIONS_BUTTON, false)
         _shortsCaptionChoice.value =
             sp.getString(K_SHORTS_CAPTION_CHOICE, "") ?: ""
+        _shortsPlaybackSpeed.value =
+            sp.getFloat(K_SHORTS_PLAYBACK_SPEED, 1f)
+                .takeIf { it in SHORTS_SPEEDS } ?: 1f
         _overlayPipButton.value = sp.getBoolean(K_OVERLAY_PIP_BUTTON, true)
         _overlayLockButton.value = sp.getBoolean(K_OVERLAY_LOCK_BUTTON, true)
         _overlayCommentsButton.value =
@@ -873,6 +884,18 @@ object TubeSettingsStore {
             sp.edit().putString(K_SHORTS_CAPTION_CHOICE, choice).apply()
         }
     }
+
+    fun setShortsPlaybackSpeed(speed: Float) {
+        if (speed !in SHORTS_SPEEDS) return
+        _shortsPlaybackSpeed.value = speed
+        if (::sp.isInitialized) {
+            sp.edit().putFloat(K_SHORTS_PLAYBACK_SPEED, speed).apply()
+        }
+    }
+
+    /** Flow's speed words: "Normal" at 1, else "1.5\u00d7" as picked. */
+    fun shortsSpeedLabel(speed: Float): String =
+        if (speed == 1f) "Normal" else "${speed}\u00d7"
 
     fun setOverlayCaptionsButton(on: Boolean) {
         _overlayCaptionsButton.value = on
@@ -1303,6 +1326,7 @@ object TubeSettingsStore {
     private const val K_MINI_NEXT_PREV_CONTROLS = "mini_next_prev_controls"
     private const val K_OVERLAY_CAPTIONS_BUTTON = "overlay_captions_button"
     private const val K_SHORTS_CAPTION_CHOICE = "shorts_caption_choice"
+    private const val K_SHORTS_PLAYBACK_SPEED = "shorts_playback_speed"
     private const val K_OVERLAY_PIP_BUTTON = "overlay_pip_button"
     private const val K_OVERLAY_LOCK_BUTTON = "overlay_lock_button"
     private const val K_OVERLAY_COMMENTS_BUTTON = "overlay_comments_button"
@@ -1412,6 +1436,12 @@ object TubeSettingsStore {
 
     /** The speeds the watch page offers, slowest first. */
     val SPEEDS: List<Float> = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+
+    /** The speeds the Shorts page offers (Flow's list), slowest first. */
+    val SHORTS_SPEEDS: List<Float> = listOf(
+        0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f,
+        1.75f, 2f, 2.5f, 3f, 3.5f, 4f,
+    )
 }
 
 /**

@@ -506,6 +506,7 @@ private fun TubeShortPage(
     var downloadOpen by remember(video.videoId) { mutableStateOf(false) }
     var captionsOpen by remember(video.videoId) { mutableStateOf(false) }
     var qualityOpen by remember(video.videoId) { mutableStateOf(false) }
+    var speedOpen by remember(video.videoId) { mutableStateOf(false) }
     // Captions for this reel (Flow): the language last picked for a
     // Short comes back by itself; off stays off. The pick rides in
     // the media source, exactly as on the watch page.
@@ -539,7 +540,11 @@ private fun TubeShortPage(
             showOnDemandControls = false
         }
     }
-    var speed by remember(video.videoId) { mutableFloatStateOf(1f) }
+    // The reel's speed is the remembered Shorts speed (Flow keeps
+    // it apart from the watch page's), not a fresh Normal per Short.
+    var speed by remember(video.videoId) {
+        mutableFloatStateOf(TubeSettingsStore.shortsPlaybackSpeed)
+    }
     var positionMs by remember(video.videoId) { mutableLongStateOf(0L) }
     var durationMs by remember(video.videoId) { mutableLongStateOf(0L) }
     var seekFraction by remember(video.videoId) { mutableStateOf<Float?>(null) }
@@ -650,6 +655,9 @@ private fun TubeShortPage(
             Player.REPEAT_MODE_OFF
         }
     }
+    // The picked speed shapes this page's player from the first frame;
+    // a long press still holds 2x and lets go back to this speed.
+    LaunchedEffect(speed) { player.setPlaybackSpeed(speed) }
     var isPlaying by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(false) }
     var playError by remember { mutableStateOf(false) }
@@ -1353,12 +1361,11 @@ private fun TubeShortPage(
                 moreOpen = false
                 captionsOpen = true
             },
-            speedLabel = if (speed == 1f) "Normal" else "${speed}x",
+            speedLabel = TubeSettingsStore.shortsSpeedLabel(speed),
             onSpeed = {
-                val steps = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
-                val next = steps[(steps.indexOf(speed) + 1) % steps.size]
-                speed = next
-                player.setPlaybackSpeed(next)
+                // Flow opens the Playback speed page; it does not cycle.
+                moreOpen = false
+                speedOpen = true
             },
             qualityLabel = qualityPickedLabel ?: (qualityHeight
                 ?: playback?.muxedStreams?.maxOfOrNull { it.height })
@@ -1396,6 +1403,21 @@ private fun TubeShortPage(
                 },
             )
         }
+    }
+    if (speedOpen && isCurrent) {
+        TubeShortSpeedSheet(
+            speed = speed,
+            onDismiss = { speedOpen = false },
+            onBack = {
+                speedOpen = false
+                moreOpen = true
+            },
+            onPick = { picked ->
+                speedOpen = false
+                speed = picked
+                TubeSettingsStore.setShortsPlaybackSpeed(picked)
+            },
+        )
     }
     if (captionsOpen && isCurrent) {
         TubeShortCaptionsSheet(
@@ -2200,6 +2222,84 @@ private fun TubeShortQualitySheet(
                         onTap = { onPick(stream) },
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Flow's Shorts Playback speed page as its own sheet: header with a
+ * back arrow to the More sheet, the words Playback speed and a close
+ * mark; then Flow's speed list slowest first, Normal at 1, a check
+ * on the speed playing. Picking applies it, remembers it for the
+ * reel and closes the sheet, as Flow's row pick does.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TubeShortSpeedSheet(
+    speed: Float,
+    onDismiss: () -> Unit,
+    onBack: () -> Unit,
+    onPick: (Float) -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MhCard,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { onBack() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Text(
+                    text = "Playback speed",
+                    color = MhTextPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { onDismiss() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = "Close",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            TubeSettingsStore.SHORTS_SPEEDS.forEach { option ->
+                TubeShortCaptionRow(
+                    label = TubeSettingsStore.shortsSpeedLabel(option),
+                    picked = option == speed,
+                    onTap = { onPick(option) },
+                )
             }
         }
     }
