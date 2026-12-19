@@ -422,7 +422,6 @@ fun MhTubeShellScreen(
                     TubeSearchScreen(
                         onOpenVideo = { video -> openHomeOrSearchVideo(video) },
                         onOpenChannel = { channel -> onOpenChannel(channel.channelId, channel.name) },
-                    onOpenPost = onOpenPost,
                         onOpenPlaylist = { playlist -> onOpenPlaylist(playlist.playlistId, playlist.title) },
                         onOpenPost = onOpenPost,
                         onOpenMusicArtist = { id, name -> onOpenMusicArtist(id, name) },
@@ -491,6 +490,7 @@ fun MhTubeShellScreen(
                         openVideoClosingMini(video.videoId, video.title)
                     },
                     onOpenChannel = { channel -> onOpenChannel(channel.channelId, channel.name) },
+                    onOpenPost = onOpenPost,
                 )
             } else if (tab == TubeTab.LIBRARY) {
                 // The Library tab renders its real screen (step 5, eighth

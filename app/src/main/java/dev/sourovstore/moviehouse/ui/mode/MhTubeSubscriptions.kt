@@ -171,7 +171,7 @@ fun TubeSubscriptionsScreen(
                 )?.posts?.let { all += it }
             }
             posts = all.sortedBy {
-                TubeRelativeAge.ageMillis(it.publishedTimeText)
+                TubeRelativeAge.minutesAgo(it.publishedTimeText)
                     ?: Long.MAX_VALUE
             }
             postsLoading = false
