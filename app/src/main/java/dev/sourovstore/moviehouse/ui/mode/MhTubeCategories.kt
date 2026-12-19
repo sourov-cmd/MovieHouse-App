@@ -30,10 +30,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
@@ -186,8 +188,20 @@ internal object TubeCategoriesMemory {
         private set
     var musicFailed: Boolean = false
         private set
-    var scrollIndex: Int = 0
-    var scrollOffset: Int = 0
+    // One scroll place per destination (Flow keeps a grid state per
+    // category), so swiping back lands where that destination was left
+    // and returning to the screen restores each one.
+    var scrollPlaces: Map<TubeCategory, Pair<Int, Int>> = emptyMap()
+        private set
+
+    fun scrollPlace(category: TubeCategory): Pair<Int, Int> =
+        scrollPlaces[category] ?: (0 to 0)
+
+    fun putScrollPlace(category: TubeCategory, index: Int, offset: Int) {
+        if (scrollPlace(category) != index to offset) {
+            scrollPlaces = scrollPlaces + (category to (index to offset))
+        }
+    }
 
     fun select(category: TubeCategory) {
         selected = category
@@ -212,8 +226,7 @@ internal object TubeCategoriesMemory {
         musicShelves = emptyList()
         musicContinuation = null
         musicFailed = false
-        scrollIndex = 0
-        scrollOffset = 0
+        scrollPlaces = emptyMap()
     }
 
     fun putMusic(
@@ -424,19 +437,47 @@ fun TubeCategoriesScreen(
         }
     }
 
-    // Where the list stood, so leaving the screen lands back on the same row.
-    val listState = rememberLazyListState(
-        initialFirstVisibleItemIndex = TubeCategoriesMemory.scrollIndex,
-        initialFirstVisibleItemScrollOffset = TubeCategoriesMemory.scrollOffset,
-    )
-    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
-        TubeCategoriesMemory.scrollIndex = listState.firstVisibleItemIndex
-        TubeCategoriesMemory.scrollOffset = listState.firstVisibleItemScrollOffset
+    // One scroll state per destination, like Flow's per-category grid
+    // states: each destination keeps its own place across swipes, and
+    // the remembered places restore them when the screen returns. The
+    // neighbour preview uses its destination's own state too, so the
+    // page seen mid-swipe stands where it was left.
+    val listStates = remember {
+        TubeCategory.entries.associateWith { category ->
+            val (index, offset) = TubeCategoriesMemory.scrollPlace(category)
+            LazyListState(index, offset)
+        }
     }
-    val categoriesGridState = rememberLazyGridState(
-        initialFirstVisibleItemIndex = TubeCategoriesMemory.scrollIndex,
-        initialFirstVisibleItemScrollOffset = TubeCategoriesMemory.scrollOffset,
-    )
+    val gridStates = remember {
+        TubeCategory.entries.associateWith { category ->
+            val (index, offset) = TubeCategoriesMemory.scrollPlace(category)
+            LazyGridState(index, offset)
+        }
+    }
+    val listState = listStates.getValue(selected)
+    val categoriesGridState = gridStates.getValue(selected)
+    LaunchedEffect(selected, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
+        if (selected == TubeCategory.MUSIC) {
+            TubeCategoriesMemory.putScrollPlace(
+                selected,
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset,
+            )
+        }
+    }
+    LaunchedEffect(
+        selected,
+        categoriesGridState.firstVisibleItemIndex,
+        categoriesGridState.firstVisibleItemScrollOffset,
+    ) {
+        if (selected != TubeCategory.MUSIC) {
+            TubeCategoriesMemory.putScrollPlace(
+                selected,
+                categoriesGridState.firstVisibleItemIndex,
+                categoriesGridState.firstVisibleItemScrollOffset,
+            )
+        }
+    }
     // Which shelves stand expanded past their preview (Flow's expander).
     var expandedShelves by remember(selected) {
         mutableStateOf<Set<String>>(emptySet())
@@ -453,19 +494,6 @@ fun TubeCategoriesScreen(
             }
         }
     }
-    // A new destination starts at the top — the list is shared, so the old
-    // scroll place would otherwise carry over into the new rows. Only on a
-    // change, never on the first composition: returning to the screen must
-    // land back on the remembered row, not the top.
-    var previousSelected by remember { mutableStateOf<TubeCategory?>(null) }
-    LaunchedEffect(selected) {
-        if (previousSelected != null && previousSelected != selected) {
-            listState.scrollToItem(0)
-            categoriesGridState.scrollToItem(0)
-        }
-        previousSelected = selected
-    }
-
     Column(
         Modifier
             .fillMaxSize()
@@ -654,6 +682,8 @@ fun TubeCategoriesScreen(
             if (pageCategory != selected) {
                 TubeCategoryPreview(
                     category = pageCategory,
+                    listState = listStates.getValue(pageCategory),
+                    gridState = gridStates.getValue(pageCategory),
                     onOpenVideo = onOpenVideo,
                     onOpenChannel = onOpenChannel,
                     onOpenPlaylist = onOpenPlaylist,
@@ -1080,6 +1110,8 @@ fun TubeCategoriesScreen(
 @Composable
 private fun TubeCategoryPreview(
     category: TubeCategory,
+    listState: LazyListState,
+    gridState: LazyGridState,
     onOpenVideo: (videoId: String, title: String) -> Unit,
     onOpenChannel: (channelId: String, name: String) -> Unit,
     onOpenPlaylist: (playlistId: String, title: String) -> Unit,
@@ -1090,7 +1122,7 @@ private fun TubeCategoryPreview(
             TubeRowSkeleton(Modifier.fillMaxSize())
             return
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
             shelves.forEach { shelf ->
                 item(key = "preview-shelf:" + shelf.title) {
                     Text(
@@ -1134,34 +1166,121 @@ private fun TubeCategoryPreview(
         cache.items.filterNot { it.key() in inShelves },
         hiddenVideoIds, hiddenChannelIds,
     )
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-    ) {
-        shelves.forEachIndexed { shelfIndex, shelf ->
-            if (!shelf.title.isNullOrBlank()) {
-                item(key = "preview-head:$shelfIndex:" + shelf.title) {
-                    Text(
-                        text = shelf.title.orEmpty(),
-                        color = MhTextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+    // The neighbour stands in the shelf page's own shape — feed-plan
+    // columns, shelf previews of four rows (two grid rows wider),
+    // grid cards where the page shows cards — at its own scroll place.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val plan = tubeFeedGridPlan(
+            widthDp = maxWidth.value,
+            listMode = false,
+            spansOwnRow = emptyList(),
+            includeLastRun = true,
+        )
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(plan.columns),
+            state = gridState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(
+                if (plan.columns > 1) plan.rowSpacingDp.dp else 0.dp,
+            ),
+        ) {
+            shelves.forEachIndexed { shelfIndex, shelf ->
+                if (!shelf.title.isNullOrBlank()) {
+                    item(
+                        key = "preview-head:$shelfIndex:" + shelf.title,
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
+                        Text(
+                            text = shelf.title.orEmpty(),
+                            color = MhTextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+                val previewCount = if (plan.columns > 1 && shelf.items.size > 1) {
+                    plan.columns * 2
+                } else {
+                    4
+                }
+                val visible = shelf.items.take(previewCount)
+                val partial = tubePartialRows(
+                    visible.map { it is TubeFeedItem.Channel },
+                    plan.columns,
+                    includeLastRun = true,
+                )
+                gridItemsIndexed(
+                    visible,
+                    key = { _, item -> "preview:$shelfIndex:" + item.key() },
+                    span = { index, item ->
+                        if (
+                            plan.columns > 1 &&
+                            item !is TubeFeedItem.Channel &&
+                            index !in partial
+                        ) {
+                            GridItemSpan(1)
+                        } else {
+                            GridItemSpan(maxLineSpan)
+                        }
+                    },
+                ) { index, item ->
+                    TubeCategoryShelfItem(
+                        item = item,
+                        gridCard = plan.columns > 1 && index !in partial,
+                        thumbnailWidthDp = plan.listThumbnailWidthDp,
+                        onOpenVideo = onOpenVideo,
+                        onOpenChannel = onOpenChannel,
+                        onOpenPlaylist = onOpenPlaylist,
+                        onHideNotice = {},
                     )
                 }
+                if (plan.columns == 1) {
+                    item(
+                        key = "preview-gap:$shelfIndex",
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) { Spacer(Modifier.height(12.dp)) }
+                }
             }
-            items(shelf.items, key = { "preview:$shelfIndex:" + it.key() }) { item ->
-                TubeCategoryRow(item, onOpenVideo, onOpenChannel, onOpenPlaylist) {}
+            val loosePartial = tubePartialRows(
+                loose.map { it is TubeFeedItem.Channel },
+                plan.columns,
+                includeLastRun = true,
+            )
+            gridItemsIndexed(
+                loose,
+                key = { _, item -> "preview-loose:" + item.key() },
+                span = { index, item ->
+                    if (
+                        plan.columns > 1 &&
+                        item !is TubeFeedItem.Channel &&
+                        index !in loosePartial
+                    ) {
+                        GridItemSpan(1)
+                    } else {
+                        GridItemSpan(maxLineSpan)
+                    }
+                },
+            ) { index, item ->
+                TubeCategoryShelfItem(
+                    item = item,
+                    gridCard = plan.columns > 1 && index !in loosePartial,
+                    thumbnailWidthDp = plan.listThumbnailWidthDp,
+                    onOpenVideo = onOpenVideo,
+                    onOpenChannel = onOpenChannel,
+                    onOpenPlaylist = onOpenPlaylist,
+                    onHideNotice = {},
+                )
             }
-        }
-        items(loose, key = { "preview-loose:" + it.key() }) { item ->
-            TubeCategoryRow(item, onOpenVideo, onOpenChannel, onOpenPlaylist) {}
         }
     }
 }
-
 /** The destination call failed (no network, or YouTube did not answer): plain words + Retry. */
 @Composable
 private fun TubeCategoriesError(onRetry: () -> Unit) {
