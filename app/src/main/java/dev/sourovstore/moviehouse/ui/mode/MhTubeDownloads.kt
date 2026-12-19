@@ -3,6 +3,12 @@ package dev.sourovstore.moviehouse.ui.mode
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -753,6 +759,9 @@ private fun TubeDownloadRow(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onDelete: () -> Unit,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelected: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val meta = DownloadMeta.fromBytes(download.request.data)
@@ -760,10 +769,26 @@ private fun TubeDownloadRow(
     Column(
         Modifier
             .fillMaxWidth()
-            .clickable(enabled = done) { onOpen() }
+            .background(if (selected) MhCard else Color.Transparent)
+            .clickable(enabled = done) {
+                if (selectionMode) onToggleSelected() else onOpen()
+            }
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            // Flow's row in selection mode leads with a checkbox; only
+            // finished downloads are selectable there.
+            if (selectionMode && done) {
+                Checkbox(
+                    checked = selected,
+                    onCheckedChange = { onToggleSelected() },
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = MhTubeAccent,
+                        uncheckedColor = MhTextSecondary,
+                        checkmarkColor = Color.White,
+                    ),
+                )
+            }
             Box(
                 Modifier
                     .width(120.dp)
@@ -833,7 +858,7 @@ private fun TubeDownloadRow(
                 )
             }
         }
-        Row(Modifier.fillMaxWidth()) {
+        if (!selectionMode) Row(Modifier.fillMaxWidth()) {
             Spacer(Modifier.weight(1f))
             when (download.state) {
                 Download.STATE_DOWNLOADING, Download.STATE_QUEUED ->
@@ -868,7 +893,8 @@ private enum class TubeDownloadSort(val label: String) {
  * rows themselves with progress, Pause / Resume / Delete. Audio-only
  * downloads stand under Music, picture downloads under Videos, as
  * Flow splits its lists. Search matches title and channel, Flow's
- * filter. Gaps named in the round checkpoint: no selection mode, no
+ * filter. Selection mode is Flow's (checklist, select-all, checkbox
+ * rows, floating delete toolbar). Gaps named in the checkpoint: no
  * collections shelf, no recovery card, no swipe-delete yet.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -897,7 +923,18 @@ fun TubeDownloadsPage(
     var sort by remember { mutableStateOf(TubeDownloadSort.NEWEST) }
     var sortOpen by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<Download?>(null) }
-    androidx.activity.compose.BackHandler { onBack() }
+    // Flow's selection mode: checklist button, "N selected" title,
+    // select-all toggle, checkbox rows, floating delete toolbar.
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var deleteSelected by remember { mutableStateOf(false) }
+    fun exitSelection() {
+        selectionMode = false
+        selectedIds = emptySet()
+    }
+    androidx.activity.compose.BackHandler {
+        if (selectionMode) exitSelection() else onBack()
+    }
 
     fun metaOf(download: Download) = DownloadMeta.fromBytes(download.request.data)
     fun isMusic(download: Download): Boolean =
@@ -926,6 +963,9 @@ fun TubeDownloadsPage(
                 }
             },
         )
+    val shownIds = shown
+        .filter { it.state == Download.STATE_COMPLETED }
+        .map { it.request.id }
     val videoBytes = downloads.filter { !isMusic(it) }.sumOf { it.bytesDownloaded }
     val musicBytes = downloads.filter { isMusic(it) }.sumOf { it.bytesDownloaded }
     val freeBytes = remember(tick) {
@@ -960,11 +1000,45 @@ fun TubeDownloadsPage(
         )
     }
 
-    Column(
+    if (deleteSelected) {
+        val count = selectedIds.size
+        AlertDialog(
+            onDismissRequest = { deleteSelected = false },
+            title = { Text("Delete download?", color = MhTextPrimary) },
+            text = {
+                Text(
+                    if (count == 1) {
+                        "Delete 1 download from this device?"
+                    } else {
+                        "Delete $count downloads from this device?"
+                    },
+                    color = MhTextSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    downloads
+                        .filter { it.request.id in selectedIds }
+                        .forEach { TubeDownloads.remove(context, it) }
+                    deleteSelected = false
+                    exitSelection()
+                }) { Text("Delete", color = MhTubeAccent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteSelected = false }) {
+                    Text("Cancel", color = MhTextPrimary)
+                }
+            },
+            containerColor = MhCard,
+        )
+    }
+
+    Box(
         Modifier
             .fillMaxSize()
             .background(MhBg),
     ) {
+    Column(Modifier.fillMaxSize()) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -976,16 +1050,45 @@ fun TubeDownloadsPage(
                 contentDescription = "Back",
                 tint = MhTextPrimary,
                 modifier = Modifier
-                    .clickable { onBack() }
+                    .clickable {
+                        if (selectionMode) exitSelection() else onBack()
+                    }
                     .padding(8.dp),
             )
             Text(
-                text = "Downloads",
+                text = if (selectionMode) {
+                    "${selectedIds.size} selected"
+                } else {
+                    "Downloads"
+                },
                 color = MhTextPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
             )
+            if (selectionMode) {
+                IconButton(onClick = {
+                    selectedIds = if (selectedIds.size == shownIds.size) {
+                        emptySet()
+                    } else {
+                        shownIds.toSet()
+                    }
+                }) {
+                    Icon(
+                        Icons.Filled.SelectAll,
+                        contentDescription = "Select all",
+                        tint = MhTextPrimary,
+                    )
+                }
+            } else if (shownIds.isNotEmpty()) {
+                IconButton(onClick = { selectionMode = true }) {
+                    Icon(
+                        Icons.Filled.Checklist,
+                        contentDescription = "Select",
+                        tint = MhTextPrimary,
+                    )
+                }
+            }
         }
         OutlinedTextField(
             value = query,
@@ -1011,7 +1114,10 @@ fun TubeDownloadsPage(
                     Modifier
                         .clip(RoundedCornerShape(50))
                         .background(if (selected) MhTubeAccent else MhCard)
-                        .clickable { musicKind = kind }
+                        .clickable {
+                            exitSelection()
+                            musicKind = kind
+                        }
                         .padding(horizontal = 18.dp, vertical = 8.dp),
                 ) {
                     Text(
@@ -1167,9 +1273,51 @@ fun TubeDownloadsPage(
                         onPause = { TubeDownloads.pause(context, download) },
                         onResume = { TubeDownloads.resume(context, download) },
                         onDelete = { deleteTarget = download },
+                        selectionMode = selectionMode,
+                        selected = download.request.id in selectedIds,
+                        onToggleSelected = {
+                            val id = download.request.id
+                            selectedIds = if (id in selectedIds) {
+                                selectedIds - id
+                            } else {
+                                selectedIds + id
+                            }
+                        },
                     )
                 }
             }
         }
+    }
+    // Flow's floating selection toolbar: inverse surface, summary,
+    // delete action, shown only while something is selected.
+    AnimatedVisibility(
+        visible = selectionMode && selectedIds.isNotEmpty(),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = 16.dp),
+    ) {
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Color.White)
+                .padding(start = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "${selectedIds.size} selected",
+                color = Color.Black,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+            IconButton(onClick = { deleteSelected = true }) {
+                Icon(
+                    Icons.Outlined.Delete,
+                    contentDescription = "Delete",
+                    tint = Color.Black,
+                )
+            }
+        }
+    }
     }
 }
