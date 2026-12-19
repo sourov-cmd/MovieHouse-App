@@ -602,6 +602,16 @@ fun TubeSettingsScreen(
                     selected = TubeSettingsStore.controlsAutoHide,
                     onPick = { TubeSettingsStore.setControlsAutoHide(it) },
                 )
+                TubeSettingsChoiceRow(
+                    title = "Shorts player UI",
+                    body = "Default keeps the labels and Subscribe button. " +
+                        "Simple drops the rail labels and makes Subscribe a " +
+                        "small plus. Impressive hides the controls until " +
+                        "you tap the middle of the Short.",
+                    options = TubeSettingsStore.SHORTS_UI_OPTIONS,
+                    selected = TubeSettingsStore.shortsUiMode,
+                    onPick = { TubeSettingsStore.setShortsUiMode(it) },
+                )
                 TubeSettingsSwitchRow(
                     title = "Ambient mode",
                     body = "In fullscreen, the bars beside the video glow " +

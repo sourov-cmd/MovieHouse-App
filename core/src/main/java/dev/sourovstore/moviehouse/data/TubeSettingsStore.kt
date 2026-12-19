@@ -83,6 +83,7 @@ object TubeSettingsStore {
     private val _watchedThreshold =
         mutableStateOf(TubeWatchedLine.ALMOST_FINISHED)
     private val _countImportedAsWatched = mutableStateOf(false)
+    private val _shortsUiMode = mutableStateOf(SHORTS_UI_DEFAULT)
     private val _captionTextSize = mutableStateOf(CAPTION_SIZE_MEDIUM)
     private val _captionWeight = mutableStateOf(CAPTION_WEIGHT_MEDIUM)
     private val _captionBackground = mutableStateOf(true)
@@ -422,6 +423,9 @@ object TubeSettingsStore {
     /** History-import rows count as watched (Flow, default off). */
     val countImportedAsWatched: Boolean get() = _countImportedAsWatched.value
 
+    /** How a Short's chrome is drawn (Flow: Default, Simple, Impressive). */
+    val shortsUiMode: String get() = _shortsUiMode.value
+
     /** Subtitle text size on the watch page (Medium = the size it always had). */
     val captionTextSize: String get() = _captionTextSize.value
 
@@ -487,6 +491,8 @@ object TubeSettingsStore {
             ?: TubeWatchedLine.ALMOST_FINISHED
         _countImportedAsWatched.value =
             sp.getBoolean(K_COUNT_IMPORTED_WATCHED, false)
+        _shortsUiMode.value = sp.getString(K_SHORTS_UI_MODE, null)
+            ?.takeIf { it in SHORTS_UI_OPTIONS } ?: SHORTS_UI_DEFAULT
         _captionTextSize.value = sp.getString(K_CAPTION_TEXT_SIZE, CAPTION_SIZE_MEDIUM)
             ?.takeIf { it in CAPTION_SIZE_OPTIONS } ?: CAPTION_SIZE_MEDIUM
         _captionWeight.value = sp.getString(K_CAPTION_WEIGHT, CAPTION_WEIGHT_MEDIUM)
@@ -1008,6 +1014,12 @@ object TubeSettingsStore {
         if (::sp.isInitialized) sp.edit().putString(K_WATCHED_THRESHOLD, option).apply()
     }
 
+    fun setShortsUiMode(option: String) {
+        if (option !in SHORTS_UI_OPTIONS) return
+        _shortsUiMode.value = option
+        if (::sp.isInitialized) sp.edit().putString(K_SHORTS_UI_MODE, option).apply()
+    }
+
     fun setCountImportedAsWatched(on: Boolean) {
         _countImportedAsWatched.value = on
         if (::sp.isInitialized) {
@@ -1194,6 +1206,7 @@ object TubeSettingsStore {
         "remove_watched_from_watch_later"
     private const val K_WATCHED_THRESHOLD = "watched_threshold"
     private const val K_COUNT_IMPORTED_WATCHED = "count_imported_as_watched"
+    private const val K_SHORTS_UI_MODE = "shorts_ui_mode"
     private const val K_CAPTION_TEXT_SIZE = "caption_text_size"
     private const val K_CAPTION_WEIGHT = "caption_weight"
     private const val K_CAPTION_BACKGROUND = "caption_background"
@@ -1226,6 +1239,13 @@ object TubeSettingsStore {
     const val NAV_LABELS_NEVER = "Never"
     val NAV_LABEL_OPTIONS: List<String> =
         listOf(NAV_LABELS_ALWAYS, NAV_LABELS_SELECTED, NAV_LABELS_NEVER)
+
+    const val SHORTS_UI_DEFAULT = "Default"
+    const val SHORTS_UI_SIMPLE = "Simple"
+    const val SHORTS_UI_IMPRESSIVE = "Impressive"
+    val SHORTS_UI_OPTIONS: List<String> = listOf(
+        SHORTS_UI_DEFAULT, SHORTS_UI_SIMPLE, SHORTS_UI_IMPRESSIVE,
+    )
 
     const val CAPTION_SIZE_SMALL = "Small"
     const val CAPTION_SIZE_MEDIUM = "Medium"

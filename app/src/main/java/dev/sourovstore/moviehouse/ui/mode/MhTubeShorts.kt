@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.ModeComment
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Speed
@@ -39,6 +40,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -102,6 +104,7 @@ import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeFeedItem
+import dev.sourovstore.moviehouse.data.TubeFollowStore
 import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeLikeStore
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
@@ -507,6 +510,25 @@ private fun TubeShortPage(
     var indicatorPlaying by remember(video.videoId) { mutableStateOf(false) }
     var likeBurst by remember(video.videoId) { mutableStateOf(false) }
     var boosting by remember(video.videoId) { mutableStateOf(false) }
+    // Impressive mode (Flow): the chrome stays hidden until a centre
+    // tap, then hides again after two seconds.
+    var showOnDemandControls by remember(video.videoId) {
+        mutableStateOf(false)
+    }
+    val shortsUiMode = TubeSettingsStore.shortsUiMode
+    val simpleMode = shortsUiMode == TubeSettingsStore.SHORTS_UI_SIMPLE
+    val impressiveMode =
+        shortsUiMode == TubeSettingsStore.SHORTS_UI_IMPRESSIVE
+    val controlsVisible = !impressiveMode || showOnDemandControls
+    LaunchedEffect(isCurrent, impressiveMode, video.videoId) {
+        if (!isCurrent || !impressiveMode) showOnDemandControls = false
+    }
+    LaunchedEffect(showOnDemandControls, impressiveMode) {
+        if (impressiveMode && showOnDemandControls) {
+            delay(2_000)
+            showOnDemandControls = false
+        }
+    }
     var speed by remember(video.videoId) { mutableFloatStateOf(1f) }
     var positionMs by remember(video.videoId) { mutableLongStateOf(0L) }
     var durationMs by remember(video.videoId) { mutableLongStateOf(0L) }
@@ -801,10 +823,18 @@ private fun TubeShortPage(
             // Flow's reel gestures: tap pauses/resumes with the centre
             // disc, double tap likes with the thumb burst, long press
             // holds 2x until the finger lifts.
-            .pointerInput(video.videoId, loading, failed, playError, playback) {
+            .pointerInput(
+                video.videoId, loading, failed, playError, playback,
+                impressiveMode, showOnDemandControls,
+            ) {
                 detectTapGestures(
-                    onTap = {
-                        if (!loading && !failed && !playError) {
+                    onTap = { offset ->
+                        if (impressiveMode && !showOnDemandControls &&
+                            offset.x in (size.width * 0.25f)..(size.width * 0.75f) &&
+                            offset.y in (size.height * 0.25f)..(size.height * 0.75f)
+                        ) {
+                            showOnDemandControls = true
+                        } else if (!loading && !failed && !playError) {
                             if (isPlaying || player.playWhenReady) {
                                 userPaused = true
                                 indicatorPlaying = false
@@ -827,9 +857,16 @@ private fun TubeShortPage(
                             likeBurst = true
                         }
                     },
-                    onLongPress = {
-                        boosting = true
-                        player.setPlaybackSpeed(2f)
+                    onLongPress = { offset ->
+                        if (impressiveMode &&
+                            offset.x in (size.width * 0.25f)..(size.width * 0.75f) &&
+                            offset.y in (size.height * 0.25f)..(size.height * 0.75f)
+                        ) {
+                            if (isCurrent) commentsOpen = true
+                        } else {
+                            boosting = true
+                            player.setPlaybackSpeed(2f)
+                        }
                     },
                     onPress = {
                         try {
@@ -972,7 +1009,7 @@ private fun TubeShortPage(
         // spinning channel disc; the seek line on the very bottom edge.
         // Controls sit 34dp above the bottom (Flow's offset), clear of
         // the seek line's 28dp touch strip.
-        Row(
+        if (controlsVisible) Row(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -1033,7 +1070,11 @@ private fun TubeShortPage(
                         )
                         if (!channelId.isNullOrBlank()) {
                             Spacer(Modifier.width(8.dp))
-                            TubeSubscribeControl(channelId, channelName)
+                            if (simpleMode) {
+                                TubeShortSubscribeToggle(channelId, channelName)
+                            } else {
+                                TubeSubscribeControl(channelId, channelName)
+                            }
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -1130,7 +1171,8 @@ private fun TubeShortPage(
                 TubeShortRailAction(
                     icon = if (liked) Icons.Filled.ThumbUp
                         else Icons.Outlined.ThumbUp,
-                    label = overlay?.likeCountText ?: "Like",
+                    label = overlay?.likeCountText
+                        ?: if (simpleMode) "" else "Like",
                     tint = if (liked) MhTubeAccent else Color.White,
                 ) {
                     TubeLikeStore.toggle(
@@ -1141,7 +1183,8 @@ private fun TubeShortPage(
                 }
                 TubeShortRailAction(
                     icon = Icons.Outlined.ChatBubbleOutline,
-                    label = overlay?.commentCountText ?: "Comments",
+                    label = overlay?.commentCountText
+                        ?: if (simpleMode) "" else "Comments",
                 ) {
                     if (isCurrent) commentsOpen = true
                 }
@@ -1151,14 +1194,14 @@ private fun TubeShortPage(
                 TubeShortRailAction(
                     icon = if (saved) Icons.Filled.Bookmark
                         else Icons.Outlined.BookmarkBorder,
-                    label = "Save",
+                    label = if (simpleMode) "" else "Save",
                     tint = if (saved) MhTubeAccent else Color.White,
                 ) {
                     if (isCurrent) saveOpen = true
                 }
                 TubeShortRailAction(
                     icon = Icons.Outlined.Share,
-                    label = "Share",
+                    label = if (simpleMode) "" else "Share",
                 ) {
                     val share = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
@@ -1173,7 +1216,7 @@ private fun TubeShortPage(
                 }
                 TubeShortRailAction(
                     icon = Icons.Rounded.MoreVert,
-                    label = "More",
+                    label = if (simpleMode) "" else "More",
                 ) {
                     if (isCurrent) moreOpen = true
                 }
@@ -1379,13 +1422,15 @@ private fun TubeShortRailAction(
                 modifier = Modifier.size(24.dp),
             )
         }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = label,
-            color = Color.White,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-        )
+        if (label.isNotBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = label,
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
     }
 }
 
@@ -1944,6 +1989,59 @@ private fun TubeShortCaptionRow(label: String, picked: Boolean, onTap: () -> Uni
                 Icons.Filled.Check,
                 contentDescription = "Selected",
                 tint = MhTubeAccent,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Simple mode's subscribe control (Flow's measures): a 32dp square in a
+ * 48dp touch area, a plus on the accent colour to subscribe and a tick
+ * inside a white outline once subscribed, with the same toast the
+ * button control gives.
+ */
+@Composable
+private fun TubeShortSubscribeToggle(channelId: String, channelName: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val subscribed = TubeFollowStore.isFollowed(channelId)
+    Box(
+        Modifier
+            .size(48.dp)
+            .clickable {
+                TubeFollowStore.toggle(channelId, channelName)
+                android.widget.Toast.makeText(
+                    context,
+                    if (subscribed) {
+                        "Unsubscribed from $channelName"
+                    } else {
+                        "Subscribed to $channelName"
+                    },
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(
+                    if (subscribed) Color.Transparent else MhTubeAccent,
+                )
+                .then(
+                    if (subscribed) {
+                        Modifier.border(1.dp, Color.White, RoundedCornerShape(8.dp))
+                    } else {
+                        Modifier
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (subscribed) Icons.Filled.Check else Icons.Filled.Add,
+                contentDescription = if (subscribed) "Unsubscribe" else "Subscribe",
+                tint = Color.White,
                 modifier = Modifier.size(22.dp),
             )
         }
