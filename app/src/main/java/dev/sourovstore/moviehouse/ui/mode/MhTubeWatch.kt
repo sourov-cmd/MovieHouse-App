@@ -1112,26 +1112,6 @@ fun TubeWatchScreen(
             )
         }
     }
-    // The opening speed rule needs the answer's channel and category,
-    // so it settles once playback lands — unless a pick already stands.
-    LaunchedEffect(playback?.videoId) {
-        val answer = playback ?: return@LaunchedEffect
-        if (!speedPicked) {
-            speed = TubeSettingsStore.openingSpeed(
-                answer.channelId, answer.category,
-            )
-        }
-    }
-    // The opening speed rule needs the answer's channel and category,
-    // so it settles once playback lands — unless a pick already stands.
-    LaunchedEffect(playback?.videoId) {
-        val answer = playback ?: return@LaunchedEffect
-        if (!speedPicked) {
-            speed = TubeSettingsStore.openingSpeed(
-                answer.channelId, answer.category,
-            )
-        }
-    }
     LaunchedEffect(speed, playback) { player.setPlaybackSpeed(speed) }
     // Sleep timer: pause when the picked minutes run out, then switch
     // itself off. Picking a new length (or off) restarts the wait.

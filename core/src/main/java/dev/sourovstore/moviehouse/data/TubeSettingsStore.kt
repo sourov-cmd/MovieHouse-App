@@ -102,20 +102,6 @@ object TubeSettingsStore {
     private val _channelSpeeds = mutableStateOf("")
     // The speed this sitting last played at; never saved (Flow's Keep).
     private var sessionSpeed = 1f
-    private val _rememberPlaybackSpeed = mutableStateOf(false)
-    private val _musicAtNormalSpeed = mutableStateOf(false)
-    private val _speedPerChannel = mutableStateOf(false)
-    private val _longPressPlaybackSpeed = mutableStateOf(2f)
-    private val _channelSpeeds = mutableStateOf("")
-    // The speed this sitting last played at; never saved (Flow's Keep).
-    private var sessionSpeed = 1f
-    private val _rememberPlaybackSpeed = mutableStateOf(false)
-    private val _musicAtNormalSpeed = mutableStateOf(false)
-    private val _speedPerChannel = mutableStateOf(false)
-    private val _longPressPlaybackSpeed = mutableStateOf(2f)
-    private val _channelSpeeds = mutableStateOf("")
-    // The speed this sitting last played at; never saved (Flow's Keep).
-    private var sessionSpeed = 1f
     private val _lastDownloadSubtitleLanguage = mutableStateOf("")
     private val _searchGridMode = mutableStateOf(false)
     private val _feedColumns = mutableStateOf(FEED_COLUMNS_AUTO)
@@ -426,30 +412,6 @@ object TubeSettingsStore {
     /** The held long-press speed; 0 means the hold does nothing. */
     val longPressPlaybackSpeed: Float get() = _longPressPlaybackSpeed.value
 
-    /** The last picked speed opens every video (Flow's switch, off). */
-    val rememberPlaybackSpeed: Boolean get() = _rememberPlaybackSpeed.value
-
-    /** Music videos start at Normal whatever would apply (Flow, off). */
-    val musicAtNormalSpeed: Boolean get() = _musicAtNormalSpeed.value
-
-    /** Each channel starts at its own last picked speed (Flow, off). */
-    val speedPerChannel: Boolean get() = _speedPerChannel.value
-
-    /** The held long-press speed; 0 means the hold does nothing. */
-    val longPressPlaybackSpeed: Float get() = _longPressPlaybackSpeed.value
-
-    /** The last picked speed opens every video (Flow's switch, off). */
-    val rememberPlaybackSpeed: Boolean get() = _rememberPlaybackSpeed.value
-
-    /** Music videos start at Normal whatever would apply (Flow, off). */
-    val musicAtNormalSpeed: Boolean get() = _musicAtNormalSpeed.value
-
-    /** Each channel starts at its own last picked speed (Flow, off). */
-    val speedPerChannel: Boolean get() = _speedPerChannel.value
-
-    /** The held long-press speed; 0 means the hold does nothing. */
-    val longPressPlaybackSpeed: Float get() = _longPressPlaybackSpeed.value
-
     /** Leaving the app keeps the sound going, with media controls. */
     val backgroundPlay: Boolean get() = _backgroundPlay.value
 
@@ -581,24 +543,6 @@ object TubeSettingsStore {
             sp.getString(K_CUSTOM_SPEED_PRESETS, "") ?: ""
         _speedSliderEnabled.value =
             sp.getBoolean(K_SPEED_SLIDER_ENABLED, false)
-        _rememberPlaybackSpeed.value =
-            sp.getBoolean(K_REMEMBER_PLAYBACK_SPEED, false)
-        _musicAtNormalSpeed.value =
-            sp.getBoolean(K_MUSIC_AT_NORMAL_SPEED, false)
-        _speedPerChannel.value = sp.getBoolean(K_SPEED_PER_CHANNEL, false)
-        _longPressPlaybackSpeed.value =
-            sp.getFloat(K_LONG_PRESS_SPEED, 2f)
-                .let { if (it <= 0f) 0f else it.coerceIn(0.1f, 4f) }
-        _channelSpeeds.value = sp.getString(K_CHANNEL_SPEEDS, "") ?: ""
-        _rememberPlaybackSpeed.value =
-            sp.getBoolean(K_REMEMBER_PLAYBACK_SPEED, false)
-        _musicAtNormalSpeed.value =
-            sp.getBoolean(K_MUSIC_AT_NORMAL_SPEED, false)
-        _speedPerChannel.value = sp.getBoolean(K_SPEED_PER_CHANNEL, false)
-        _longPressPlaybackSpeed.value =
-            sp.getFloat(K_LONG_PRESS_SPEED, 2f)
-                .let { if (it <= 0f) 0f else it.coerceIn(0.1f, 4f) }
-        _channelSpeeds.value = sp.getString(K_CHANNEL_SPEEDS, "") ?: ""
         _rememberPlaybackSpeed.value =
             sp.getBoolean(K_REMEMBER_PLAYBACK_SPEED, false)
         _musicAtNormalSpeed.value =
@@ -1406,168 +1350,6 @@ object TubeSettingsStore {
     fun longPressSpeedLabel(speed: Float): String =
         if (speed <= 0f) "Disabled" else speedLabel(speed)
 
-    fun setRememberPlaybackSpeed(on: Boolean) {
-        _rememberPlaybackSpeed.value = on
-        if (::sp.isInitialized) {
-            sp.edit().putBoolean(K_REMEMBER_PLAYBACK_SPEED, on).apply()
-        }
-    }
-
-    fun setMusicAtNormalSpeed(on: Boolean) {
-        _musicAtNormalSpeed.value = on
-        if (::sp.isInitialized) {
-            sp.edit().putBoolean(K_MUSIC_AT_NORMAL_SPEED, on).apply()
-        }
-    }
-
-    fun setSpeedPerChannel(on: Boolean) {
-        _speedPerChannel.value = on
-        if (::sp.isInitialized) {
-            sp.edit().putBoolean(K_SPEED_PER_CHANNEL, on).apply()
-        }
-    }
-
-    fun setLongPressPlaybackSpeed(speed: Float) {
-        val kept = if (speed <= 0f) 0f else speed.coerceIn(0.1f, 4f)
-        _longPressPlaybackSpeed.value = kept
-        if (::sp.isInitialized) {
-            sp.edit().putFloat(K_LONG_PRESS_SPEED, kept).apply()
-        }
-    }
-
-    /** The speed saved for one channel, or null when none stands. */
-    fun channelPlaybackSpeed(channelId: String?): Float? {
-        if (channelId.isNullOrBlank()) return null
-        return _channelSpeeds.value.split("\n")
-            .firstOrNull { it.startsWith(channelId + "=") }
-            ?.substringAfter("=")?.toFloatOrNull()
-            ?.takeIf { it in MIN_SPEED..MAX_SPEED }
-    }
-
-    /**
-     * A speed the viewer picked on the player, kept everywhere the
-     * switches ask (Flow's rule): this sitting always, the remembered
-     * speed only while Remember is on, the channel's own only while
-     * per-channel is on.
-     */
-    fun saveChosenSpeed(speed: Float, channelId: String?) {
-        if (speed !in MIN_SPEED..MAX_SPEED) return
-        sessionSpeed = speed
-        if (_rememberPlaybackSpeed.value) setPlaybackSpeed(speed)
-        if (_speedPerChannel.value && !channelId.isNullOrBlank()) {
-            val others = _channelSpeeds.value.split("\n")
-                .filter { it.isNotBlank() && !it.startsWith(channelId + "=") }
-            val raw = (others + channelId + "=" + speed).joinToString("\n")
-            _channelSpeeds.value = raw
-            if (::sp.isInitialized) {
-                sp.edit().putString(K_CHANNEL_SPEEDS, raw).apply()
-            }
-        }
-    }
-
-    /**
-     * The speed a video opens at (Flow's order): the channel's own
-     * speed first, then music at Normal, then the remembered speed,
-     * else whatever this sitting last played at.
-     */
-    fun openingSpeed(channelId: String?, category: String?): Float {
-        if (_speedPerChannel.value) {
-            channelPlaybackSpeed(channelId)?.let { return it }
-        }
-        if (_musicAtNormalSpeed.value &&
-            category.equals("Music", ignoreCase = true)
-        ) {
-            return 1f
-        }
-        if (_rememberPlaybackSpeed.value) return _playbackSpeed.value
-        return sessionSpeed
-    }
-
-    /** Flow's long-press words: Disabled at 0, else the speed label. */
-    fun longPressSpeedLabel(speed: Float): String =
-        if (speed <= 0f) "Disabled" else speedLabel(speed)
-
-    fun setRememberPlaybackSpeed(on: Boolean) {
-        _rememberPlaybackSpeed.value = on
-        if (::sp.isInitialized) {
-            sp.edit().putBoolean(K_REMEMBER_PLAYBACK_SPEED, on).apply()
-        }
-    }
-
-    fun setMusicAtNormalSpeed(on: Boolean) {
-        _musicAtNormalSpeed.value = on
-        if (::sp.isInitialized) {
-            sp.edit().putBoolean(K_MUSIC_AT_NORMAL_SPEED, on).apply()
-        }
-    }
-
-    fun setSpeedPerChannel(on: Boolean) {
-        _speedPerChannel.value = on
-        if (::sp.isInitialized) {
-            sp.edit().putBoolean(K_SPEED_PER_CHANNEL, on).apply()
-        }
-    }
-
-    fun setLongPressPlaybackSpeed(speed: Float) {
-        val kept = if (speed <= 0f) 0f else speed.coerceIn(0.1f, 4f)
-        _longPressPlaybackSpeed.value = kept
-        if (::sp.isInitialized) {
-            sp.edit().putFloat(K_LONG_PRESS_SPEED, kept).apply()
-        }
-    }
-
-    /** The speed saved for one channel, or null when none stands. */
-    fun channelPlaybackSpeed(channelId: String?): Float? {
-        if (channelId.isNullOrBlank()) return null
-        return _channelSpeeds.value.split("\n")
-            .firstOrNull { it.startsWith(channelId + "=") }
-            ?.substringAfter("=")?.toFloatOrNull()
-            ?.takeIf { it in MIN_SPEED..MAX_SPEED }
-    }
-
-    /**
-     * A speed the viewer picked on the player, kept everywhere the
-     * switches ask (Flow's rule): this sitting always, the remembered
-     * speed only while Remember is on, the channel's own only while
-     * per-channel is on.
-     */
-    fun saveChosenSpeed(speed: Float, channelId: String?) {
-        if (speed !in MIN_SPEED..MAX_SPEED) return
-        sessionSpeed = speed
-        if (_rememberPlaybackSpeed.value) setPlaybackSpeed(speed)
-        if (_speedPerChannel.value && !channelId.isNullOrBlank()) {
-            val others = _channelSpeeds.value.split("\n")
-                .filter { it.isNotBlank() && !it.startsWith(channelId + "=") }
-            val raw = (others + channelId + "=" + speed).joinToString("\n")
-            _channelSpeeds.value = raw
-            if (::sp.isInitialized) {
-                sp.edit().putString(K_CHANNEL_SPEEDS, raw).apply()
-            }
-        }
-    }
-
-    /**
-     * The speed a video opens at (Flow's order): the channel's own
-     * speed first, then music at Normal, then the remembered speed,
-     * else whatever this sitting last played at.
-     */
-    fun openingSpeed(channelId: String?, category: String?): Float {
-        if (_speedPerChannel.value) {
-            channelPlaybackSpeed(channelId)?.let { return it }
-        }
-        if (_musicAtNormalSpeed.value &&
-            category.equals("Music", ignoreCase = true)
-        ) {
-            return 1f
-        }
-        if (_rememberPlaybackSpeed.value) return _playbackSpeed.value
-        return sessionSpeed
-    }
-
-    /** Flow's long-press words: Disabled at 0, else the speed label. */
-    fun longPressSpeedLabel(speed: Float): String =
-        if (speed <= 0f) "Disabled" else speedLabel(speed)
-
     /** The saved presets, slowest first, each once, usable ones only. */
     fun customSpeedPresetList(): List<Float> = _customSpeedPresets.value
         .split(",")
@@ -1727,16 +1509,6 @@ object TubeSettingsStore {
     private const val K_SPEED_PER_CHANNEL = "speed_per_channel"
     private const val K_LONG_PRESS_SPEED = "long_press_playback_speed"
     private const val K_CHANNEL_SPEEDS = "channel_playback_speeds"
-    private const val K_REMEMBER_PLAYBACK_SPEED = "remember_playback_speed"
-    private const val K_MUSIC_AT_NORMAL_SPEED = "music_at_normal_speed"
-    private const val K_SPEED_PER_CHANNEL = "speed_per_channel"
-    private const val K_LONG_PRESS_SPEED = "long_press_playback_speed"
-    private const val K_CHANNEL_SPEEDS = "channel_playback_speeds"
-    private const val K_REMEMBER_PLAYBACK_SPEED = "remember_playback_speed"
-    private const val K_MUSIC_AT_NORMAL_SPEED = "music_at_normal_speed"
-    private const val K_SPEED_PER_CHANNEL = "speed_per_channel"
-    private const val K_LONG_PRESS_SPEED = "long_press_playback_speed"
-    private const val K_CHANNEL_SPEEDS = "channel_playback_speeds"
     private const val K_LAST_DOWNLOAD_SUBTITLE = "last_download_subtitle_language"
     private const val K_SEARCH_GRID_MODE = "search_grid_mode"
     private const val K_FEED_COLUMNS = "feed_columns"
@@ -1885,16 +1657,6 @@ object TubeSettingsStore {
 
     /** The speeds the Shorts page offers: the same standing list. */
     val SHORTS_SPEEDS: List<Float> = SPEEDS
-
-    /** The long-press speeds the choice offers (Flow's list). */
-    val LONG_PRESS_SPEEDS: List<Float> = listOf(
-        0f, 0.3f, 0.5f, 0.75f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f,
-    )
-
-    /** The long-press speeds the choice offers (Flow's list). */
-    val LONG_PRESS_SPEEDS: List<Float> = listOf(
-        0f, 0.3f, 0.5f, 0.75f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f,
-    )
 
     /** The long-press speeds the choice offers (Flow's list). */
     val LONG_PRESS_SPEEDS: List<Float> = listOf(

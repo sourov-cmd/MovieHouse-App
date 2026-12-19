@@ -400,42 +400,6 @@ fun TubeSettingsScreen(
                     onChange = { TubeSettingsStore.setSpeedPerChannel(it) },
                 )
                 TubeSettingsSwitchRow(
-                    title = "Remember Playback Speed",
-                    body = "Apply the last used playback speed to videos",
-                    checked = TubeSettingsStore.rememberPlaybackSpeed,
-                    onChange = { TubeSettingsStore.setRememberPlaybackSpeed(it) },
-                )
-                TubeSettingsSwitchRow(
-                    title = "Play music at normal speed",
-                    body = "Music videos start at 1x",
-                    checked = TubeSettingsStore.musicAtNormalSpeed,
-                    onChange = { TubeSettingsStore.setMusicAtNormalSpeed(it) },
-                )
-                TubeSettingsSwitchRow(
-                    title = "Remember speed per channel",
-                    body = "Each channel starts at the speed you last chose",
-                    checked = TubeSettingsStore.speedPerChannel,
-                    onChange = { TubeSettingsStore.setSpeedPerChannel(it) },
-                )
-                TubeSettingsSwitchRow(
-                    title = "Remember Playback Speed",
-                    body = "Apply the last used playback speed to videos",
-                    checked = TubeSettingsStore.rememberPlaybackSpeed,
-                    onChange = { TubeSettingsStore.setRememberPlaybackSpeed(it) },
-                )
-                TubeSettingsSwitchRow(
-                    title = "Play music at normal speed",
-                    body = "Music videos start at 1x",
-                    checked = TubeSettingsStore.musicAtNormalSpeed,
-                    onChange = { TubeSettingsStore.setMusicAtNormalSpeed(it) },
-                )
-                TubeSettingsSwitchRow(
-                    title = "Remember speed per channel",
-                    body = "Each channel starts at the speed you last chose",
-                    checked = TubeSettingsStore.speedPerChannel,
-                    onChange = { TubeSettingsStore.setSpeedPerChannel(it) },
-                )
-                TubeSettingsSwitchRow(
                     title = "Custom Playback Speeds",
                     body = "Set your own speed presets for the player",
                     checked = TubeSettingsStore.customSpeedsEnabled,
@@ -449,38 +413,6 @@ fun TubeSettingsScreen(
                     body = "Use a continuous slider to set any playback speed",
                     checked = TubeSettingsStore.speedSliderEnabled,
                     onChange = { TubeSettingsStore.setSpeedSliderEnabled(it) },
-                )
-                TubeSettingsChoiceRow(
-                    title = "Long-press Playback Speed",
-                    body = "Choose the temporary speed used while holding the player",
-                    options = TubeSettingsStore.LONG_PRESS_SPEEDS
-                        .map { TubeSettingsStore.longPressSpeedLabel(it) },
-                    selected = TubeSettingsStore.longPressSpeedLabel(
-                        TubeSettingsStore.longPressPlaybackSpeed,
-                    ),
-                    onPick = { label ->
-                        TubeSettingsStore.LONG_PRESS_SPEEDS
-                            .firstOrNull {
-                                TubeSettingsStore.longPressSpeedLabel(it) == label
-                            }
-                            ?.let { TubeSettingsStore.setLongPressPlaybackSpeed(it) }
-                    },
-                )
-                TubeSettingsChoiceRow(
-                    title = "Long-press Playback Speed",
-                    body = "Choose the temporary speed used while holding the player",
-                    options = TubeSettingsStore.LONG_PRESS_SPEEDS
-                        .map { TubeSettingsStore.longPressSpeedLabel(it) },
-                    selected = TubeSettingsStore.longPressSpeedLabel(
-                        TubeSettingsStore.longPressPlaybackSpeed,
-                    ),
-                    onPick = { label ->
-                        TubeSettingsStore.LONG_PRESS_SPEEDS
-                            .firstOrNull {
-                                TubeSettingsStore.longPressSpeedLabel(it) == label
-                            }
-                            ?.let { TubeSettingsStore.setLongPressPlaybackSpeed(it) }
-                    },
                 )
                 TubeSettingsChoiceRow(
                     title = "Long-press Playback Speed",
