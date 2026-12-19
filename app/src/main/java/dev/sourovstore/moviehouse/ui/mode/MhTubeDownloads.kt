@@ -172,7 +172,7 @@ fun TubeDownloadSheet(
             .entries.sortedByDescending { it.key }
     }
     val companionBytes = remember(playback.videoId) {
-        playback.bestAudio?.let {
+        TubeDownloads.companionStream(playback)?.let {
             TubeDownloadRules.estimateBytes(it.bitrate, playback.lengthSeconds)
         } ?: 0L
     }

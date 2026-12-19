@@ -67,7 +67,7 @@ object TubeDownloads {
         if (!stream.playable) return null
         val url = stream.url ?: return null
         val companion = if (!stream.isMuxed && !stream.isAudioOnly) {
-            playback.bestAudio?.takeIf { it.playable } ?: return null
+            companionStream(playback) ?: return null
         } else {
             null
         }
@@ -128,6 +128,34 @@ object TubeDownloads {
             id
         }.getOrNull()
     }
+
+    /**
+     * The companion sound for an adaptive picture: the best AAC track,
+     * because the pair is joined into one MP4 for the picked folder and
+     * Opus does not belong in MP4 (Flow picks AAC for its downloads the
+     * same way); the best track of any codec only when no AAC stands.
+     * The download sheet sizes its adaptive tiles with this same pick,
+     * so the size it prints is the size that downloads.
+     */
+    fun companionStream(playback: TubePlayback): TubeStream? =
+        playback.audioStreams.filter { it.playable }
+            .filter { it.mimeType.contains("mp4a") }
+            .maxByOrNull { it.bitrate }
+            ?: playback.bestAudio?.takeIf { it.playable }
+
+    /**
+     * The companion sound for an adaptive picture: the best AAC track,
+     * because the pair is joined into one MP4 for the picked folder and
+     * Opus does not belong in MP4 (Flow picks AAC for its downloads the
+     * same way); the best track of any codec only when no AAC stands.
+     * The download sheet sizes its adaptive tiles with this same pick,
+     * so the size it prints is the size that downloads.
+     */
+    fun companionStream(playback: TubePlayback): TubeStream? =
+        playback.audioStreams.filter { it.playable }
+            .filter { it.mimeType.contains("mp4a") }
+            .maxByOrNull { it.bitrate }
+            ?: playback.bestAudio?.takeIf { it.playable }
 
     /**
      * The active profile's Tube downloads, newest first — the Library
