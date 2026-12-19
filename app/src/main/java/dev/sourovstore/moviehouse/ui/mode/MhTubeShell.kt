@@ -186,6 +186,10 @@ fun MhTubeShellScreen(
     // has no reselect.
     var reselectTick by remember { mutableIntStateOf(0) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
+    // A music link opened the Music tab even when the viewer hid it
+    // in Settings: the tab stands while they are on it, and leaving
+    // it hands the bar back to their own shape.
+    var musicLinkOpen by rememberSaveable { mutableStateOf(false) }
 
     // The bar the viewer shaped in Settings: Shorts and Music can be
     // hidden, Home/Subscriptions/Library cannot (Flow's rule). A tab
@@ -193,7 +197,7 @@ fun MhTubeShellScreen(
     val visibleTabs = TubeTab.entries.filter { entry ->
         when (entry) {
             TubeTab.SHORTS -> TubeSettingsStore.effectiveShortsTab
-            TubeTab.MUSIC -> TubeSettingsStore.showMusicTab
+            TubeTab.MUSIC -> TubeSettingsStore.showMusicTab || musicLinkOpen
             else -> true
         }
     }
@@ -409,6 +413,12 @@ fun MhTubeShellScreen(
                         onOpenPost = onOpenPost,
                         onOpenMusicArtist = { id, name -> onOpenMusicArtist(id, name) },
                         onOpenMusicAlbum = { id, title -> onOpenMusicAlbum(id, title) },
+                        onOpenMusicSong = { videoId, playlistId ->
+                            TubeMusicMemory.pendingSong = videoId to playlistId
+                            musicLinkOpen = true
+                            searchOpen = false
+                            tabIndex = TubeTab.MUSIC.ordinal
+                        },
                         onBack = { searchOpen = false },
                     )
                 }
@@ -510,6 +520,7 @@ fun MhTubeShellScreen(
                                 reselectTick++
                             } else {
                                 searchOpen = false
+                                if (entry != TubeTab.MUSIC) musicLinkOpen = false
                                 tabIndex = entry.ordinal
                             }
                         },

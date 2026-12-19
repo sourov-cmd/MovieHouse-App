@@ -201,6 +201,7 @@ fun TubeSearchScreen(
     onOpenPost: (String) -> Unit = {},
     onOpenMusicArtist: (browseId: String, name: String) -> Unit = { _, _ -> },
     onOpenMusicAlbum: (browseId: String, title: String) -> Unit = { _, _ -> },
+    onOpenMusicSong: (videoId: String, playlistId: String?) -> Unit = { _, _ -> },
     onBack: () -> Unit = {},
 ) {
     val searchStale = remember {
@@ -347,6 +348,16 @@ fun TubeSearchScreen(
         // searched as words. A search link searches its words.
         when (val link = TubeYouTubeLink.parse(q)) {
             is TubeYouTubeLink.Video -> {
+                // A YouTube Music watch link plays in the music player,
+                // with its list as the queue (Flow); the account's own
+                // lists cannot be read, so those play alone.
+                if (link.isMusic && !link.isShort) {
+                    onOpenMusicSong(
+                        link.videoId,
+                        tubeMusicLinkQueueId(link.playlistId),
+                    )
+                    return
+                }
                 onOpenVideo(
                     TubeVideo(
                         videoId = link.videoId, title = "", channelName = "",
@@ -2394,6 +2405,11 @@ internal fun TubeSearchGridCard(video: TubeVideo, onOpen: () -> Unit) {
  * they stand as a [ChannelLink] to be resolved before opening; a
  * reserved top-level page is never a channel.
  */
+/** The queue a music watch link carries: its list, unless it is one of
+ * the account's own (LL/WL/LM), which no visitor answer can read. */
+internal fun tubeMusicLinkQueueId(playlistId: String?): String? =
+    playlistId?.takeUnless { it in setOf("LL", "WL", "LM") }
+
 internal sealed interface TubeYouTubeLink {
     data class Video(
         val videoId: String,

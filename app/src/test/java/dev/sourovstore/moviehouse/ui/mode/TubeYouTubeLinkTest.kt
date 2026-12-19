@@ -32,6 +32,24 @@ class TubeYouTubeLinkTest {
         )
     }
 
+    @Test fun `music watch link is a music video with its list`() {
+        assertEquals(
+            TubeYouTubeLink.Video(
+                "dQw4w9WgXcQ", isShort = false, isMusic = true,
+                playlistId = "PLabc123XYZ",
+            ),
+            TubeYouTubeLink.parse(
+                "https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabc123XYZ",
+            ),
+        )
+        assertEquals("PLabc123XYZ", tubeMusicLinkQueueId("PLabc123XYZ"))
+        assertEquals("RDAMVMdQw4w9WgXcQ", tubeMusicLinkQueueId("RDAMVMdQw4w9WgXcQ"))
+        assertNull(tubeMusicLinkQueueId("LL"))
+        assertNull(tubeMusicLinkQueueId("WL"))
+        assertNull(tubeMusicLinkQueueId("LM"))
+        assertNull(tubeMusicLinkQueueId(null))
+    }
+
     @Test fun `front-end links name the same video`() {
         assertEquals(
             TubeYouTubeLink.Video("dQw4w9WgXcQ", isShort = false),

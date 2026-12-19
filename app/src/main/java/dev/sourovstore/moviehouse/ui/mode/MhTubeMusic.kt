@@ -142,6 +142,9 @@ internal object TubeMusicMemory {
     var searchQuery: String = ""
     var searchResult: TubeMusicSearchResult? = null
     var searchFailed: Boolean = false
+    /** A song a YouTube Music link asked for (video id, queue list id),
+     * waiting for the Music screen to open it in the player (Flow). */
+    var pendingSong by mutableStateOf<Pair<String, String?>?>(null)
     private var epoch: Int = -1
 
     /** A language/country switch drops the held home and search. */
@@ -181,6 +184,44 @@ fun TubeMusicScreen(
     // set. The queue is the shelf it was tapped in.
     var currentSong by remember { mutableStateOf<TubeSong?>(null) }
     var queueSongs by remember { mutableStateOf<List<TubeSong>>(emptyList()) }
+
+    // A music link's song: the link names only the id (and maybe its
+    // list), so the song's own words are fetched before it plays —
+    // from its list when the link carried one (that list is the
+    // queue, Flow), else from the radio panel YouTube builds around
+    // it, else from the player answer itself. Nothing found anywhere
+    // still plays by id; the player says plainly if it cannot.
+    LaunchedEffect(TubeMusicMemory.pendingSong) {
+        val (videoId, playlistId) = TubeMusicMemory.pendingSong
+            ?: return@LaunchedEffect
+        TubeMusicMemory.pendingSong = null
+        var queue: List<TubeSong> = emptyList()
+        var seed: TubeSong? = null
+        if (playlistId != null) {
+            queue = TubeClient.musicAlbum("VL" + playlistId)?.songs.orEmpty()
+            seed = queue.firstOrNull { it.videoId == videoId }
+        }
+        if (seed == null) {
+            val radio = TubeClient.musicRadio(videoId)?.songs.orEmpty()
+            seed = radio.firstOrNull { it.videoId == videoId }
+            if (seed != null && queue.isEmpty()) queue = radio
+        }
+        if (seed == null) {
+            val playback = TubeClient.player(videoId)
+            seed = TubeSong(
+                videoId = videoId,
+                title = playback?.title.orEmpty(),
+                artist = playback?.channelName.orEmpty(),
+                album = null,
+                thumbnailUrl = playback?.thumbnailUrl,
+                durationText = null,
+                artistBrowseId = playback?.channelId,
+            )
+        }
+        queueSongs = if (queue.any { it.videoId == videoId }) queue
+            else listOf(seed)
+        currentSong = seed
+    }
     // This phone's keeps (Music save), read here so the sections
     // recompose the moment a Like/Save changes them.
     val likedSongs = TubeMusicSaveStore.likedSongs
