@@ -977,8 +977,6 @@ internal fun rememberTubeDisplayTitle(videoId: String, fallback: String): String
     return title
 }
 
-@Composable
-
 /**
  * Flow's video quick-actions bottom sheet, in our own code: header
  * with thumbnail, title and channel, then Save, Share, and the feed

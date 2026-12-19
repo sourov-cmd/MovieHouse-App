@@ -52,6 +52,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.ui.theme.MhBg
+import dev.sourovstore.moviehouse.ui.theme.MhCard
+import dev.sourovstore.moviehouse.ui.theme.MhSurface
+import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
+import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
