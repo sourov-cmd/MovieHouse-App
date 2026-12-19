@@ -372,56 +372,36 @@ fun TubeSubscriptionsScreen(
                         )
                     }
                     else -> items(posts.orEmpty(), key = { it.id }) { post ->
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { onOpenPost(post.id) }
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TubeSubAvatar(
-                                    post.authorName,
-                                    post.authorAvatarUrl,
-                                    36,
+                        TubePostCard(
+                            post = post,
+                            onOpenPost = { onOpenPost(post.id) },
+                            onOpenVideo = { videoId, title ->
+                                onOpenVideo(
+                                    dev.sourovstore.moviehouse.data.TubeVideo(
+                                        videoId = videoId,
+                                        title = title,
+                                        channelName = post.authorName,
+                                        channelId = post.authorChannelId,
+                                        thumbnailUrl = null,
+                                        durationText = null,
+                                        viewCountText = null,
+                                        publishedText = null,
+                                    ),
                                 )
-                                Spacer(Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = post.authorName,
-                                        color = MhTextPrimary,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                    )
-                                    Text(
-                                        text = post.publishedTimeText,
-                                        color = MhTextSecondary,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                            if (post.text.isNotBlank()) {
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    text = post.text,
-                                    color = MhTextPrimary,
-                                    fontSize = 14.sp,
-                                    maxLines = 6,
-                                    overflow = TextOverflow.Ellipsis,
+                            },
+                            onOpenPlaylist = { _, _ -> },
+                            onOpenChannel = { channelId, name ->
+                                onOpenChannel(
+                                    dev.sourovstore.moviehouse.data.TubeChannel(
+                                        channelId = channelId,
+                                        name = name,
+                                        thumbnailUrl = post.authorAvatarUrl,
+                                        subscriberText = null,
+                                        videoCountText = null,
+                                    ),
                                 )
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = listOf(
-                                    post.likeCountText,
-                                    post.commentCountText,
-                                ).filter { it.isNotBlank() }
-                                    .joinToString("  ·  "),
-                                color = MhTextSecondary,
-                                fontSize = 12.sp,
-                            )
-                        }
+                            },
+                        )
                         HorizontalDivider(color = MhCard)
                     }
                 }
