@@ -74,6 +74,7 @@ import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
+import dev.sourovstore.moviehouse.ui.theme.MhSurface
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 
@@ -1001,6 +1002,9 @@ private fun TubeHistoryPage(
     val history = TubeHistoryStore.history
     var query by remember { mutableStateOf("") }
     var clearOpen by remember { mutableStateOf(false) }
+    var removed by remember {
+        mutableStateOf<dev.sourovstore.moviehouse.data.TubeHistoryEntry?>(null)
+    }
     androidx.activity.compose.BackHandler { onBack() }
     if (clearOpen) {
         AlertDialog(
@@ -1133,12 +1137,43 @@ private fun TubeHistoryPage(
                             tint = MhTextSecondary,
                             modifier = Modifier
                                 .clickable {
+                                    removed = entry
                                     TubeHistoryStore.remove(entry.videoId)
                                 }
                                 .padding(8.dp),
                         )
                     }
                 }
+            }
+        }
+        removed?.let { entry ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MhSurface)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Removed from history",
+                    color = MhTextPrimary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "Undo",
+                    color = MhTubeAccent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clickable {
+                            TubeHistoryStore.restore(entry)
+                            removed = null
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
             }
         }
     }

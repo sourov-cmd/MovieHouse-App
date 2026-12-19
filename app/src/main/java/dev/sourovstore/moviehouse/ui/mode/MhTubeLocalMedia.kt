@@ -105,6 +105,7 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
     }
     var files by remember { mutableStateOf<List<TubeLocalFile>?>(null) }
     var filter by remember { mutableStateOf("All") }
+    var query by remember { mutableStateOf("") }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { result -> granted = result.values.any { it } }
@@ -181,6 +182,15 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                 )
             }
             else -> Column(Modifier.fillMaxSize()) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search local media") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
                 Row(
                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -206,6 +216,8 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                 LazyColumn(Modifier.fillMaxSize()) {
                 items(
                     files.orEmpty().filter {
+                        (query.isBlank() ||
+                            it.title.contains(query, ignoreCase = true)) &&
                         when (filter) {
                             "Videos" -> it.isVideo
                             "Songs" -> !it.isVideo

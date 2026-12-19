@@ -175,6 +175,14 @@ object TubeHistoryStore {
         persist()
     }
 
+    /** Puts a removed entry back (the History page Undo). */
+    fun restore(entry: TubeHistoryEntry) {
+        if (history.any { it.videoId == entry.videoId }) return
+        history = (listOf(entry) + history)
+            .sortedByDescending { it.watchedAt }
+        persist()
+    }
+
     /** Clears the whole history. */
     fun clear() {
         if (history.isEmpty()) return
