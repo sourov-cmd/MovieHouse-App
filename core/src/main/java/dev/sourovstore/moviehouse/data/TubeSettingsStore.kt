@@ -89,6 +89,7 @@ object TubeSettingsStore {
     private val _categoriesListView = mutableStateOf(false)
     private val _trendingRegion = mutableStateOf("US")
     private val _contentLanguage = mutableStateOf(TUBE_CONTENT_LANGUAGE_FOLLOW_APP)
+    private val _contentEpoch = mutableStateOf(0)
     private val _originalTitles = mutableStateOf(false)
     private val _translateWithServer = mutableStateOf(false)
     private val _translationServerType =
@@ -198,6 +199,15 @@ object TubeSettingsStore {
 
     /** The hl every innertube call asks as, choice resolved. */
     val contentHl: String get() = tubeContentHl(_contentLanguage.value)
+
+    /**
+     * Bumped when the content language or country really changes.
+     * YouTube answers in the language asked, so a page held from
+     * before the switch keeps the old language's titles until it
+     * is dropped; held-page memories record the epoch they were
+     * loaded under and clear themselves when it has moved.
+     */
+    val contentEpoch: Int get() = _contentEpoch.value
 
     /** Titles stand in the video's own language (Flow's switch, off). */
     val originalTitles: Boolean get() = _originalTitles.value
@@ -599,6 +609,7 @@ object TubeSettingsStore {
 
     fun setTrendingRegion(code: String) {
         val region = tubeNormalizeRegion(code) ?: return
+        if (region != _trendingRegion.value) _contentEpoch.value++
         _trendingRegion.value = region
         if (::sp.isInitialized) {
             sp.edit().putString(K_TRENDING_REGION, region).apply()
@@ -607,6 +618,7 @@ object TubeSettingsStore {
 
     fun setContentLanguage(choice: String) {
         val language = tubeNormalizeContentLanguage(choice) ?: return
+        if (tubeContentHl(language) != contentHl) _contentEpoch.value++
         _contentLanguage.value = language
         if (::sp.isInitialized) {
             sp.edit().putString(K_CONTENT_LANGUAGE, language).apply()

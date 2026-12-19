@@ -133,6 +133,7 @@ fun TubeSubscriptionsScreen(
     onOpenVideo: (TubeVideo) -> Unit = {},
     onOpenChannel: (TubeChannel) -> Unit = {},
 ) {
+    TubeSubscriptionsMemory.clearIfStale(TubeSettingsStore.contentEpoch)
     val followedSorted = TubeFollowStore.followedIds.sorted()
     val idsMatch = TubeSubscriptionsMemory.followedIds == followedSorted
     var sections by remember {
@@ -1313,5 +1314,21 @@ internal object TubeSubscriptionsMemory {
         this.followedIds = followedIds
         this.sections = sections
         this.failed = failed
+    }
+
+    private var epoch: Int = -1
+
+    /**
+     * A language/country switch drops the held sections; clearing the
+     * followed ids too is what makes the screen load them again.
+     */
+    fun clearIfStale(currentEpoch: Int) {
+        if (epoch == currentEpoch) return
+        epoch = currentEpoch
+        followedIds = emptyList()
+        sections = emptyList()
+        failed = false
+        scrollIndex = 0
+        scrollOffset = 0
     }
 }

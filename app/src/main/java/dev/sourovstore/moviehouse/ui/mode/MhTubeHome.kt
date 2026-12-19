@@ -160,6 +160,7 @@ fun TubeHomeFeed(
     onOpenChannel: (TubeChannel) -> Unit = {},
     onOpenPlaylist: (TubePlaylist) -> Unit = {},
 ) {
+    TubeHomeMemory.clearIfStale(TubeSettingsStore.contentEpoch)
     var items by remember { mutableStateOf(TubeHomeMemory.items) }
     var continuation by remember { mutableStateOf(TubeHomeMemory.continuation) }
     var fallback by remember { mutableStateOf(TubeHomeMemory.fallback) }
@@ -1591,6 +1592,21 @@ private fun TubeFeedEmpty() {
  * this app has no DI graph and one Home feed.
  */
 internal object TubeHomeMemory {
+    private var epoch: Int = -1
+
+    /** A language/country switch drops every held page. */
+    fun clearIfStale(currentEpoch: Int) {
+        if (epoch == currentEpoch) return
+        epoch = currentEpoch
+        items = emptyList()
+        continuation = null
+        fallback = false
+        failed = false
+        topicPages = emptyMap()
+        mixPages = emptyMap()
+        scrollIndex = 0
+        scrollOffset = 0
+    }
     var items: List<TubeFeedItem> = emptyList()
         private set
     var continuation: String? = null

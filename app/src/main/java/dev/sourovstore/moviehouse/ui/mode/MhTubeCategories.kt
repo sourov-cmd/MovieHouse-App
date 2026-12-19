@@ -165,6 +165,14 @@ internal data class TubeExploreCache(
 )
 
 internal object TubeCategoriesMemory {
+    private var epoch: Int = -1
+
+    /** A language/country switch drops every held destination. */
+    fun clearIfStale(currentEpoch: Int) {
+        if (epoch == currentEpoch) return
+        epoch = currentEpoch
+        clear()
+    }
     var selected: TubeCategory = TubeCategory.LIVE
         private set
     var explorePages: Map<TubeCategory, TubeExploreCache> = emptyMap()
@@ -229,6 +237,7 @@ fun TubeCategoriesScreen(
     onOpenMusicSeeAll: (browseId: String, params: String?, title: String) -> Unit =
         { _, _, _ -> },
 ) {
+    TubeCategoriesMemory.clearIfStale(TubeSettingsStore.contentEpoch)
     var selected by remember { mutableStateOf(TubeCategoriesMemory.selected) }
     val scope = rememberCoroutineScope()
 

@@ -81,6 +81,7 @@ import dev.sourovstore.moviehouse.data.TubeMusicHome
 import dev.sourovstore.moviehouse.data.TubeMusicSaveStore
 import dev.sourovstore.moviehouse.data.TubeMusicSearchResult
 import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -141,6 +142,20 @@ internal object TubeMusicMemory {
     var searchQuery: String = ""
     var searchResult: TubeMusicSearchResult? = null
     var searchFailed: Boolean = false
+    private var epoch: Int = -1
+
+    /** A language/country switch drops the held home and search. */
+    fun clearIfStale(currentEpoch: Int) {
+        if (epoch == currentEpoch) return
+        epoch = currentEpoch
+        home = null
+        failed = false
+        scrollIndex = 0
+        scrollOffset = 0
+        searchOpen = false
+        searchResult = null
+        searchFailed = false
+    }
 }
 
 @Composable
@@ -155,6 +170,7 @@ fun TubeMusicScreen(
         { _, _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
+    TubeMusicMemory.clearIfStale(TubeSettingsStore.contentEpoch)
 
     var home by remember { mutableStateOf(TubeMusicMemory.home) }
     var loading by remember { mutableStateOf(home == null && !TubeMusicMemory.failed) }

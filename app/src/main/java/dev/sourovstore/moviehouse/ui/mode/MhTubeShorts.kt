@@ -205,6 +205,7 @@ import kotlinx.coroutines.launch
 fun TubeShortsScreen(
     onOpenChannel: (channelId: String, name: String) -> Unit = { _, _ -> },
 ) {
+    TubeShortsMemory.clearIfStale(TubeSettingsStore.contentEpoch)
     var shorts by remember { mutableStateOf(TubeShortsMemory.shorts) }
     var homeToken by remember { mutableStateOf(TubeShortsMemory.homeContinuation) }
     var homeFallback by remember { mutableStateOf(TubeShortsMemory.homeFallback) }
@@ -1710,6 +1711,24 @@ internal object TubeShortsMemory {
 
     private val playbacks = mutableMapOf<String, TubePlayback>()
     private val commentsCache = mutableMapOf<String, TubeShortCommentsCache>()
+    private var epoch: Int = -1
+
+    /** A language/country switch drops the held reel and its answers. */
+    fun clearIfStale(currentEpoch: Int) {
+        if (epoch == currentEpoch) return
+        epoch = currentEpoch
+        shorts = emptyList()
+        homeContinuation = null
+        homeFallback = false
+        homeTried = false
+        chainContinuation = null
+        chainDone = false
+        failed = false
+        currentIndex = 0
+        explicitOpenId = null
+        playbacks.clear()
+        commentsCache.clear()
+    }
 
     /**
      * A Short tapped in Home or Search opens the reel at that video.

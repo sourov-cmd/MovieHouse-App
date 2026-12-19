@@ -199,6 +199,9 @@ fun TubeSearchScreen(
     onOpenPost: (String) -> Unit = {},
     onBack: () -> Unit = {},
 ) {
+    val searchStale = remember {
+        TubeSearchMemory.clearIfStale(TubeSettingsStore.contentEpoch)
+    }
     var query by remember { mutableStateOf(TubeSearchMemory.query) }
     var submitted by remember { mutableStateOf(TubeSearchMemory.query) }
     var items by remember { mutableStateOf(TubeSearchMemory.items) }
@@ -281,6 +284,14 @@ fun TubeSearchScreen(
             failed = true
         }
         TubeSearchMemory.put(q, items, continuation, failed, with, correction, exact)
+    }
+
+    // The held results were dropped for a language/country switch:
+    // the same words are asked again in the new language.
+    LaunchedEffect(Unit) {
+        if (searchStale && submitted.length >= 2 && !panelOpen) {
+            runSearch(submitted, filters)
+        }
     }
 
     fun applyFilters(next: TubeSearchFilters) {
@@ -2556,6 +2567,26 @@ internal object TubeSearchMemory {
         this.filters = filters
         this.correction = correction
         this.exactQuery = exactQuery
+    }
+
+    private var epoch: Int = -1
+
+    /**
+     * A language/country switch drops the held results, keeping the
+     * words and filters. True when it dropped a finished search, so
+     * the screen asks again in the new language at once.
+     */
+    fun clearIfStale(currentEpoch: Int): Boolean {
+        if (epoch == currentEpoch) return false
+        epoch = currentEpoch
+        val hadSearch = query.length >= 2 && (items.isNotEmpty() || failed)
+        items = emptyList()
+        continuation = null
+        failed = false
+        correction = null
+        scrollIndex = 0
+        scrollOffset = 0
+        return hadSearch
     }
 }
 
