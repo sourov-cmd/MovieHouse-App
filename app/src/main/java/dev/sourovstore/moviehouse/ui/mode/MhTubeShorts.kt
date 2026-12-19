@@ -1023,7 +1023,12 @@ private fun TubeShortPage(
                     Spacer(Modifier.height(8.dp))
                 }
                 Text(
-                    text = (pb?.title ?: video.title).ifBlank { "Short" },
+                    // Original titles (Flow): the reel title follows the
+                    // switch too, not only the cards that led here.
+                    text = rememberTubeDisplayTitle(
+                        video.videoId,
+                        (pb?.title ?: video.title).ifBlank { "Short" },
+                    ),
                     color = Color.White,
                     fontSize = 14.sp,
                     maxLines = 2,

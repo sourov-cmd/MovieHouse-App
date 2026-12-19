@@ -252,7 +252,11 @@ fun TubeDownloadSheet(
                     }
                     Column(Modifier.weight(1f)) {
                         Text(
-                            playback.title,
+                            // Original titles (Flow): the sheet header
+                            // names the video as the watch page does.
+                            rememberTubeDisplayTitle(
+                                playback.videoId, playback.title,
+                            ),
                             color = MhTextPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium,
@@ -657,12 +661,17 @@ fun TubeDownloadsSection(
 
     deleteTarget?.let { target ->
         val meta = DownloadMeta.fromBytes(target.request.data)
+        val deleteTitle = rememberTubeDisplayTitle(
+            meta?.tubeVideoId?.takeIf { it.isNotBlank() }
+                ?: TubeDownloadRules.videoIdOf(target.request.id).orEmpty(),
+            meta?.title.orEmpty(),
+        )
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text("Delete download?", color = MhTextPrimary) },
             text = {
                 Text(
-                    "\"${meta?.title.orEmpty()}\" will be removed from this phone.",
+                    "\"$deleteTitle\" will be removed from this phone.",
                     color = MhTextSecondary,
                 )
             },
@@ -773,7 +782,14 @@ private fun TubeDownloadRow(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = meta?.title?.ifBlank { null } ?: "Downloaded video",
+                    // Original titles (Flow): a stored download row
+                    // follows the switch like a history card does.
+                    text = rememberTubeDisplayTitle(
+                        meta?.tubeVideoId?.takeIf { it.isNotBlank() }
+                            ?: TubeDownloadRules.videoIdOf(download.request.id)
+                                .orEmpty(),
+                        meta?.title?.ifBlank { null } ?: "Downloaded video",
+                    ),
                     color = MhTextPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,

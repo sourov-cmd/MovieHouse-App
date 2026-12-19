@@ -2715,7 +2715,12 @@ fun TubeWatchScreen(
         // right drawer in fullscreen.
         if (descriptionOpen) {
             TubeDescriptionSheet(
-                title = playback?.title?.ifBlank { titleHint } ?: titleHint,
+                // Original titles (Flow): the description sheet title
+                // matches the watch title above it.
+                title = rememberTubeDisplayTitle(
+                    videoId,
+                    playback?.title?.ifBlank { titleHint } ?: titleHint,
+                ),
                 viewsLine = listOfNotNull(
                     nextViewsText?.takeIf { it.isNotBlank() }
                         ?: playback?.let { formatViews(it.viewCount) },
