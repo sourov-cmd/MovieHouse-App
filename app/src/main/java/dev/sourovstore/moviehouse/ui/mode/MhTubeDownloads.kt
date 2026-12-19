@@ -71,6 +71,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -101,6 +102,7 @@ import dev.sourovstore.moviehouse.data.TubeStream
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.download.DownloadMeta
 import dev.sourovstore.moviehouse.download.Downloads
+import dev.sourovstore.moviehouse.download.TubeDecoderCheck
 import dev.sourovstore.moviehouse.download.TubeDownloadLocation
 import dev.sourovstore.moviehouse.download.PosterStore
 import dev.sourovstore.moviehouse.download.TubeDownloads
@@ -110,7 +112,9 @@ import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRedDark
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 /**
@@ -178,6 +182,19 @@ fun TubeDownloadSheet(
             .mapValues { (_, same) -> same.sortedByDescending { it.bitrate } }
             .entries.sortedByDescending { it.key }
     }
+    // Which of the sheet's formats this device plays smoothly, by
+    // itag, asked off the main thread like Flow; null until the
+    // decoders answer, and nothing is marked before then.
+    val smoothItags by produceState<Set<Int>?>(null, playback.videoId) {
+        value = withContext(Dispatchers.Default) {
+            playback.videoStreams
+                .filter { TubeDecoderCheck.playsSmoothly(context, it) }
+                .map { it.itag }
+                .toSet()
+        }
+    }
+    fun playsSmoothly(stream: TubeStream): Boolean =
+        smoothItags == null || stream.itag in smoothItags!!
     val companionBytes = remember(playback.videoId) {
         TubeDownloads.companionStream(playback)?.let {
             TubeDownloadRules.estimateBytes(it.bitrate, playback.lengthSeconds)
@@ -204,7 +221,14 @@ fun TubeDownloadSheet(
     // playing; the first of those the height offers stands, else
     // the height's own first stream.
     fun openingCodec(streams: List<TubeStream>): String? {
-        val offered = streams.map { tubeCodecLabel(it) }.distinct()
+        // Left to choose, the pick keeps to what this device plays
+        // smoothly when any of the height's formats do, as Flow's
+        // sheet chooses; a codec picked by hand is never overridden.
+        val smoothOffered = streams.filter { playsSmoothly(it) }
+            .map { tubeCodecLabel(it) }.distinct()
+        val offered = smoothOffered.ifEmpty {
+            streams.map { tubeCodecLabel(it) }.distinct()
+        }
         val candidates = listOfNotNull(
             TubeSettingsStore.defaultDownloadCodec
                 .takeIf { it != TubeSettingsStore.DOWNLOAD_CODEC_AUTO }
@@ -214,14 +238,10 @@ fun TubeDownloadSheet(
                 ?.let { tubeCodecLabelFromMime(it) },
         )
         return candidates.firstOrNull { it in offered }
+            ?: offered.firstOrNull()
     }
-    var chosenCodec by remember(playback.videoId) {
-        mutableStateOf<String?>(
-            openingCodec(
-                byHeight.firstOrNull { it.key == openingHeight }
-                    ?.value.orEmpty(),
-            ),
-        )
+    var manualCodec by remember(playback.videoId) {
+        mutableStateOf<String?>(null)
     }
     var chosenAudio by remember(playback.videoId) { mutableStateOf<TubeStream?>(null) }
     var subtitleChoice by remember(playback.videoId) {
@@ -242,6 +262,7 @@ fun TubeDownloadSheet(
     }
 
     val heightStreams = byHeight.firstOrNull { it.key == chosenHeight }?.value.orEmpty()
+    val chosenCodec = manualCodec ?: openingCodec(heightStreams)
     val codecs = heightStreams.map { tubeCodecLabel(it) }.distinct()
     val videoStream = heightStreams.firstOrNull { tubeCodecLabel(it) == chosenCodec }
         ?: heightStreams.firstOrNull()
@@ -410,9 +431,16 @@ fun TubeDownloadSheet(
                             tubeCodecLabel(it) == tileCodec
                         } ?: streams.first()
                         val size = sizeText(tileBytes(stream))
+                        // Flow's warning when none of this height's
+                        // formats plays smoothly here.
+                        val stutters = smoothItags != null &&
+                            streams.none { playsSmoothly(it) }
                         TubeDownloadTile(
                             title = tubeQualityLabel(stream),
-                            detail = size?.let { "~$it" },
+                            detail = listOfNotNull(
+                                size?.let { "~$it" },
+                                "May stutter here".takeIf { stutters },
+                            ).joinToString(" \u00b7 ").ifEmpty { null },
                             badge = when {
                                 height >= 2160 -> "4K"
                                 height >= 1440 -> "2K"
@@ -423,7 +451,7 @@ fun TubeDownloadSheet(
                             onClick = {
                                 chosenHeight = height
                                 chosenAudio = null
-                                chosenCodec = openingCodec(streams)
+                                manualCodec = null
                             },
                             modifier = modifier,
                         )
@@ -441,7 +469,7 @@ fun TubeDownloadSheet(
                                     detail = null,
                                     badge = null,
                                     checked = tubeCodecLabel(videoStream) == codec,
-                                    onClick = { chosenCodec = codec },
+                                    onClick = { manualCodec = codec },
                                     modifier = Modifier.weight(1f),
                                 )
                             }

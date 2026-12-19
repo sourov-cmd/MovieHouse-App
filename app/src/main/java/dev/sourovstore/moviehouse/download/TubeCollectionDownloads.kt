@@ -81,8 +81,15 @@ object TubeCollectionDownloads {
                                     .filter { it.height <= cap }
                                     .maxOfOrNull { it.height }
                                     ?: streams.minOf { it.height }
-                                val atHeight = streams
+                                val atHeightAll = streams
                                     .filter { it.height == height }
+                                // Left to choose, the batch keeps to
+                                // what this device plays smoothly
+                                // when any format at the height does,
+                                // as Flow's download resolver does.
+                                val atHeight = atHeightAll.filter {
+                                    TubeDecoderCheck.playsSmoothly(app, it)
+                                }.ifEmpty { atHeightAll }
                                 // Auto takes the last codec actually
                                 // downloaded, as Flow's Auto promises;
                                 // the rank below only breaks the tie
