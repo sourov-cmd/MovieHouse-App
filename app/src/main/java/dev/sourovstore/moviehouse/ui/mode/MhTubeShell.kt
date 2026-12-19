@@ -462,6 +462,7 @@ fun MhTubeShellScreen(
                 // screen.
                 TubeShortsScreen(
                     onOpenChannel = { channelId, name -> onOpenChannel(channelId, name) },
+                    onOpenVideo = { videoId, title -> onOpenVideo(videoId, title) },
                 )
             } else if (tab == TubeTab.MUSIC) {
                 // The Music tab renders its real home (step 5, tenth

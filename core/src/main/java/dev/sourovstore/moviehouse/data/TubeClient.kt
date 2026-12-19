@@ -490,14 +490,28 @@ object TubeClient {
         val extra = "\"playerRequest\":{\"videoId\":${q(videoId)}}," +
             "\"disablePlayerResponse\":true"
         val root = post("reel/reel_item_watch", TubeIdentity.WEB, extra) ?: return null
+        // Legacy shape first, then the view-model shape the web answer
+        // carries now (Flow reads both).
         val like = findText(root, "likeCountText")
-            ?: findObject(root, "likeButtonRenderer")?.obj("likeCountText")?.text()
+            ?: findObject(root, "likeButtonViewModel")
+                ?.let { findString(it, "title") }
         val comments = findText(root, "commentCountText")
             ?: findObject(root, "commentCount")?.text()
-        if (like.isNullOrBlank() && comments.isNullOrBlank()) return null
+            ?: findCommentButtonTitle(root)
+        val sound = findObject(root, "pivotButtonViewModel")
+            ?.obj("soundAttributionTitle")?.str("content")
+            ?: findObject(root, "pivotButtonRenderer")
+                ?.obj("contentDescription")?.text()
+        val linked = findLinkedVideo(root)
+        if (like.isNullOrBlank() && comments.isNullOrBlank() &&
+            sound.isNullOrBlank() && linked == null
+        ) return null
         return TubeShortsOverlay(
             likeCountText = like?.takeIf { it.isNotBlank() },
             commentCountText = comments?.takeIf { it.isNotBlank() },
+            soundTitle = sound?.takeIf { it.isNotBlank() },
+            linkedVideoId = linked?.first,
+            linkedVideoTitle = linked?.second,
         )
     }
 
@@ -519,6 +533,62 @@ object TubeClient {
     /** First printed text anywhere in the tree standing under [key]. */
     private fun findText(node: JsonObject, key: String): String? =
         findObject(node, key)?.text()
+
+    /** First plain string anywhere in the tree standing under [key]. */
+    private fun findString(node: JsonObject, key: String): String? {
+        node.str(key)?.takeIf { it.isNotBlank() }?.let { return it }
+        for (value in node.values) {
+            when (value) {
+                is JsonObject -> findString(value, key)?.let { return it }
+                is JsonArray -> for (item in value) {
+                    (item as? JsonObject)?.let { findString(it, key) }
+                        ?.let { return it }
+                }
+                else -> Unit
+            }
+        }
+        return null
+    }
+
+    /** The view-model comment button's printed count, by its icon name. */
+    private fun findCommentButtonTitle(node: JsonObject): String? {
+        if (node.str("iconName") == "SHORTS_COMMENT") {
+            node.str("title")?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        for (value in node.values) {
+            when (value) {
+                is JsonObject -> findCommentButtonTitle(value)?.let { return it }
+                is JsonArray -> for (item in value) {
+                    (item as? JsonObject)?.let { findCommentButtonTitle(it) }
+                        ?.let { return it }
+                }
+                else -> Unit
+            }
+        }
+        return null
+    }
+
+    /**
+     * The full video a reel links to, from its carousel: the button
+     * whose tap is a watch endpoint, with its printed title. The same
+     * carousel holds the sound pivot and links to other reels, which
+     * open through a reel endpoint instead.
+     */
+    private fun findLinkedVideo(root: JsonObject): Pair<String, String?>? {
+        val carousel = findObject(root, "reelCarouselViewModel") ?: return null
+        val buttons = carousel.arr("buttonViewModels") ?: return null
+        for (entry in buttons) {
+            val button = (entry as? JsonObject)
+                ?.obj("reelCarouselButtonViewModel")
+                ?.obj("buttonViewModel")?.obj("buttonViewModel") ?: continue
+            val videoId = button.obj("onTap")?.obj("innertubeCommand")
+                ?.obj("watchEndpoint")?.str("videoId") ?: continue
+            val title = button.obj("titleFormatted")?.str("content")
+                ?: button.str("accessibilityText")
+            return videoId to title?.trim()?.takeIf { it.isNotEmpty() }
+        }
+        return null
+    }
 
     /** The seedless reel chain's first page: YouTube's own token for it. */
     private const val SHORTS_FIRST_PAGE = "CA8%3D"

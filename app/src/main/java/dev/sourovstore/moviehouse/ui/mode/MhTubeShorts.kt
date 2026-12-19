@@ -1,6 +1,8 @@
 package dev.sourovstore.moviehouse.ui.mode
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
@@ -204,6 +206,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun TubeShortsScreen(
     onOpenChannel: (channelId: String, name: String) -> Unit = { _, _ -> },
+    onOpenVideo: (videoId: String, title: String) -> Unit = { _, _ -> },
 ) {
     TubeShortsMemory.clearIfStale(TubeSettingsStore.contentEpoch)
     var shorts by remember { mutableStateOf(TubeShortsMemory.shorts) }
@@ -422,6 +425,7 @@ fun TubeShortsScreen(
                             video = shorts[index],
                             isCurrent = index == pager.currentPage,
                             onOpenChannel = onOpenChannel,
+                            onOpenVideo = onOpenVideo,
                             onHide = ::hideFromReel,
                         )
                     } else {
@@ -461,6 +465,7 @@ private fun TubeShortPage(
     video: TubeVideo,
     isCurrent: Boolean,
     onOpenChannel: (channelId: String, name: String) -> Unit,
+    onOpenVideo: (videoId: String, title: String) -> Unit = { _, _ -> },
     onHide: (videoId: String, channelId: String?) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
@@ -1055,6 +1060,66 @@ private fun TubeShortPage(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+                // The linked full video and the sound pill (Flow): the
+                // chip opens the video the reel links to; the pill names
+                // the sound the reel uses.
+                overlay?.linkedVideoId?.let { linkedId ->
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .clickable {
+                                onOpenVideo(
+                                    linkedId,
+                                    overlay?.linkedVideoTitle.orEmpty(),
+                                )
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = overlay?.linkedVideoTitle
+                                ?: "Related video",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                overlay?.soundTitle?.let { sound ->
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.MusicNote,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = sound,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             Column(

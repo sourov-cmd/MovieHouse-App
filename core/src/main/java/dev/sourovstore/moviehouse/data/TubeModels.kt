@@ -205,6 +205,11 @@ data class TubeShortsPage(
 data class TubeShortsOverlay(
     val likeCountText: String?,
     val commentCountText: String?,
+    /** The sound the reel uses, as the pivot prints it. */
+    val soundTitle: String? = null,
+    /** The full video the reel links to, when it links one. */
+    val linkedVideoId: String? = null,
+    val linkedVideoTitle: String? = null,
 )
 
 /** One stream from the player answer: a plain URL the player can open as-is. */
