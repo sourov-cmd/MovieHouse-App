@@ -1091,6 +1091,10 @@ sealed interface TubeWidgetRequest {
     data class Destination(val dest: TubeWidgetDestination) : TubeWidgetRequest
     data class Video(val videoId: String, val title: String) : TubeWidgetRequest
     data class LocalPlaylist(val playlistId: String, val name: String) : TubeWidgetRequest
+    /** A YouTube playlist link tapped outside the app. */
+    data class Playlist(val playlistId: String) : TubeWidgetRequest
+    /** A YouTube channel link tapped outside the app. */
+    data class Channel(val channelId: String) : TubeWidgetRequest
 }
 
 /** On repeat: the videos and songs played at least twice, most played first. */

@@ -69,6 +69,8 @@ import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFollowStore
 import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
+import dev.sourovstore.moviehouse.data.TubeExternalLink
+import dev.sourovstore.moviehouse.data.TubeExternalTarget
 import dev.sourovstore.moviehouse.data.TubeInterestStore
 import dev.sourovstore.moviehouse.data.TubeWidgetDestination
 import dev.sourovstore.moviehouse.data.TubeWidgetRules
@@ -410,6 +412,17 @@ class MainActivity : FragmentActivity() {
                     TubeWidgetRules.titleFor(intent.getStringExtra(TubeWidgets.EXTRA_TUBE_TITLE)),
                 )
             }
+        // A YouTube link was tapped outside the app (Flow parity): it
+        // waits for sign-in and the Tube intro like a widget tap, then
+        // opens the video, playlist or channel it names.
+        TubeExternalLink.parse(intent.data?.toString())?.let { target ->
+            TubeWidgetNav.pending = when (target) {
+                is TubeExternalTarget.Video -> TubeWidgetRequest.Video(target.videoId, "")
+                is TubeExternalTarget.Playlist -> TubeWidgetRequest.Playlist(target.playlistId)
+                is TubeExternalTarget.Channel -> TubeWidgetRequest.Channel(target.channelId)
+            }
+            intent.data = null
+        }
         // A shared link was tapped: that title's page, once the shell is up (see ShareLink).
         dev.sourovstore.moviehouse.share.ShareLink.parse(intent.data)?.let {
             dev.sourovstore.moviehouse.share.ShareLink.pending = it
@@ -943,6 +956,14 @@ class MainActivity : FragmentActivity() {
                         is TubeWidgetRequest.LocalPlaylist -> {
                             replace(Screen.MhTubeShell)
                             push(Screen.MhTubeLocalPlaylist(want.playlistId, want.name))
+                        }
+                        is TubeWidgetRequest.Playlist -> {
+                            replace(Screen.MhTubeShell)
+                            push(Screen.MhTubePlaylist(want.playlistId, ""))
+                        }
+                        is TubeWidgetRequest.Channel -> {
+                            replace(Screen.MhTubeShell)
+                            push(Screen.MhTubeChannel(want.channelId, ""))
                         }
                         is TubeWidgetRequest.Destination -> {
                             if (want.dest == TubeWidgetDestination.RECOGNIZE) {

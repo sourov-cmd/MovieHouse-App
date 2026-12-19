@@ -106,6 +106,50 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="moviehouse" android:host="link" />
             </intent-filter>
+            <!--
+                 A YouTube link tapped in another app opens in MH Tube
+                 (Flow parity): watch, Shorts, live, embed, playlist and
+                 channel addresses on the YouTube hosts. See
+                 TubeExternalLink; the link waits for sign-in and the
+                 Tube intro like a widget tap.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:host="www.youtube.com" />
+                <data android:host="youtube.com" />
+                <data android:host="m.youtube.com" />
+                <data android:host="music.youtube.com" />
+                <data android:host="m.music.youtube.com" />
+                <data android:pathPrefix="/watch" />
+                <data android:pathPrefix="/v" />
+                <data android:pathPrefix="/live" />
+                <data android:pathPrefix="/embed" />
+                <data android:pathPrefix="/shorts" />
+                <data android:pathPrefix="/playlist" />
+                <data android:pathPrefix="/channel" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:host="www.youtube-nocookie.com" />
+                <data android:host="youtube-nocookie.com" />
+                <data android:pathPrefix="/embed" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:host="youtu.be" />
+            </intent-filter>
         </activity>
         <!--
              THE LIVE PLAYER IS ITS OWN ACTIVITY AND FLOATS AS ITSELF (2026-11-24).
