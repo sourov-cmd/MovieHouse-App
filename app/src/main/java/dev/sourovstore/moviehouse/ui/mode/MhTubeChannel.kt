@@ -3,7 +3,9 @@ package dev.sourovstore.moviehouse.ui.mode
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 
@@ -11,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
@@ -29,6 +32,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -301,7 +305,7 @@ fun TubeChannelScreen(
     }
 
     // Where the list stood, so leaving the channel lands back on the same row.
-    val listState = rememberLazyListState(
+    val listState = rememberLazyGridState(
         initialFirstVisibleItemIndex = if (restored) TubeChannelMemory.scrollIndex else 0,
         initialFirstVisibleItemScrollOffset = if (restored) TubeChannelMemory.scrollOffset else 0,
     )
@@ -318,7 +322,7 @@ fun TubeChannelScreen(
         }
     }
 
-    val searchListState = rememberLazyListState(
+    val searchListState = rememberLazyGridState(
         initialFirstVisibleItemIndex = if (restored) TubeChannelMemory.searchScrollIndex else 0,
         initialFirstVisibleItemScrollOffset = if (restored) TubeChannelMemory.searchScrollOffset else 0,
     )
@@ -438,6 +442,32 @@ fun TubeChannelScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (tab == TubeChannelTab.VIDEOS) {
+                    // Flow's layout toggle: grid cards or thumbnail-left
+                    // rows, remembered (rows are Flow's channel default).
+                    IconButton(onClick = {
+                        TubeSettingsStore.setChannelGridView(
+                            !TubeSettingsStore.channelGridView,
+                        )
+                    }) {
+                        Icon(
+                            imageVector = if (TubeSettingsStore.channelGridView) {
+                                Icons.AutoMirrored.Filled.ViewList
+                            } else {
+                                Icons.Filled.GridView
+                            },
+                            contentDescription = if (
+                                TubeSettingsStore.channelGridView
+                            ) {
+                                "List view"
+                            } else {
+                                "Grid view"
+                            },
+                            tint = MhTextPrimary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
                 if (tab != TubeChannelTab.SHORTS) {
                     IconButton(onClick = {
                         searchOpen = true
@@ -464,44 +494,132 @@ fun TubeChannelScreen(
                     )
                     searchSubmitted.isBlank() -> TubeChannelSearchHint(channelName = topName)
                     searchItems.isEmpty() -> TubeChannelSearchEmpty(words = searchSubmitted)
-                    else -> LazyColumn(
-                        state = searchListState,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(searchItems, key = { it.key() }) { item ->
-                            when (item) {
-                                is TubeFeedItem.Video -> TubeVideoRow(item.video) {
-                                    onOpenVideo(item.video.videoId, item.video.title)
+                    else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                        // The same feed plan Flow gives channel search:
+                        // rows by default, grid cards when the toggle
+                        // says so, channel rows spanning their row.
+                        val plan = tubeFeedGridPlan(
+                            widthDp = maxWidth.value,
+                            listMode = !TubeSettingsStore.channelGridView,
+                            spansOwnRow = searchItems.map {
+                                it is TubeFeedItem.Channel ||
+                                    it is TubeFeedItem.Shelf
+                            },
+                            includeLastRun = searchContinuation == null,
+                        )
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(plan.columns),
+                            state = searchListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = if (plan.dense) 4.dp else 12.dp,
+                                end = if (plan.dense) 4.dp else 12.dp,
+                                top = 4.dp,
+                                bottom = 8.dp,
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(
+                                if (plan.dense) 8.dp else 12.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(
+                                plan.rowSpacingDp.dp,
+                            ),
+                        ) {
+                            gridItemsIndexed(
+                                searchItems,
+                                key = { _, item -> item.key() },
+                                span = { index, item ->
+                                    if (
+                                        item is TubeFeedItem.Channel ||
+                                        item is TubeFeedItem.Shelf ||
+                                        index in plan.partialRows
+                                    ) {
+                                        GridItemSpan(maxLineSpan)
+                                    } else {
+                                        GridItemSpan(1)
+                                    }
+                                },
+                            ) { index, item ->
+                                when (item) {
+                                    is TubeFeedItem.Video -> when {
+                                        plan.isListCard(index) ->
+                                            TubeSearchListRow(
+                                                video = item.video,
+                                                thumbnailWidthDp =
+                                                    plan.listThumbnailWidthDp,
+                                            ) {
+                                                onOpenVideo(
+                                                    item.video.videoId,
+                                                    item.video.title,
+                                                )
+                                            }
+                                        plan.columns == 1 ->
+                                            TubeVideoRow(item.video) {
+                                                onOpenVideo(
+                                                    item.video.videoId,
+                                                    item.video.title,
+                                                )
+                                            }
+                                        else -> TubeSearchGridCard(item.video) {
+                                            onOpenVideo(
+                                                item.video.videoId,
+                                                item.video.title,
+                                            )
+                                        }
+                                    }
+                                    is TubeFeedItem.Channel ->
+                                        TubeChannelRow(item.channel) {
+                                            if (
+                                                item.channel.channelId !=
+                                                channelId
+                                            ) {
+                                                onOpenChannel(
+                                                    item.channel.channelId,
+                                                    item.channel.name,
+                                                )
+                                            }
+                                        }
+                                    is TubeFeedItem.Playlist ->
+                                        if (
+                                            plan.isListCard(index) ||
+                                            plan.columns == 1
+                                        ) {
+                                            TubePlaylistRow(item.playlist) {
+                                                onOpenPlaylist(
+                                                    item.playlist.playlistId,
+                                                    item.playlist.title,
+                                                )
+                                            }
+                                        } else {
+                                            TubeSearchPlaylistCard(
+                                                item.playlist,
+                                            ) {
+                                                onOpenPlaylist(
+                                                    item.playlist.playlistId,
+                                                    item.playlist.title,
+                                                )
+                                            }
+                                        }
+                                    // Search strips never stand here.
+                                    is TubeFeedItem.Shelf -> Unit
                                 }
-                                is TubeFeedItem.Channel -> TubeChannelRow(item.channel) {
-                                    if (item.channel.channelId != channelId) {
-                                        onOpenChannel(item.channel.channelId, item.channel.name)
+                            }
+                            if (searchPaging) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 14.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = MhTubeAccent,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(18.dp),
+                                        )
                                     }
                                 }
-                                is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) {
-                                    onOpenPlaylist(item.playlist.playlistId, item.playlist.title)
-                                }
-                                // Search strips never stand on a channel page.
-                                is TubeFeedItem.Shelf -> Unit
                             }
                         }
-                        if (searchPaging) {
-                            item {
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 14.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    CircularProgressIndicator(
-                                        color = MhTubeAccent,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                        }
-                        item { Spacer(Modifier.height(8.dp)) }
                     }
                 }
             }
@@ -698,30 +816,92 @@ fun TubeChannelScreen(
                             onOpenChannel = onOpenChannel,
                         )
                         videos.isEmpty() -> TubeChannelNoVideos()
-                        else -> LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            items(videos, key = { it.videoId }) { video ->
-                                TubeVideoRow(video) { onOpenVideo(video.videoId, video.title) }
-                            }
-                            if (paging) {
-                                item {
-                                    Box(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 14.dp),
-                                        contentAlignment = Alignment.Center,
+                        else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                            // Flow's channel plan: thumbnail-left rows
+                            // by default, grid cards when the top-bar
+                            // toggle says so, columns from the width
+                            // and the Feed columns setting.
+                            val plan = tubeFeedGridPlan(
+                                widthDp = maxWidth.value,
+                                listMode = !TubeSettingsStore.channelGridView,
+                                spansOwnRow = videos.map { false },
+                                includeLastRun = continuation == null,
+                            )
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(plan.columns),
+                                state = listState,
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    start = if (plan.dense) 4.dp else 12.dp,
+                                    end = if (plan.dense) 4.dp else 12.dp,
+                                    top = 4.dp,
+                                    bottom = 8.dp,
+                                ),
+                                horizontalArrangement = Arrangement.spacedBy(
+                                    if (plan.dense) 8.dp else 12.dp,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(
+                                    plan.rowSpacingDp.dp,
+                                ),
+                            ) {
+                                gridItemsIndexed(
+                                    videos,
+                                    key = { _, video -> video.videoId },
+                                    span = { index, _ ->
+                                        if (index in plan.partialRows) {
+                                            GridItemSpan(maxLineSpan)
+                                        } else {
+                                            GridItemSpan(1)
+                                        }
+                                    },
+                                ) { index, video ->
+                                    when {
+                                        plan.isListCard(index) ->
+                                            TubeSearchListRow(
+                                                video = video,
+                                                thumbnailWidthDp =
+                                                    plan.listThumbnailWidthDp,
+                                            ) {
+                                                onOpenVideo(
+                                                    video.videoId,
+                                                    video.title,
+                                                )
+                                            }
+                                        plan.columns == 1 ->
+                                            TubeVideoRow(video) {
+                                                onOpenVideo(
+                                                    video.videoId,
+                                                    video.title,
+                                                )
+                                            }
+                                        else -> TubeSearchGridCard(video) {
+                                            onOpenVideo(
+                                                video.videoId,
+                                                video.title,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (paging) {
+                                    item(
+                                        span = { GridItemSpan(maxLineSpan) },
                                     ) {
-                                        CircularProgressIndicator(
-                                            color = MhTubeAccent,
-                                            strokeWidth = 2.dp,
-                                            modifier = Modifier.size(18.dp),
-                                        )
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 14.dp),
+                                            contentAlignment =
+                                                Alignment.Center,
+                                        ) {
+                                            CircularProgressIndicator(
+                                                color = MhTubeAccent,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
-                            item { Spacer(Modifier.height(8.dp)) }
                         }
                     }
                 }

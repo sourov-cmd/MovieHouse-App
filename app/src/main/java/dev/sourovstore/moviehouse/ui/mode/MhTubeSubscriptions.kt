@@ -9,6 +9,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +23,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -32,7 +39,9 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.Search
@@ -107,10 +116,12 @@ import kotlinx.coroutines.launch
  * chronologically — our rows carry only a relative published time, so a
  * merged order would pretend at a precision it does not have (the Recently
  * updated sort reads that same relative text, which is enough to rank
- * channels, not to interleave videos). No Posts chip, no music pill, no
- * Shorts shelf and no grid/list toggle yet: no posts/music-subscription/
- * shorts-shelf data layer behind them. The shell's own top bar stands above
- * this screen, so Flow's "Subscriptions" title bar is not duplicated here.
+ * channels, not to interleave videos). No Posts chip, no music pill and no
+ * Shorts shelf yet: no posts/music-subscription/shorts-shelf data layer
+ * behind them. The shell's own top bar stands above this screen, so
+ * Flow's "Subscriptions" title bar is not duplicated here; its view
+ * toggle stands at the end of the group chip row instead — rows by
+ * default, full-width cards when picked, columns from the feed plan.
  *
  * Data: one [TubeClient.channel] call per followed channel, each section
  * paging with [TubeClient.channelMore]; new uploads are noted into
@@ -232,7 +243,7 @@ fun TubeSubscriptionsScreen(
         }
     }
 
-    val listState = rememberLazyListState(
+    val listState = rememberLazyGridState(
         initialFirstVisibleItemIndex = if (idsMatch) TubeSubscriptionsMemory.scrollIndex else 0,
         initialFirstVisibleItemScrollOffset = if (idsMatch) TubeSubscriptionsMemory.scrollOffset else 0,
     )
@@ -296,109 +307,202 @@ fun TubeSubscriptionsScreen(
             failedAll -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 TubeSubscriptionsError(onRetry = { scope.launch { loadAll(followedSorted) } })
             }
-            else -> LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                item(key = "header") {
-                    TubeSubsFeedHeader(
-                        channels = followedChannels,
-                        avatars = avatars,
-                        groups = groups,
-                        pickedGroup = pickedGroup,
-                        onPickGroup = { selectedGroup = it },
-                        onOpenChannel = onOpenChannel,
-                        onViewAll = { managing = true },
-                        onManageGroups = { groupsDialog = true },
-                    )
-                }
-                if (visibleSections.isEmpty() && sections.isNotEmpty()) {
-                    item(key = "group-empty") {
-                        Text(
-                            text = "No channels in this group yet.",
-                            color = MhTextSecondary,
-                            fontSize = 14.sp,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
-                        )
+            else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                // One flattened grid by Flow's subscriptions plan: rows
+                // by default, full-width cards when the toggle says so;
+                // the header, each channel's heading and its Show more
+                // span their row, and a grid row a section cannot fill
+                // gives its trailing cards a full thumbnail-left row.
+                val entries = buildList<TubeSubEntry> {
+                    add(TubeSubEntry.Header)
+                    if (visibleSections.isEmpty() && sections.isNotEmpty()) {
+                        add(TubeSubEntry.GroupEmpty)
+                    }
+                    visibleSections.forEach { section ->
+                        add(TubeSubEntry.SectionHead(section))
+                        when {
+                            section.failed -> add(TubeSubEntry.Failed(section))
+                            section.videos.isEmpty() ->
+                                add(TubeSubEntry.NoVideos(section))
+                            else -> section.videos.forEach { video ->
+                                add(TubeSubEntry.Video(section, video))
+                            }
+                        }
+                        if (section.continuation != null && !section.failed) {
+                            add(TubeSubEntry.More(section))
+                        }
                     }
                 }
-                visibleSections.forEach { section ->
-                    val id = section.channel.channelId
-                    item(key = "h:$id") {
-                        TubeSubSectionHeader(section.channel) { onOpenChannel(section.channel) }
-                    }
-                    when {
-                        section.failed -> item(key = "e:$id") {
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                val plan = tubeFeedGridPlan(
+                    widthDp = maxWidth.value,
+                    listMode = !TubeSettingsStore.subsFullWidthView,
+                    spansOwnRow = entries.map { it !is TubeSubEntry.Video },
+                    includeLastRun = true,
+                )
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(plan.columns),
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = if (plan.dense) 4.dp else 12.dp,
+                        end = if (plan.dense) 4.dp else 12.dp,
+                        bottom = 8.dp,
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(
+                        if (plan.dense) 8.dp else 12.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(
+                        plan.rowSpacingDp.dp,
+                    ),
+                ) {
+                    gridItemsIndexed(
+                        entries,
+                        key = { _, entry -> entry.key() },
+                        span = { index, entry ->
+                            if (
+                                entry !is TubeSubEntry.Video ||
+                                index in plan.partialRows
                             ) {
-                                Text(
-                                    text = "Could not load this channel.",
-                                    color = MhTextSecondary,
-                                    fontSize = 13.sp,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (pagingChannelId == id) {
-                                    CircularProgressIndicator(
-                                        color = MhTubeAccent,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(18.dp),
+                                GridItemSpan(maxLineSpan)
+                            } else {
+                                GridItemSpan(1)
+                            }
+                        },
+                    ) { index, entry ->
+                        when (entry) {
+                            TubeSubEntry.Header -> TubeSubsFeedHeader(
+                                channels = followedChannels,
+                                avatars = avatars,
+                                groups = groups,
+                                pickedGroup = pickedGroup,
+                                onPickGroup = { selectedGroup = it },
+                                onOpenChannel = onOpenChannel,
+                                onViewAll = { managing = true },
+                                onManageGroups = { groupsDialog = true },
+                            )
+                            TubeSubEntry.GroupEmpty -> Text(
+                                text = "No channels in this group yet.",
+                                color = MhTextSecondary,
+                                fontSize = 14.sp,
+                                modifier = Modifier.padding(
+                                    horizontal = 16.dp,
+                                    vertical = 16.dp,
+                                ),
+                            )
+                            is TubeSubEntry.SectionHead ->
+                                TubeSubSectionHeader(entry.section.channel) {
+                                    onOpenChannel(entry.section.channel)
+                                }
+                            is TubeSubEntry.Failed -> {
+                                val id = entry.section.channel.channelId
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            horizontal = 16.dp,
+                                            vertical = 8.dp,
+                                        ),
+                                    verticalAlignment =
+                                        Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Could not load this channel.",
+                                        color = MhTextSecondary,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.weight(1f),
                                     )
-                                } else {
-                                    Button(
-                                        onClick = { scope.launch { reloadChannel(id) } },
-                                        colors = ButtonDefaults.buttonColors(containerColor = MhCard),
-                                    ) {
-                                        Text("Retry", color = MhTextPrimary, fontSize = 13.sp)
+                                    if (pagingChannelId == id) {
+                                        CircularProgressIndicator(
+                                            color = MhTubeAccent,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    } else {
+                                        Button(
+                                            onClick = {
+                                                scope.launch {
+                                                    reloadChannel(id)
+                                                }
+                                            },
+                                            colors = ButtonDefaults
+                                                .buttonColors(
+                                                    containerColor = MhCard,
+                                                ),
+                                        ) {
+                                            Text(
+                                                "Retry",
+                                                color = MhTextPrimary,
+                                                fontSize = 13.sp,
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
-                        section.videos.isEmpty() -> item(key = "n:$id") {
-                            Text(
+                            is TubeSubEntry.NoVideos -> Text(
                                 text = "No videos from this channel yet.",
                                 color = MhTextSecondary,
                                 fontSize = 13.sp,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(
+                                    horizontal = 16.dp,
+                                    vertical = 8.dp,
+                                ),
                             )
-                        }
-                        else -> items(
-                            section.videos,
-                            key = { video -> "v:$id:${video.videoId}" },
-                        ) { video ->
-                            TubeVideoRow(video) { onOpenVideo(video) }
-                        }
-                    }
-                    if (section.continuation != null && !section.failed) {
-                        item(key = "m:$id") {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (pagingChannelId == id) {
-                                    CircularProgressIndicator(
-                                        color = MhTubeAccent,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                } else {
-                                    Button(
-                                        onClick = { scope.launch { loadMore(section) } },
-                                        colors = ButtonDefaults.buttonColors(containerColor = MhCard),
-                                    ) {
-                                        Text("Show more", color = MhTextPrimary, fontSize = 13.sp)
+                            is TubeSubEntry.Video -> when {
+                                plan.isListCard(index) -> TubeSearchListRow(
+                                    video = entry.video,
+                                    thumbnailWidthDp =
+                                        plan.listThumbnailWidthDp,
+                                ) { onOpenVideo(entry.video) }
+                                plan.columns == 1 ->
+                                    TubeVideoRow(entry.video) {
+                                        onOpenVideo(entry.video)
+                                    }
+                                else -> TubeSearchGridCard(entry.video) {
+                                    onOpenVideo(entry.video)
+                                }
+                            }
+                            is TubeSubEntry.More -> {
+                                val section = entry.section
+                                val id = section.channel.channelId
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            horizontal = 16.dp,
+                                            vertical = 8.dp,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (pagingChannelId == id) {
+                                        CircularProgressIndicator(
+                                            color = MhTubeAccent,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    } else {
+                                        Button(
+                                            onClick = {
+                                                scope.launch {
+                                                    loadMore(section)
+                                                }
+                                            },
+                                            colors = ButtonDefaults
+                                                .buttonColors(
+                                                    containerColor = MhCard,
+                                                ),
+                                        ) {
+                                            Text(
+                                                "Show more",
+                                                color = MhTextPrimary,
+                                                fontSize = 13.sp,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-                item { Spacer(Modifier.height(8.dp)) }
             }
         }
 
@@ -447,6 +551,31 @@ fun TubeSubscriptionsScreen(
 }
 
 private const val UNGROUPED = "__ungrouped__"
+
+/** One flattened row of the subscriptions grid. */
+private sealed interface TubeSubEntry {
+    data object Header : TubeSubEntry
+    data object GroupEmpty : TubeSubEntry
+    data class SectionHead(val section: TubeSubSection) : TubeSubEntry
+    data class Failed(val section: TubeSubSection) : TubeSubEntry
+    data class NoVideos(val section: TubeSubSection) : TubeSubEntry
+    data class Video(
+        val section: TubeSubSection,
+        val video: TubeVideo,
+    ) : TubeSubEntry
+    data class More(val section: TubeSubSection) : TubeSubEntry
+
+    fun key(): String = when (this) {
+        Header -> "header"
+        GroupEmpty -> "group-empty"
+        is SectionHead -> "h:${section.channel.channelId}"
+        is Failed -> "e:${section.channel.channelId}"
+        is NoVideos -> "n:${section.channel.channelId}"
+        is Video ->
+            "v:${section.channel.channelId}:${video.videoId}"
+        is More -> "m:${section.channel.channelId}"
+    }
+}
 
 private data class TubeSubUndo(
     val channel: TubeChannel,
@@ -580,6 +709,28 @@ private fun TubeSubsFeedHeader(
             Icon(
                 Icons.Filled.Edit,
                 contentDescription = "Manage Groups",
+                tint = MhTextSecondary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        // Flow's view toggle (its title bar stands in the shell here):
+        // full-width cards, or thumbnail-left rows — rows are the
+        // default, as Flow opens the tab.
+        IconButton(
+            onClick = {
+                TubeSettingsStore.setSubsFullWidthView(
+                    !TubeSettingsStore.subsFullWidthView,
+                )
+            },
+            modifier = Modifier.size(32.dp),
+        ) {
+            Icon(
+                imageVector = if (TubeSettingsStore.subsFullWidthView) {
+                    Icons.AutoMirrored.Filled.ViewList
+                } else {
+                    Icons.Filled.GridView
+                },
+                contentDescription = "Toggle view mode",
                 tint = MhTextSecondary,
                 modifier = Modifier.size(18.dp),
             )

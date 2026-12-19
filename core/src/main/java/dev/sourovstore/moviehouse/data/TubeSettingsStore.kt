@@ -84,6 +84,8 @@ object TubeSettingsStore {
     private val _searchGridMode = mutableStateOf(false)
     private val _feedColumns = mutableStateOf(FEED_COLUMNS_AUTO)
     private val _homeViewMode = mutableStateOf(HOME_VIEW_GRID)
+    private val _channelGridView = mutableStateOf(false)
+    private val _subsFullWidthView = mutableStateOf(false)
     private val _searchAutoKeyboard = mutableStateOf(true)
     private val _refreshHomeOnReselect = mutableStateOf(true)
     private val _loadingAnimation = mutableStateOf(LOADING_ANIMATION_PULSE)
@@ -167,6 +169,12 @@ object TubeSettingsStore {
 
     /** Home stands as a grid of cards or a list of rows (Flow, grid first). */
     val homeViewMode: String get() = _homeViewMode.value
+
+    /** A channel's videos stand as grid cards; off is rows (Flow's default). */
+    val channelGridView: Boolean get() = _channelGridView.value
+
+    /** Subscriptions stand full-width; off is rows (Flow's default). */
+    val subsFullWidthView: Boolean get() = _subsFullWidthView.value
 
     /** Opening Search raises the keyboard by itself (Flow's default: on). */
     val searchAutoKeyboard: Boolean get() = _searchAutoKeyboard.value
@@ -372,6 +380,8 @@ object TubeSettingsStore {
             ?.takeIf { it in FEED_COLUMNS_OPTIONS } ?: FEED_COLUMNS_AUTO
         _homeViewMode.value = sp.getString(K_HOME_VIEW_MODE, HOME_VIEW_GRID)
             ?.takeIf { it in HOME_VIEW_OPTIONS } ?: HOME_VIEW_GRID
+        _channelGridView.value = sp.getBoolean(K_CHANNEL_GRID_VIEW, false)
+        _subsFullWidthView.value = sp.getBoolean(K_SUBS_FULL_WIDTH_VIEW, false)
         _searchAutoKeyboard.value = sp.getBoolean(K_SEARCH_AUTO_KEYBOARD, true)
         _refreshHomeOnReselect.value =
             sp.getBoolean(K_REFRESH_HOME_ON_RESELECT, true)
@@ -497,6 +507,18 @@ object TubeSettingsStore {
         if (option !in HOME_VIEW_OPTIONS) return
         _homeViewMode.value = option
         if (::sp.isInitialized) sp.edit().putString(K_HOME_VIEW_MODE, option).apply()
+    }
+
+    fun setChannelGridView(on: Boolean) {
+        _channelGridView.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_CHANNEL_GRID_VIEW, on).apply()
+    }
+
+    fun setSubsFullWidthView(on: Boolean) {
+        _subsFullWidthView.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_SUBS_FULL_WIDTH_VIEW, on).apply()
+        }
     }
 
     fun setSearchAutoKeyboard(on: Boolean) {
@@ -820,6 +842,8 @@ object TubeSettingsStore {
     private const val K_SEARCH_GRID_MODE = "search_grid_mode"
     private const val K_FEED_COLUMNS = "feed_columns"
     private const val K_HOME_VIEW_MODE = "home_view_mode"
+    private const val K_CHANNEL_GRID_VIEW = "channel_grid_view"
+    private const val K_SUBS_FULL_WIDTH_VIEW = "subs_full_width_view"
     private const val K_SEARCH_AUTO_KEYBOARD = "search_auto_keyboard"
     private const val K_REFRESH_HOME_ON_RESELECT = "refresh_home_on_reselect"
     private const val K_LOADING_ANIMATION = "loading_animation"
