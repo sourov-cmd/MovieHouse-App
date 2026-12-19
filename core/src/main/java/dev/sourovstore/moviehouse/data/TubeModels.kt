@@ -508,6 +508,15 @@ data class TubeMusicShelf(
 data class TubeMusicHome(
     val shelves: List<TubeMusicShelf>,
     val continuation: String?,
+    /** The home's filter chips (Flow): each opens its own chip page. */
+    val chips: List<TubeMusicChip> = emptyList(),
+)
+
+/** One Music home filter chip: its word and the browse door it opens. */
+data class TubeMusicChip(
+    val title: String,
+    val browseId: String?,
+    val params: String?,
 )
 
 /**

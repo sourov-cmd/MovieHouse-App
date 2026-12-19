@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -343,6 +345,29 @@ fun TubeMusicScreen(
         loading = false
     }
 
+    // The home's filter chips (Flow): the picked chip's shelves stand
+    // in place of the home's; picking it again returns to the home.
+    var pickedChip by remember {
+        mutableStateOf<dev.sourovstore.moviehouse.data.TubeMusicChip?>(null)
+    }
+    var chipShelves by remember {
+        mutableStateOf<List<dev.sourovstore.moviehouse.data.TubeMusicShelf>?>(null)
+    }
+
+    fun pickChip(chip: dev.sourovstore.moviehouse.data.TubeMusicChip) {
+        if (pickedChip == chip) {
+            pickedChip = null
+            chipShelves = null
+            return
+        }
+        pickedChip = chip
+        chipShelves = null
+        scope.launch {
+            val page = TubeClient.musicChipPage(chip)
+            if (pickedChip == chip) chipShelves = page?.shelves.orEmpty()
+        }
+    }
+
     suspend fun loadMoreShelves() {
         val token = home?.continuation ?: return
         if (paging) return
@@ -618,12 +643,48 @@ fun TubeMusicScreen(
                     )
                 }
                 else -> {
-                    val shelves = home?.shelves.orEmpty()
+                    val shelves = chipShelves ?: home?.shelves.orEmpty()
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         item { Spacer(Modifier.height(8.dp)) }
+                        // The home's filter chips (Flow), above the shelves.
+                        val chips = home?.chips.orEmpty()
+                        if (chips.isNotEmpty()) {
+                            item {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    items(chips, key = { it.title }) { chip ->
+                                        val picked = pickedChip == chip
+                                        Box(
+                                            Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(
+                                                    if (picked) MhTextPrimary
+                                                    else MhCard,
+                                                )
+                                                .clickable { pickChip(chip) }
+                                                .padding(
+                                                    horizontal = 12.dp,
+                                                    vertical = 6.dp,
+                                                ),
+                                        ) {
+                                            Text(
+                                                text = chip.title,
+                                                color = if (picked) MhBg
+                                                else MhTextPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                            }
+                        }
                         // This phone's keeps, above YouTube's shelves.
                         if (likedSongs.isNotEmpty()) {
                             item { TubeMusicSectionTitle("Liked songs") }

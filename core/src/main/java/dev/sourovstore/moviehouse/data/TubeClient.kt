@@ -870,6 +870,19 @@ object TubeClient {
     }
 
     /**
+     * One Music home chip's page (Flow): the chip's browse door, whose
+     * shelves replace the home's while the chip stands picked — this is
+     * how a chip's Quick picks arrives. Parsed as a Music home.
+     */
+    suspend fun musicChipPage(chip: TubeMusicChip): TubeMusicHome? {
+        val browseId = chip.browseId ?: return null
+        val extra = "\"browseId\":${q(browseId)}" +
+            (chip.params?.let { ",\"params\":${q(it)}" } ?: "")
+        return post("browse", TubeIdentity.WEB_REMIX, extra, base = MUSIC_BASE)
+            ?.let { parseMusicHome(it) }
+    }
+
+    /**
      * An artist's page as WEB_REMIX on music.youtube.com. The browse id is
      * the artist's channel id (UC…) — the id the song rows carry behind the
      * artist name. The answer's header sits at the root or in the section
@@ -2405,7 +2418,29 @@ object TubeClient {
                 // message renderers) is skipped, never fatal.
             }
         }
-        return TubeMusicHome(shelves, token)
+        return TubeMusicHome(shelves, token, parseMusicChips(root))
+    }
+
+    /**
+     * The Music home's filter chips, from the section list's chip-cloud
+     * header: each chip's word and its browse door. Empty when the
+     * answer carries no chip cloud.
+     */
+    fun parseMusicChips(root: JsonObject): List<TubeMusicChip> {
+        val cloud = findObject(root, "chipCloudRenderer") ?: return emptyList()
+        val chips = cloud.arr("chips") ?: return emptyList()
+        return chips.mapNotNull { el ->
+            val chip = (el as? JsonObject)?.obj("chipCloudChipRenderer")
+                ?: return@mapNotNull null
+            val title = chip.obj("text")?.text()?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            val endpoint = chip.obj("navigationEndpoint")?.obj("browseEndpoint")
+            TubeMusicChip(
+                title = title,
+                browseId = endpoint?.str("browseId"),
+                params = endpoint?.str("params"),
+            )
+        }
     }
 
     /**
