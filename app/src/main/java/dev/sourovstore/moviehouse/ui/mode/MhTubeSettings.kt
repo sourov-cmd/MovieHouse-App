@@ -317,6 +317,15 @@ fun TubeSettingsScreen(
                     checked = TubeSettingsStore.autoplayNext,
                     onChange = { TubeSettingsStore.setAutoplayNext(it) },
                 )
+                TubeSettingsSection("Shorts player")
+                TubeSettingsSwitchRow(
+                    title = "Disable Shorts player",
+                    body = "A Short opens on the watch page like a " +
+                        "normal video instead of the reel.",
+                    checked = TubeSettingsStore.effectiveDisableShortsPlayer,
+                    onChange = { TubeSettingsStore.setDisableShortsPlayer(it) },
+                    enabled = TubeSettingsStore.shortsContent,
+                )
                 TubeSettingsSection("Watch page")
                 TubeSettingsSwitchRow(
                     title = "Show related videos",
@@ -689,6 +698,14 @@ fun TubeSettingsScreen(
                         TubeSettingsStore.setSearchShortsWhenHidden(it)
                     },
                     enabled = !TubeSettingsStore.shortsContent,
+                )
+                TubeSettingsSwitchRow(
+                    title = "Shorts in subscriptions",
+                    body = "Shorts stand among the uploads in the " +
+                        "Subscriptions tab.",
+                    checked = TubeSettingsStore.effectiveSubscriptionShowShorts,
+                    onChange = { TubeSettingsStore.setSubscriptionShowShorts(it) },
+                    enabled = TubeSettingsStore.shortsContent,
                 )
                 TubeSettingsSection("Library shelves")
                 TubeSettingsSwitchRow(

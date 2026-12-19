@@ -248,7 +248,10 @@ fun MhTubeShellScreen(
     }
 
     fun openHomeOrSearchVideo(video: TubeVideo) {
-        if (video.isShort && TubeSettingsStore.effectiveShortsTab) {
+        if (
+            video.isShort && TubeSettingsStore.effectiveShortsTab &&
+            !TubeSettingsStore.effectiveDisableShortsPlayer
+        ) {
             TubeShortsMemory.requestOpen(video)
             searchOpen = false
             tabIndex = TubeTab.SHORTS.ordinal

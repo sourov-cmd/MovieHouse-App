@@ -133,6 +133,7 @@ import dev.sourovstore.moviehouse.data.TubeSearchUpload
 import dev.sourovstore.moviehouse.data.TubeSearchWatchFilter
 import dev.sourovstore.moviehouse.data.TubeSearchWatchState
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.TubeShortsVisibility
 import dev.sourovstore.moviehouse.data.TubeShelfKind
 import dev.sourovstore.moviehouse.data.TubeSearchSuggestions
 import dev.sourovstore.moviehouse.data.TubeSuggestion
@@ -251,11 +252,36 @@ fun TubeSearchScreen(
     // The viewer's own hides over the results, as on Home. Both lists
     // are Compose state, so hiding a row drops it at once and Undo
     // brings it back without searching again.
-    val displayed = TubeHiddenRows.filter(
+    val hiddenFiltered = TubeHiddenRows.filter(
         beforeHidden,
         TubeHiddenStore.hiddenVideoIds.toSet(),
         TubeHiddenStore.hiddenChannels.keys,
     )
+    // The Shorts master switch (Flow): with Shorts hidden, mixed
+    // results lose every Short row and the inline Shorts strip; only
+    // the kept Shorts chip's own results still carry them.
+    val displayed = if (
+        TubeShortsVisibility.searchShowsShorts(
+            TubeSettingsStore.shortsContent,
+            TubeSettingsStore.searchShortsWhenHidden,
+            filters.type == TubeSearchType.SHORTS,
+        )
+    ) {
+        hiddenFiltered
+    } else {
+        hiddenFiltered.mapNotNull { item ->
+            when (item) {
+                is TubeFeedItem.Video -> item.takeUnless { it.video.isShort }
+                is TubeFeedItem.Shelf -> when {
+                    item.kind == TubeShelfKind.SHORTS -> null
+                    else -> item.copy(
+                        videos = item.videos.filterNot { it.isShort },
+                    ).takeIf { it.videos.isNotEmpty() || it.posts.isNotEmpty() }
+                }
+                else -> item
+            }
+        }
+    }
     // The last row hide, for the Undo bar under the results.
     var hiddenNotice by remember { mutableStateOf<TubeHiddenNotice?>(null) }
     LaunchedEffect(hiddenNotice) {

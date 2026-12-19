@@ -71,6 +71,8 @@ object TubeSettingsStore {
     private val _shortsContent = mutableStateOf(true)
     private val _channelShortsTabWhenHidden = mutableStateOf(false)
     private val _searchShortsWhenHidden = mutableStateOf(false)
+    private val _subscriptionShowShorts = mutableStateOf(true)
+    private val _disableShortsPlayer = mutableStateOf(false)
     private val _showShortsTab = mutableStateOf(true)
     private val _showMusicTab = mutableStateOf(true)
     private val _hideShortsInFeed = mutableStateOf(false)
@@ -372,6 +374,17 @@ object TubeSettingsStore {
     val effectiveSavedShortsShelf: Boolean
         get() = TubeShortsVisibility.shelf(shortsContent, _showSavedShortsShelf.value)
 
+    /** Shorts stand among subscription uploads: master and own switch on. */
+    val effectiveSubscriptionShowShorts: Boolean
+        get() = TubeShortsVisibility.shelf(shortsContent, _subscriptionShowShorts.value)
+
+    /**
+     * A Short opens on the watch page instead of the reel: its own
+     * switch, or the master switch hiding Shorts (Flow's rule).
+     */
+    val effectiveDisableShortsPlayer: Boolean
+        get() = TubeShortsVisibility.disablePlayer(shortsContent, _disableShortsPlayer.value)
+
     /** The Shorts tab sits in the bottom bar (Home/Subscriptions/Library always do). */
     val showShortsTab: Boolean get() = _showShortsTab.value
 
@@ -434,6 +447,10 @@ object TubeSettingsStore {
             sp.getBoolean(K_CHANNEL_SHORTS_TAB_WHEN_HIDDEN, false)
         _searchShortsWhenHidden.value =
             sp.getBoolean(K_SEARCH_SHORTS_WHEN_HIDDEN, false)
+        _subscriptionShowShorts.value =
+            sp.getBoolean(K_SUBSCRIPTION_SHOW_SHORTS, true)
+        _disableShortsPlayer.value =
+            sp.getBoolean(K_DISABLE_SHORTS_PLAYER, false)
         _showShortsTab.value = sp.getBoolean(K_SHOW_SHORTS_TAB, true)
         _showMusicTab.value = sp.getBoolean(K_SHOW_MUSIC_TAB, true)
         _hideShortsInFeed.value = sp.getBoolean(K_HIDE_SHORTS_FEED, false)
@@ -889,6 +906,20 @@ object TubeSettingsStore {
         }
     }
 
+    fun setSubscriptionShowShorts(on: Boolean) {
+        _subscriptionShowShorts.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_SUBSCRIPTION_SHOW_SHORTS, on).apply()
+        }
+    }
+
+    fun setDisableShortsPlayer(on: Boolean) {
+        _disableShortsPlayer.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_DISABLE_SHORTS_PLAYER, on).apply()
+        }
+    }
+
     fun setShowShortsTab(on: Boolean) {
         _showShortsTab.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_SHOW_SHORTS_TAB, on).apply()
@@ -1079,6 +1110,8 @@ object TubeSettingsStore {
     private const val K_SHORTS_CONTENT = "shorts_content"
     private const val K_CHANNEL_SHORTS_TAB_WHEN_HIDDEN = "channel_shorts_tab_when_hidden"
     private const val K_SEARCH_SHORTS_WHEN_HIDDEN = "search_shorts_when_hidden"
+    private const val K_SUBSCRIPTION_SHOW_SHORTS = "subscription_show_shorts"
+    private const val K_DISABLE_SHORTS_PLAYER = "disable_shorts_player"
     private const val K_SHOW_SHORTS_TAB = "show_shorts_tab"
     private const val K_SHOW_MUSIC_TAB = "show_music_tab"
     private const val K_HIDE_SHORTS_FEED = "hide_shorts_feed"
@@ -1158,4 +1191,15 @@ object TubeShortsVisibility {
     fun shelf(master: Boolean, own: Boolean): Boolean = master && own
     fun kept(master: Boolean, keep: Boolean): Boolean = master || keep
     fun hideInFeed(master: Boolean, hide: Boolean): Boolean = !master || hide
+
+    /** The reel player is off while the master hides Shorts, or by its switch. */
+    fun disablePlayer(master: Boolean, own: Boolean): Boolean = !master || own
+
+    /**
+     * Search rows carry Shorts while the master is on; with it off only
+     * the kept Shorts chip's own results do, never the mixed list or
+     * its inline strip (Flow's searchShowsShorts rule).
+     */
+    fun searchShowsShorts(master: Boolean, keepChip: Boolean, shortsType: Boolean): Boolean =
+        master || (keepChip && shortsType)
 }

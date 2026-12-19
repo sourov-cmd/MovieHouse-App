@@ -267,12 +267,22 @@ fun TubeSubscriptionsScreen(
     val groups = TubeFollowStore.groups
     // A picked group that was deleted falls back to All.
     val pickedGroup = selectedGroup?.takeIf { it == UNGROUPED || it in groups }
-    val visibleSections = when (pickedGroup) {
+    val groupedSections = when (pickedGroup) {
         null -> sections
         UNGROUPED -> sections.filter { sec ->
             groups.values.none { sec.channel.channelId in it }
         }
         else -> sections.filter { it.channel.channelId in (groups[pickedGroup] ?: emptySet()) }
+    }
+    // Shorts among subscription uploads follow the master switch and
+    // their own switch (Flow): hidden Shorts leave every section, the
+    // sections themselves and their paging stay.
+    val visibleSections = if (TubeSettingsStore.effectiveSubscriptionShowShorts) {
+        groupedSections
+    } else {
+        groupedSections.map { sec ->
+            sec.copy(videos = sec.videos.filterNot { it.isShort })
+        }
     }
 
     Box(

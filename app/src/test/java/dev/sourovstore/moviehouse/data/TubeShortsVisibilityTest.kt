@@ -30,6 +30,37 @@ class TubeShortsVisibilityTest {
     }
 
     @Test
+    fun `reel player is off while master hides shorts or by its switch`() {
+        assertTrue(TubeShortsVisibility.disablePlayer(master = false, own = false))
+        assertTrue(TubeShortsVisibility.disablePlayer(master = true, own = true))
+        assertFalse(TubeShortsVisibility.disablePlayer(master = true, own = false))
+    }
+
+    @Test
+    fun `search carries shorts on master, or only under the kept chip`() {
+        assertTrue(
+            TubeShortsVisibility.searchShowsShorts(
+                master = true, keepChip = false, shortsType = false,
+            ),
+        )
+        assertFalse(
+            TubeShortsVisibility.searchShowsShorts(
+                master = false, keepChip = true, shortsType = false,
+            ),
+        )
+        assertTrue(
+            TubeShortsVisibility.searchShowsShorts(
+                master = false, keepChip = true, shortsType = true,
+            ),
+        )
+        assertFalse(
+            TubeShortsVisibility.searchShowsShorts(
+                master = false, keepChip = false, shortsType = true,
+            ),
+        )
+    }
+
+    @Test
     fun `home feed hides shorts while master is off`() {
         assertTrue(TubeShortsVisibility.hideInFeed(master = false, hide = false))
         assertTrue(TubeShortsVisibility.hideInFeed(master = true, hide = true))
