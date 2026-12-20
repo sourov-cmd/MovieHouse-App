@@ -1535,6 +1535,24 @@ fun TubeSettingsScreen(
                         TubeSettingsStore.setDownloadsStorageCard(it)
                     },
                 )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    Text(
+                        text = "Tags for older downloads",
+                        color = MhTextPrimary,
+                        fontSize = 16.sp,
+                    )
+                    Text(
+                        text = TubeDownloadLocation
+                            .retagStatusLabel(context),
+                        color = MhTextSecondary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
                 if (TubeSettingsStore.downloadLocationTree.isNotBlank()) {
                     TubeSettingsNavRow(
                         title = "Use the app's folder",

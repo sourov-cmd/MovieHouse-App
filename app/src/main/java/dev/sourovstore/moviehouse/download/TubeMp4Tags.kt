@@ -34,6 +34,15 @@ object TubeMp4Tags {
 
     private class TopBox(val type: String, val start: Long, val size: Long)
 
+    /** True when the file already carries our namespace in its moov. */
+    fun hasOurTags(input: File): Boolean = runCatching {
+        val boxes = topBoxes(input) ?: return false
+        val moov = boxes.firstOrNull { it.type == "moov" } ?: return false
+        if (moov.size > MAX_MOOV_BYTES) return false
+        val bytes = readRange(input, moov.start, moov.size.toInt())
+        String(bytes, Charsets.ISO_8859_1).contains(NAMESPACE)
+    }.getOrDefault(false)
+
     /** Writes [input] to [output] with the tag atoms added; false = keep input. */
     fun tag(input: File, output: File, fields: Fields): Boolean {
         return runCatching {

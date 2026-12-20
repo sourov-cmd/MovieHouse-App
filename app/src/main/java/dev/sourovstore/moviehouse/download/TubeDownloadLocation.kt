@@ -22,8 +22,16 @@ import androidx.media3.exoplayer.offline.Download
 import androidx.media3.muxer.BufferInfo
 import androidx.media3.muxer.Mp4Muxer
 import androidx.media3.muxer.SeekableMuxerOutput
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
 import dev.sourovstore.moviehouse.data.TubeDownloadRules
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import java.util.concurrent.TimeUnit
 import java.io.File
 import java.io.ByteArrayOutputStream
 import java.io.FileOutputStream
@@ -58,6 +66,10 @@ object TubeDownloadLocation {
 
     private const val PREFS = "tube_download_export"
     private const val K_EXPORTED = "exported"
+    private const val K_EXPORTED_URIS = "exported_uris"
+    private const val K_RETAG_RESULT = "retag_result"
+
+    private val _retagProgress = mutableStateOf<Pair<Int, Int>?>(null)
 
     private val _mergingIds = mutableStateOf<Set<String>>(emptySet())
 
@@ -281,7 +293,11 @@ object TubeDownloadLocation {
             runCatching { DocumentsContract.deleteDocument(context.contentResolver, created) }
             throw e
         }
-        prefs.edit().putStringSet(K_EXPORTED, done + mark).apply()
+        val uris = prefs.getStringSet(K_EXPORTED_URIS, emptySet()).orEmpty()
+        prefs.edit()
+            .putStringSet(K_EXPORTED, done + mark)
+            .putStringSet(K_EXPORTED_URIS, uris + "$mark\n$created")
+            .apply()
     }
 
     /** Streams one finished download out of the cache, chunk by chunk. */
@@ -540,6 +556,266 @@ object TubeDownloadLocation {
     }
 
     /**
+     * Tags for older downloads (Flow's one pass, own code): exports made
+     * before tag embedding carry no title, channel or cover in the file.
+     * Once per install a background pass walks the finished downloads,
+     * finds each exported MP4/M4A in the picked folder — by the document
+     * recorded at export, or by its exact file name when the export
+     * predates that record and the name matches one file only — tags a
+     * copy beside the cache, proves the copy still plays, and only then
+     * writes it back over the document, so an interrupted pass never
+     * leaves a broken file. A download whose channel is not known yet is
+     * left for a later attempt; the last attempt tags it with what the
+     * row has. WebM exports are skipped, as Flow skips every format its
+     * tag writer does not own.
+     */
+    fun scheduleRetagOnce(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.contains(K_RETAG_RESULT)) return
+        val work = OneTimeWorkRequestBuilder<TubeRetagWorker>()
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiresBatteryNotLow(true)
+                    .setRequiresStorageNotLow(true)
+                    .build(),
+            )
+            .setInitialDelay(1, TimeUnit.MINUTES)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "mh_tube_download_retag", ExistingWorkPolicy.KEEP, work,
+        )
+    }
+
+    /** The Settings line: waiting, adding tags n of m, or the result. */
+    fun retagStatusLabel(context: Context): String {
+        _retagProgress.value?.let { (done, total) ->
+            if (total > 0) return "Adding tags, $done of $total"
+        }
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(K_RETAG_RESULT, null)
+            ?.split(",")?.mapNotNull { it.toIntOrNull() }
+            ?.takeIf { it.size == 2 }
+        return if (saved != null) {
+            "${saved[0]} tagged, ${saved[1]} skipped"
+        } else {
+            "Waiting to start"
+        }
+    }
+
+    /** One pass; true when finished for good, false to retry later. */
+    fun runRetagPass(context: Context, acceptPartial: Boolean): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.contains(K_RETAG_RESULT)) return true
+        val tree = treeUri()
+        var tagged = 0
+        var skipped = 0
+        var deferred = 0
+        if (tree.isNotBlank()) {
+            val candidates = TubeDownloads.all(context).filter { download ->
+                if (download.state != Download.STATE_COMPLETED) return@filter false
+                if (TubeDownloadRules.isCompanion(download.request.id)) {
+                    return@filter false
+                }
+                val vid = TubeDownloadRules.videoIdOf(download.request.id)
+                val companion = vid?.let {
+                    TubeDownloads.companionFor(context, it)
+                }
+                if (companion != null &&
+                    companion.state != Download.STATE_COMPLETED
+                ) {
+                    return@filter false
+                }
+                val mime = download.request.mimeType
+                    ?.substringBefore(";")?.trim().orEmpty()
+                companion != null || !mime.contains("webm")
+            }
+            candidates.forEachIndexed { index, download ->
+                _retagProgress.value = index to candidates.size
+                when (retagOne(context, tree, download, acceptPartial)) {
+                    RetagOutcome.TAGGED -> tagged++
+                    RetagOutcome.SKIPPED -> skipped++
+                    RetagOutcome.DEFERRED -> deferred++
+                    RetagOutcome.ALREADY -> Unit
+                }
+                _retagProgress.value = (index + 1) to candidates.size
+            }
+        }
+        _retagProgress.value = null
+        if (deferred > 0 && !acceptPartial) return false
+        prefs.edit().putString(K_RETAG_RESULT, "$tagged,$skipped").apply()
+        return true
+    }
+
+    private enum class RetagOutcome { TAGGED, SKIPPED, DEFERRED, ALREADY }
+
+    private fun retagOne(
+        context: Context,
+        tree: String,
+        download: Download,
+        acceptPartial: Boolean,
+    ): RetagOutcome {
+        val meta = DownloadMeta.fromBytes(download.request.data)
+        val vid = TubeDownloadRules.videoIdOf(download.request.id)
+        val companion = vid?.let { TubeDownloads.companionFor(context, it) }
+        val mime = if (companion != null) {
+            "video/mp4"
+        } else {
+            download.request.mimeType?.substringBefore(";")?.trim()
+                ?.ifBlank { null } ?: "video/mp4"
+        }
+        val extension = when {
+            companion != null -> "mp4"
+            mime.startsWith("audio") -> "m4a"
+            else -> "mp4"
+        }
+        val uri = exportedUri(context, tree, download)
+            ?: namedDocument(context, tree, meta, extension)
+            ?: return RetagOutcome.SKIPPED
+        val work = File(
+            context.cacheDir,
+            "tube-retag/" + download.request.id.hashCode().toUInt()
+                .toString(16),
+        ).apply { mkdirs() }
+        try {
+            val plain = File(work, "plain.$extension")
+            val size = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    plain.outputStream().use { input.copyTo(it) }
+                } ?: return RetagOutcome.SKIPPED
+                plain.length()
+            }.getOrElse { return RetagOutcome.SKIPPED }
+            if (size <= 0L) return RetagOutcome.SKIPPED
+            if (TubeMp4Tags.hasOurTags(plain)) return RetagOutcome.ALREADY
+            val music = mime.startsWith("audio")
+            if (!music && meta?.tubeChannel.isNullOrBlank() &&
+                !acceptPartial
+            ) {
+                return RetagOutcome.DEFERRED
+            }
+            if (work.usableSpace < size * 2) return RetagOutcome.SKIPPED
+            val taggedFile = File(work, "tagged.$extension")
+            if (!tagFile(plain, taggedFile, meta, vid, mime)) {
+                return RetagOutcome.SKIPPED
+            }
+            if (!playable(taggedFile, expectVideo = !music, meta)) {
+                return RetagOutcome.SKIPPED
+            }
+            val written = runCatching {
+                context.contentResolver.openOutputStream(uri, "wt")
+                    ?.use { out ->
+                        taggedFile.inputStream().use { it.copyTo(out) }
+                    } ?: error("no output stream")
+            }.isSuccess
+            return if (written) RetagOutcome.TAGGED else RetagOutcome.SKIPPED
+        } finally {
+            work.deleteRecursively()
+        }
+    }
+
+    /** The document recorded when this download was exported, if any. */
+    private fun exportedUri(
+        context: Context,
+        tree: String,
+        download: Download,
+    ): Uri? {
+        val mark = "${download.request.id}@${tree.hashCode()}"
+        val entry = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getStringSet(K_EXPORTED_URIS, emptySet()).orEmpty()
+            .firstOrNull { it.startsWith("$mark\n") } ?: return null
+        return runCatching {
+            Uri.parse(entry.substringAfter("\n"))
+        }.getOrNull()
+    }
+
+    /**
+     * An export from before documents were recorded, found by the exact
+     * name the export gave it; an ambiguous name is left alone rather
+     * than tagging the wrong file.
+     */
+    private fun namedDocument(
+        context: Context,
+        tree: String,
+        meta: DownloadMeta?,
+        extension: String,
+    ): Uri? {
+        val baseName = (meta?.title ?: "MH Tube video")
+            .replace(Regex("[\\\\/:*?\"<>|]"), " ")
+            .trim()
+            .ifBlank { "MH Tube video" }
+            .take(120)
+        val wanted = "$baseName.$extension"
+        val treeUri = Uri.parse(tree)
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(
+            treeUri, DocumentsContract.getTreeDocumentId(treeUri),
+        )
+        val matches = mutableListOf<Uri>()
+        runCatching {
+            context.contentResolver.query(
+                children,
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                ),
+                null, null, null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) == wanted) {
+                        matches += DocumentsContract
+                            .buildDocumentUriUsingTree(
+                                treeUri, cursor.getString(0),
+                            )
+                    }
+                }
+            }
+        }
+        return matches.singleOrNull()
+    }
+
+    /** The tagged copy still opens, holds its tracks and its length. */
+    private fun playable(
+        file: File,
+        expectVideo: Boolean,
+        meta: DownloadMeta?,
+    ): Boolean {
+        val probe = MediaExtractor()
+        return try {
+            probe.setDataSource(file.absolutePath)
+            val formats = (0 until probe.trackCount).map {
+                probe.getTrackFormat(it)
+            }
+            val mimes = formats.map {
+                it.getString(MediaFormat.KEY_MIME).orEmpty()
+            }
+            if (expectVideo && mimes.none { it.startsWith("video/") }) {
+                return false
+            }
+            if (mimes.none { it.startsWith("audio/") }) return false
+            val expectedSec = meta?.durationSec ?: 0
+            if (expectedSec > 0) {
+                val durationUs = formats.mapNotNull {
+                    if (it.containsKey(MediaFormat.KEY_DURATION)) {
+                        it.getLong(MediaFormat.KEY_DURATION)
+                    } else {
+                        null
+                    }
+                }.maxOrNull() ?: return false
+                val toleranceUs = maxOf(5_000_000L, expectedSec * 100_000L)
+                if (kotlin.math.abs(durationUs - expectedSec * 1_000_000L) >
+                    toleranceUs
+                ) {
+                    return false
+                }
+            }
+            true
+        } catch (e: Exception) {
+            false
+        } finally {
+            runCatching { probe.release() }
+        }
+    }
+
+    /**
      * The place on the phone behind a picked tree ("Download/MH Tube" from
      * `primary:Download/MH Tube`), or null when the tree names somewhere
      * that is not a plain storage folder.
@@ -554,5 +830,34 @@ object TubeDownloadLocation {
             return relative.ifBlank { null }
         }
         return relative.ifBlank { "Internal storage" }
+    }
+}
+
+/**
+ * Runs the older-downloads tag pass once per install, in the
+ * background, on any network and never while the battery or storage
+ * is low; downloads left for a later try are retried, and the last
+ * attempt tags them with what their rows hold.
+ */
+@UnstableApi
+class TubeRetagWorker(
+    context: Context,
+    params: WorkerParameters,
+) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        TubeSettingsStore.init(applicationContext)
+        val lastAttempt = runAttemptCount >= MAX_ATTEMPTS - 1
+        return if (TubeDownloadLocation.runRetagPass(
+                applicationContext, acceptPartial = lastAttempt,
+            )
+        ) {
+            Result.success()
+        } else {
+            Result.retry()
+        }
+    }
+
+    companion object {
+        private const val MAX_ATTEMPTS = 4
     }
 }

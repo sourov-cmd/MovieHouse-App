@@ -99,6 +99,7 @@ import dev.sourovstore.moviehouse.download.DownloadNav
 import dev.sourovstore.moviehouse.download.DownloadShelf
 import dev.sourovstore.moviehouse.download.DownloadSync
 import dev.sourovstore.moviehouse.download.Downloads
+import dev.sourovstore.moviehouse.download.TubeDownloadLocation
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import dev.sourovstore.moviehouse.ui.clips.ClipsScreen
 import dev.sourovstore.moviehouse.ui.mode.MhTubeIntroScreen
@@ -538,6 +539,9 @@ class MainActivity : FragmentActivity() {
         TubeAiList.init(applicationContext)
         dev.sourovstore.moviehouse.data.TubeScrobble
             .init(applicationContext)
+        // MH Tube's older-downloads tag pass: once per install, in the
+        // background, after the start-up burst.
+        TubeDownloadLocation.scheduleRetagOnce(applicationContext)
         // MH Tube's animated artwork (Music re-audit): the kept
         // album-loop / Canvas answers, so each album is asked once.
         TubeAnimatedArtwork.init(applicationContext)
