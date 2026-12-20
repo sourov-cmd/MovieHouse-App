@@ -9950,7 +9950,7 @@ private fun TubeTranscriptSheet(
                             }
                         }
                     }
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = !following && query.isBlank() &&
                             activeStartMs != null,
                         enter = fadeIn() + slideInVertically { it },
