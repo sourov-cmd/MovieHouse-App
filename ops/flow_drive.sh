@@ -16,7 +16,7 @@ tap_text() {
   adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
   adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
   local pt
-  pt=$(python3 - "$1" <<'PY'
+  pt=$(python3 - "$1" "${2:-}" <<'PY'
 import re, sys
 try:
     xml = open('/tmp/dump.xml', encoding='utf-8', errors='replace').read()
@@ -30,6 +30,8 @@ for m in re.finditer(r'<node[^>]*>', xml):
     d = re.search(r'content-desc="([^"]*)"', tag)
     label = ((t.group(1) if t else '') + ' ' + (d.group(1) if d else '')).strip()
     if not want or want not in label.lower():
+        continue
+    if len(sys.argv) > 2 and sys.argv[2] == 'exact' and label.lower().strip() != want:
         continue
     b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
     if not b:
@@ -106,25 +108,28 @@ sleep 1
 shot 13-flow-fullscreen-controls; dump 13-flow-fullscreen-controls
 sleep 6
 shot 14-flow-fullscreen-clean; dump 14-flow-fullscreen-clean
-# One back leaves the watch page for Home; a second back exits Flow
-# to the launcher (run 50650063350 tab shots were the launcher).
-adb shell input keyevent 4
-sleep 3
+# Monkey relaunch without force-stop restores the open watch page
+# (run 50651394888 tab shots were all the watch page, and substring
+# matching tapped Subscribe for Subs). Force-stop first so Flow
+# opens on Home, and tap tabs by exact label only.
+adb shell am force-stop "$PKG"
+sleep 2
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
-sleep 4
-tap_text "Home" || true
-sleep 3
+sleep 8
+shot 15-flow-before-tabs; dump 15-flow-before-tabs
 # Flow's bar labels the tab "Subs" (paired screenshot, 2026-12-11).
 for tab in Shorts Music Subs Library Home; do
-  if ! tap_text "$tab"; then
+  if ! tap_text "$tab" exact; then
+    adb shell am force-stop "$PKG"
+    sleep 2
     adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
-    sleep 4
-    tap_text "$tab" || true
+    sleep 8
+    tap_text "$tab" exact || true
   fi
   sleep 6
   shot "15-flow-tab-$tab"; dump "15-flow-tab-$tab"
 done
-tap_text "Settings" || tap_xy 900 200
+tap_text "Settings" exact || tap_xy 810 210
 sleep 4
 shot 16-flow-settings; dump 16-flow-settings
 adb shell input swipe 540 1800 540 600 400
