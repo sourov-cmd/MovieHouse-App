@@ -8630,11 +8630,6 @@ private fun TubeFullscreenDrawer(
  * outside instead of an in-app search; colours are brand, not
  * artwork tint.
  */
-@OptIn(
-    ExperimentalMaterial3Api::class,
-    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
-)
-@Composable
 /** Flow's description section row: title, subtitle, chevron. */
 @Composable
 private fun TubeDescriptionSectionRow(
@@ -8671,6 +8666,11 @@ private fun TubeDescriptionSectionRow(
     }
 }
 
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+)
+@Composable
 private fun TubeDescriptionSheet(
     title: String,
     viewsText: String?,
@@ -8979,15 +8979,18 @@ private fun TubeDescriptionSheet(
                             fontWeight = FontWeight.SemiBold,
                         )
                         music.songs.forEach { song ->
+                            val songVideoId = song.videoId
+                            val songChannelId = song.channelId
+                            val songPlaylistId = song.playlistId
                             val openSong: (() -> Unit)? = when {
-                                song.videoId != null -> {
-                                    { onOpenSongVideo(song.videoId, song.title) }
+                                songVideoId != null -> {
+                                    { onOpenSongVideo(songVideoId, song.title) }
                                 }
-                                song.channelId != null -> {
-                                    { onOpenSongChannel(song.channelId, song.artist) }
+                                songChannelId != null -> {
+                                    { onOpenSongChannel(songChannelId, song.artist) }
                                 }
-                                song.playlistId != null -> {
-                                    { onOpenSongPlaylist(song.playlistId, song.title) }
+                                songPlaylistId != null -> {
+                                    { onOpenSongPlaylist(songPlaylistId, song.title) }
                                 }
                                 song.url != null -> {
                                     {
