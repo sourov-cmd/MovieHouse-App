@@ -930,6 +930,13 @@ fun TubeSettingsScreen(
                     )
                 }
                 TubeSettingsChoiceRow(
+                    title = "Bar progress",
+                    body = "How the bar shows where the song is.",
+                    options = TubeSettingsStore.MINI_PROGRESS_OPTIONS,
+                    selected = TubeSettingsStore.miniBarProgress,
+                    onPick = { TubeSettingsStore.setMiniBarProgress(it) },
+                )
+                TubeSettingsChoiceRow(
                     title = "Tap the cover",
                     body = "What a tap on the music mini player's " +
                         "cover does.",

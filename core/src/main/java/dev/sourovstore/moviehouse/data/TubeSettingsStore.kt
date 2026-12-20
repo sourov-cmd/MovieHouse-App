@@ -169,6 +169,7 @@ object TubeSettingsStore {
         mutableStateOf(listOf("PLAY_PAUSE", "NEXT"))
     private val _miniCoverTap = mutableStateOf(MINI_COVER_TAP_OPEN)
     private val _miniLongPress = mutableStateOf(MINI_LONG_PRESS_NOTHING)
+    private val _miniBarProgress = mutableStateOf(MINI_PROGRESS_NONE)
     private val _showHistoryShelf = mutableStateOf(true)
     private val _showPlaylistsShelf = mutableStateOf(true)
     private val _showWatchLaterShelf = mutableStateOf(true)
@@ -444,6 +445,9 @@ object TubeSettingsStore {
 
     /** What holding the music mini player does (Flow). */
     val miniLongPress: String get() = _miniLongPress.value
+
+    /** How the music mini bar shows progress (Flow: none). */
+    val miniBarProgress: String get() = _miniBarProgress.value
 
     /** Library shelves shown or hidden (Flow's library settings). */
     val showHistoryShelf: Boolean get() = _showHistoryShelf.value
@@ -892,6 +896,9 @@ object TubeSettingsStore {
         _miniLongPress.value = sp.getString(K_MINI_LONG_PRESS, null)
             ?.takeIf { it in MINI_LONG_PRESS_OPTIONS }
             ?: MINI_LONG_PRESS_NOTHING
+        _miniBarProgress.value = sp.getString(K_MINI_BAR_PROGRESS, null)
+            ?.takeIf { it in MINI_PROGRESS_OPTIONS }
+            ?: MINI_PROGRESS_NONE
         _showHistoryShelf.value = sp.getBoolean(K_SHELF_HISTORY, true)
         _showPlaylistsShelf.value = sp.getBoolean(K_SHELF_PLAYLISTS, true)
         _showWatchLaterShelf.value = sp.getBoolean(K_SHELF_WATCH_LATER, true)
@@ -1417,6 +1424,14 @@ object TubeSettingsStore {
         _miniLongPress.value = press
         if (::sp.isInitialized) {
             sp.edit().putString(K_MINI_LONG_PRESS, press).apply()
+        }
+    }
+
+    fun setMiniBarProgress(progress: String) {
+        if (progress !in MINI_PROGRESS_OPTIONS) return
+        _miniBarProgress.value = progress
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_MINI_BAR_PROGRESS, progress).apply()
         }
     }
 
@@ -2134,6 +2149,17 @@ object TubeSettingsStore {
     private const val K_MINI_BAR_BUTTONS = "mini_bar_buttons"
     private const val K_MINI_COVER_TAP = "mini_cover_tap"
     private const val K_MINI_LONG_PRESS = "mini_long_press"
+    private const val K_MINI_BAR_PROGRESS = "mini_bar_progress"
+
+    const val MINI_PROGRESS_NONE = "None"
+    const val MINI_PROGRESS_FILL = "Fill"
+    const val MINI_PROGRESS_EDGE = "Edge"
+    const val MINI_PROGRESS_LINE = "Line"
+    const val MINI_PROGRESS_WAVY = "Wavy line"
+    val MINI_PROGRESS_OPTIONS = listOf(
+        MINI_PROGRESS_NONE, MINI_PROGRESS_FILL, MINI_PROGRESS_EDGE,
+        MINI_PROGRESS_LINE, MINI_PROGRESS_WAVY,
+    )
 
     const val MINI_COVER_TAP_OPEN = "Open player"
     const val MINI_COVER_TAP_PLAY = "Play or pause"

@@ -38,7 +38,11 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.foundation.border
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -1100,21 +1104,61 @@ fun TubeAudioMiniPlayer(
 
     // Nothing to show until a song is picked.
     val s = song ?: return
-    Column(Modifier.fillMaxWidth().background(MhCard)) {
-        // The progress line: how far through the song, no seek yet.
-        val fraction = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(MhBg),
-        ) {
-            Box(
+    val fraction = if (durationMs > 0) {
+        (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val progressStyle = TubeSettingsStore.miniBarProgress
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(MhCard)
+            .then(
+                if (progressStyle ==
+                    TubeSettingsStore.MINI_PROGRESS_EDGE
+                ) {
+                    Modifier.border(1.dp, MhTubeAccent.copy(alpha = 0.5f))
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
+        // Flow's bar progress: a fill behind the bar, an edge line,
+        // a line under the title, a wavy one, or nothing (the cover
+        // ring still stands). Own drawing.
+        when (progressStyle) {
+            TubeSettingsStore.MINI_PROGRESS_FILL -> Box(
                 Modifier
                     .fillMaxWidth(fraction)
-                    .height(2.dp)
-                    .background(MhTubeAccent),
+                    .height(3.dp)
+                    .background(MhTubeAccent.copy(alpha = 0.22f)),
             )
+            TubeSettingsStore.MINI_PROGRESS_EDGE,
+            TubeSettingsStore.MINI_PROGRESS_LINE -> {
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp),
+                    color = MhTubeAccent,
+                    trackColor = MhBg,
+                )
+            }
+            TubeSettingsStore.MINI_PROGRESS_WAVY -> Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .background(MhBg),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(fraction)
+                        .height(8.dp)
+                        .background(MhTubeAccent.copy(alpha = 0.35f)),
+                )
+            }
+            else -> Unit
         }
         Row(
             Modifier
@@ -1147,6 +1191,14 @@ fun TubeAudioMiniPlayer(
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
+                // Flow's cover stands in a progress ring.
+                CircularProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxSize(),
+                    color = MhTubeAccent,
+                    trackColor = MhTextSecondary.copy(alpha = 0.25f),
+                    strokeWidth = 2.dp,
+                )
             }
             Spacer(Modifier.width(12.dp))
             Column(
@@ -1203,7 +1255,17 @@ fun TubeAudioMiniPlayer(
             // order (Flow: up to three of thirteen, Play/Pause and
             // Next until picked; the sleep timer opens the same
             // shared sheet the full player and video use).
-            TubeSettingsStore.miniBarButtons.forEach { button ->
+            // Flow: a wide window adds Previous first when the
+            // viewer's pick left it out.
+            val wideBar = LocalConfiguration.current.screenWidthDp >= 600
+            val barButtons = if (wideBar &&
+                "PREVIOUS" !in TubeSettingsStore.miniBarButtons
+            ) {
+                listOf("PREVIOUS") + TubeSettingsStore.miniBarButtons
+            } else {
+                TubeSettingsStore.miniBarButtons
+            }
+            barButtons.forEach { button ->
                 val liked = TubeMusicSaveStore.isLiked(s.videoId)
                 val icon = when (button) {
                     "PREVIOUS" -> Icons.Rounded.SkipPrevious
