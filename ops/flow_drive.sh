@@ -106,13 +106,21 @@ sleep 1
 shot 13-flow-fullscreen-controls; dump 13-flow-fullscreen-controls
 sleep 6
 shot 14-flow-fullscreen-clean; dump 14-flow-fullscreen-clean
+# One back leaves the watch page for Home; a second back exits Flow
+# to the launcher (run 50650063350 tab shots were the launcher).
 adb shell input keyevent 4
-sleep 2
-adb shell input keyevent 4
+sleep 3
+adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+sleep 4
+tap_text "Home" || true
 sleep 3
 # Flow's bar labels the tab "Subs" (paired screenshot, 2026-12-11).
 for tab in Shorts Music Subs Library Home; do
-  tap_text "$tab" || true
+  if ! tap_text "$tab"; then
+    adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+    sleep 4
+    tap_text "$tab" || true
+  fi
   sleep 6
   shot "15-flow-tab-$tab"; dump "15-flow-tab-$tab"
 done
