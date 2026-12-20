@@ -161,6 +161,9 @@ object Downloads {
                     // A Tube download also lands in the viewer's picked
                     // folder, when one is picked (TubeDownloadLocation).
                     TubeDownloadLocation.exportFinished(ctx, download)
+                    // Its SponsorBlock segments are kept beside it
+                    // too, so the saved copy skips offline.
+                    TubeDownloads.onDownloadCompleted(ctx, download)
                 }
                 if (download.state != Download.STATE_FAILED) return
                 failed.add(download.request.id)

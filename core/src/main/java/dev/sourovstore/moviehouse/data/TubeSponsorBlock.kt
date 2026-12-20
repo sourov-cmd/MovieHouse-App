@@ -9,6 +9,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -303,6 +305,59 @@ object TubeSponsorBlock {
         "hook" -> "Hook / Greetings"
         "poi_highlight" -> "Highlight"
         else -> category
+    }
+
+    /**
+     * Segments kept beside a download, in the shape
+     * [parseSavedSegments] reads back (Flow stores them with the
+     * download the same way, so a saved copy skips offline).
+     */
+    fun serializeSegments(
+        segments: List<TubeSponsorSegment>,
+    ): String = buildJsonArray {
+        segments.forEach { seg ->
+            add(buildJsonObject {
+                put("category", JsonPrimitive(seg.category))
+                put("start", JsonPrimitive(seg.startSeconds))
+                put("end", JsonPrimitive(seg.endSeconds))
+                put("uuid", JsonPrimitive(seg.uuid))
+                put("actionType", JsonPrimitive(seg.actionType))
+            })
+        }
+    }.toString()
+
+    /**
+     * Segments read back from beside a download. Null means
+     * nothing stored or nothing readable, which stands apart
+     * from a stored empty list: a video asked about once and
+     * found to have no segments is not asked about again.
+     */
+    fun parseSavedSegments(
+        json: String?,
+    ): List<TubeSponsorSegment>? {
+        if (json.isNullOrBlank()) return null
+        return try {
+            val root = Json.parseToJsonElement(json) as? JsonArray
+                ?: return null
+            root.filterIsInstance<JsonObject>().mapNotNull { seg ->
+                TubeSponsorSegment(
+                    category = (seg["category"] as? JsonPrimitive)
+                        ?.content ?: return@mapNotNull null,
+                    startSeconds = (seg["start"] as? JsonPrimitive)
+                        ?.content?.toFloatOrNull()
+                        ?: return@mapNotNull null,
+                    endSeconds = (seg["end"] as? JsonPrimitive)
+                        ?.content?.toFloatOrNull()
+                        ?: return@mapNotNull null,
+                    uuid = (seg["uuid"] as? JsonPrimitive)
+                        ?.content ?: "",
+                    actionType = (seg["actionType"] as? JsonPrimitive)
+                        ?.content ?: "skip",
+                )
+            }
+        } catch (e: Exception) {
+            null
+        }
     }
 
     private val client = OkHttpClient.Builder()

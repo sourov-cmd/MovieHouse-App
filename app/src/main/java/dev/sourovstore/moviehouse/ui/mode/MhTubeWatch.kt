@@ -1196,7 +1196,27 @@ fun TubeWatchScreen(
     val sponsorActions = TubeSettingsStore.sponsorCategoryActions
     LaunchedEffect(videoId, TubeSettingsStore.sponsorBlockEnabled) {
         sponsorSegments = if (TubeSettingsStore.sponsorBlockEnabled) {
-            TubeSponsorBlock.segments(videoId)
+            // A saved copy plays its stored segments (Flow's
+            // offline path); a download taken before they were
+            // stored is backfilled from the API once and kept.
+            val savedCopy =
+                TubeDownloads.completedFor(context, videoId) != null
+            val saved = if (savedCopy) {
+                TubeDownloads.savedSponsorSegments(context, videoId)
+            } else {
+                null
+            }
+            if (saved != null) {
+                saved
+            } else {
+                val fresh = TubeSponsorBlock.segments(videoId)
+                if (savedCopy) {
+                    TubeDownloads.storeSponsorSegments(
+                        context, videoId, fresh,
+                    )
+                }
+                fresh
+            }
         } else {
             emptyList()
         }
@@ -3550,7 +3570,54 @@ fun TubeWatchScreen(
                     sponsorActions, sponsorSkippedOnce.value,
                     sponsorManualDone.value,
                 )
-                if (manual != null) {
+                // The pill slides in from the end edge and fades,
+                // and slides back out the same way (Flow's skip
+                // button: fast spatial slide, default effects
+                // fade; the springs stand in for the motion scheme
+                // our stable Material3 does not carry yet). The
+                // segment it last stood for is kept while it
+                // leaves, so the label does not blank mid-slide.
+                var displayManual by remember {
+                    mutableStateOf<TubeSponsorSegment?>(null)
+                }
+                LaunchedEffect(manual) {
+                    if (manual != null) displayManual = manual
+                }
+                AnimatedVisibility(
+                    visible = manual != null,
+                    enter = slideInHorizontally(
+                        androidx.compose.animation.core.spring(
+                            dampingRatio = 0.6f, stiffness = 800f,
+                        ),
+                        initialOffsetX = { it },
+                    ) + fadeIn(
+                        androidx.compose.animation.core.spring(
+                            dampingRatio = 1f, stiffness = 1600f,
+                        ),
+                    ),
+                    exit = slideOutHorizontally(
+                        androidx.compose.animation.core.spring(
+                            dampingRatio = 0.6f, stiffness = 800f,
+                        ),
+                        targetOffsetX = { it },
+                    ) + fadeOut(
+                        androidx.compose.animation.core.spring(
+                            dampingRatio = 1f, stiffness = 1600f,
+                        ),
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(
+                            end = 16.dp,
+                            bottom = if (fullscreen) {
+                                84.dp
+                            } else {
+                                64.dp
+                            },
+                        ),
+                ) {
+                    val manual = displayManual
+                        ?: return@AnimatedVisibility
                     var dimmed by remember(manual.uuid) {
                         mutableStateOf(false)
                     }
@@ -3561,18 +3628,19 @@ fun TubeWatchScreen(
                             dimmed = true
                         }
                     }
+                    val pillAlpha by androidx.compose.animation.core
+                        .animateFloatAsState(
+                            targetValue = if (dimmed) 0.45f else 1f,
+                            animationSpec = androidx.compose
+                                .animation.core.spring(
+                                    dampingRatio = 1f,
+                                    stiffness = 1600f,
+                                ),
+                            label = "sbSkipAlpha",
+                        )
                     Row(
                         Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(
-                                end = 16.dp,
-                                bottom = if (fullscreen) {
-                                    84.dp
-                                } else {
-                                    64.dp
-                                },
-                            )
-                            .alpha(if (dimmed) 0.45f else 1f)
+                            .alpha(pillAlpha)
                             .clip(RoundedCornerShape(50))
                             .background(
                                 Color.Black.copy(alpha = 0.72f),

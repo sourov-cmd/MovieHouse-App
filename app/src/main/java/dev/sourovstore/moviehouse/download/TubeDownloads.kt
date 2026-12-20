@@ -17,6 +17,8 @@ import dev.sourovstore.moviehouse.data.TubeCaptionTrack
 import dev.sourovstore.moviehouse.data.TubeDownloadRules
 import dev.sourovstore.moviehouse.data.TubePlayback
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.TubeSponsorBlock
+import dev.sourovstore.moviehouse.data.TubeSponsorSegment
 import dev.sourovstore.moviehouse.data.TubeStream
 import java.io.File
 import java.net.URL
@@ -232,6 +234,8 @@ object TubeDownloads {
     fun remove(context: Context, download: Download) {
         Downloads.remove(context, download.request.id)
         PosterStore.forget(context, download.request.id)
+        TubeDownloadRules.videoIdOf(download.request.id)
+            ?.let { clearSponsorSegments(context, it) }
         companionOf(context, download)?.let { Downloads.remove(context, it.request.id) }
     }
 
@@ -273,6 +277,70 @@ object TubeDownloads {
         val text = SingleSampleMediaSource.Factory(DefaultDataSource.Factory(context))
             .createMediaSource(config, C.TIME_UNSET)
         return MergingMediaSource(picture, text)
+    }
+
+    private fun sponsorDir(context: Context): File =
+        File(context.filesDir, "tube-sponsor").apply { mkdirs() }
+
+    /**
+     * A finished Tube download keeps its SponsorBlock segments
+     * beside it (Flow saves them with the download), so the saved
+     * copy skips the same parts offline. Only while SponsorBlock
+     * stands on: otherwise no video id is sent to its API at all.
+     * An empty list is stored too, so a video with no segments
+     * is not asked about again.
+     */
+    fun onDownloadCompleted(context: Context, download: Download) {
+        if (TubeDownloadRules.isCompanion(download.request.id)) return
+        val videoId = TubeDownloadRules.videoIdOf(download.request.id)
+            ?: return
+        if (!TubeSettingsStore.sponsorBlockEnabled) return
+        Thread {
+            runCatching {
+                val segments = kotlinx.coroutines.runBlocking {
+                    TubeSponsorBlock.segments(videoId)
+                }
+                storeSponsorSegments(context, videoId, segments)
+            }
+        }.start()
+    }
+
+    /** Keeps [segments] beside this video's download. */
+    fun storeSponsorSegments(
+        context: Context,
+        videoId: String,
+        segments: List<TubeSponsorSegment>,
+    ) {
+        runCatching {
+            File(sponsorDir(context), "$videoId.json")
+                .writeText(TubeSponsorBlock.serializeSegments(segments))
+        }
+    }
+
+    /**
+     * The segments kept beside this video's download, or null
+     * when none were ever stored — the caller then asks the API
+     * and stores the answer, as Flow backfills older downloads.
+     */
+    fun savedSponsorSegments(
+        context: Context,
+        videoId: String,
+    ): List<TubeSponsorSegment>? {
+        val file = File(
+            File(context.filesDir, "tube-sponsor"), "$videoId.json",
+        )
+        if (!file.isFile) return null
+        return TubeSponsorBlock.parseSavedSegments(
+            runCatching { file.readText() }.getOrNull(),
+        )
+    }
+
+    private fun clearSponsorSegments(context: Context, videoId: String) {
+        runCatching {
+            File(
+                File(context.filesDir, "tube-sponsor"), "$videoId.json",
+            ).delete()
+        }
     }
 
     private fun subtitleDir(context: Context): File =
