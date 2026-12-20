@@ -426,6 +426,7 @@ import kotlin.math.roundToInt
  * are gone; every action the band carried still stands.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TubeWatchScreen(
     videoId: String,
