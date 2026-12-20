@@ -59,7 +59,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
-import dev.sourovstore.moviehouse.data.TubeLikeStore
 import dev.sourovstore.moviehouse.data.TubeMusicSaveStore
 import dev.sourovstore.moviehouse.data.TubeNoteKind
 import dev.sourovstore.moviehouse.data.TubeNoteStore
@@ -116,7 +115,9 @@ fun TubeLibraryScreen(
     onOpenPlaylist: (playlistId: String, title: String) -> Unit = { _, _ -> },
 ) {
     val history = TubeHistoryStore.history
-    val liked = TubeLikeStore.likedVideos()
+    val savedShorts = TubePlaylistStore.videosOf(
+        TubePlaylistStore.SAVED_SHORTS_ID,
+    )
     val likedSongs = TubeMusicSaveStore.likedSongs
     val savedCollections = TubeMusicSaveStore.collections
     val playlists = TubePlaylistStore.playlists
@@ -478,14 +479,14 @@ fun TubeLibraryScreen(
                     icon = Icons.Outlined.VideoLibrary,
                     title = "Saved Shorts",
                 )
-                if (liked.isEmpty()) {
-                    TubeLibraryEmptyShelf("Shorts you like on the reel will collect here.")
+                if (savedShorts.isEmpty()) {
+                    TubeLibraryEmptyShelf("No saved shorts yet")
                 } else {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(liked, key = { it.videoId }) { video ->
+                        items(savedShorts, key = { it.videoId }) { video ->
                             TubeLibraryArtCard(
                                 title = rememberTubeDisplayTitle(video),
                                 subtitle = video.channelName,
@@ -495,7 +496,12 @@ fun TubeLibraryScreen(
                                 badge = null,
                                 titleLines = 2,
                                 onOpen = { onOpenVideo(video) },
-                                onRemove = { TubeLikeStore.toggle(video.videoId) },
+                                onRemove = {
+                                    TubePlaylistStore.remove(
+                                        TubePlaylistStore.SAVED_SHORTS_ID,
+                                        video.videoId,
+                                    )
+                                },
                             )
                         }
                     }

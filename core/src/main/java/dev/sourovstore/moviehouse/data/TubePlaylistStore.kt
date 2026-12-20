@@ -84,9 +84,11 @@ object TubePlaylistStore {
      * viewer's own playlists. Their videos live with the rest. */
     const val WATCH_LATER_ID = "watch_later"
     const val LIKED_VIDEOS_ID = "liked_videos"
+    const val SAVED_SHORTS_ID = "saved_shorts"
 
     fun isFixedList(playlistId: String): Boolean =
-        playlistId == WATCH_LATER_ID || playlistId == LIKED_VIDEOS_ID
+        playlistId == WATCH_LATER_ID || playlistId == LIKED_VIDEOS_ID ||
+            playlistId == SAVED_SHORTS_ID
 
     fun playlistOf(playlistId: String): TubeLocalPlaylist? =
         tubeFixedListName(playlistId)?.let { name ->
@@ -287,5 +289,6 @@ object TubePlaylistStore {
 fun tubeFixedListName(playlistId: String): String? = when (playlistId) {
     TubePlaylistStore.WATCH_LATER_ID -> "Watch Later"
     TubePlaylistStore.LIKED_VIDEOS_ID -> "Liked videos"
+    TubePlaylistStore.SAVED_SHORTS_ID -> "Saved Shorts"
     else -> null
 }
