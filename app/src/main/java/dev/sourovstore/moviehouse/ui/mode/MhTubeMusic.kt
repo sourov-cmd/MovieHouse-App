@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -235,8 +236,8 @@ fun TubeMusicScreen(
     var loading by remember { mutableStateOf(home == null && !TubeMusicMemory.failed) }
     var failed by remember { mutableStateOf(TubeMusicMemory.failed) }
     var paging by remember { mutableStateOf(false) }
-    // The moods tiles on the home (Flow): the first category's buttons
-    // under the Moods & genres header, each opening its mood page.
+    // The moods tiles on the home (Flow): every category's buttons
+    // flattened, distinct by title, in the feed's moods shelf.
     var moodTiles by remember {
         mutableStateOf<List<dev.sourovstore.moviehouse.data.TubeMoodItem>>(
             emptyList(),
@@ -244,8 +245,8 @@ fun TubeMusicScreen(
     }
     LaunchedEffect(Unit) {
         if (moodTiles.isEmpty()) {
-            moodTiles = TubeClient.musicMoods()
-                ?.firstOrNull()?.items.orEmpty()
+            moodTiles = TubeClient.musicMoods().orEmpty()
+                .flatMap { it.items }.distinctBy { it.title }
         }
     }
 
@@ -640,75 +641,6 @@ fun TubeMusicScreen(
                 Spacer(Modifier.width(8.dp))
             }
         }
-        if (!searchOpen && !likedMusicOpen) {
-            // Flow's moods shelf header: big title, arrow at the end,
-            // the whole row opens the moods page (tiles live there).
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenMoods() }
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Moods & genres",
-                    color = MhTextPrimary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(
-                    Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = "Moods & genres",
-                    tint = MhTextSecondary,
-                )
-            }
-            if (moodTiles.isNotEmpty()) {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(bottom = 8.dp),
-                ) {
-                    items(moodTiles, key = { it.browseId + it.title }) { mood ->
-                        Row(
-                            Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MhCard)
-                                .clickable {
-                                    onOpenSeeAll(
-                                        mood.browseId,
-                                        mood.params,
-                                        mood.title,
-                                    )
-                                }
-                                .padding(end = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                Modifier
-                                    .width(6.dp)
-                                    .height(36.dp)
-                                    .background(
-                                        mood.stripeColor
-                                            ?.let { Color(it.toInt()) }
-                                            ?: MhTubeAccent,
-                                    ),
-                            )
-                            Text(
-                                text = mood.title,
-                                color = MhTextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                modifier = Modifier.padding(start = 10.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
         Box(
             Modifier
                 .weight(1f)
@@ -874,7 +806,9 @@ fun TubeMusicScreen(
                         color = MhTextSecondary,
                         fontSize = 14.sp,
                         modifier = Modifier.padding(horizontal = 32.dp),
-                    )
+                    ) else Column(Modifier.fillMaxSize()) {
+                        TubeMusicMoodsShelf(moodTiles, onOpenMoods, onOpenSeeAll)
+                    }
                 }
                 else -> {
                     val shelves = chipShelves ?: home?.shelves.orEmpty()
@@ -893,35 +827,18 @@ fun TubeMusicScreen(
                         if (chips.isNotEmpty()) {
                             item {
                                 LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(vertical = 8.dp),
                                 ) {
                                     items(chips, key = { it.title }) { chip ->
-                                        val picked = pickedChip == chip
-                                        Box(
-                                            Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(
-                                                    if (picked) MhTextPrimary
-                                                    else MhCard,
-                                                )
-                                                .clickable { pickChip(chip) }
-                                                .padding(
-                                                    horizontal = 12.dp,
-                                                    vertical = 6.dp,
-                                                ),
-                                        ) {
-                                            Text(
-                                                text = chip.title,
-                                                color = if (picked) MhBg
-                                                else MhTextPrimary,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Medium,
-                                            )
-                                        }
+                                        TubeFlowFilterChip(
+                                            label = chip.title,
+                                            selected = pickedChip == chip,
+                                            onClick = { pickChip(chip) },
+                                        )
                                     }
                                 }
-                                Spacer(Modifier.height(8.dp))
                             }
                         }
                         // Speed dial (Flow): three rows of compact tiles
@@ -1183,7 +1100,14 @@ fun TubeMusicScreen(
                                 )
                             }
                         }
-                        shelves.forEach { shelf ->
+                        // Flow cold-start order: Charts, then the
+                        // moods shelf, then the rest; with no charts
+                        // shelf it stands after the last shelf.
+                        val moodsAfterIndex = shelves.indexOfFirst {
+                            it.title.contains("Trending", true) ||
+                                it.title.contains("Charts", true)
+                        }.let { if (it >= 0) it else shelves.lastIndex }
+                        shelves.forEachIndexed { shelfIndex, shelf ->
                             item {
                                 TubeMusicSectionHeaderWithSeeAll(
                                     title = shelf.title,
@@ -1212,6 +1136,15 @@ fun TubeMusicScreen(
                                         onOpenVideo(song.videoId, song.title)
                                     },
                                 )
+                            }
+                            if (shelfIndex == moodsAfterIndex &&
+                                pickedChip == null && moodTiles.isNotEmpty()
+                            ) {
+                                item {
+                                    TubeMusicMoodsShelf(
+                                        moodTiles, onOpenMoods, onOpenSeeAll,
+                                    )
+                                }
                             }
                         }
                         if (home?.continuation != null) {
@@ -1247,8 +1180,8 @@ fun TubeMusicScreen(
             if (!searchOpen && likedSelectedIds == null) {
                 FloatingActionButton(
                     onClick = onOpenRecognition,
-                    containerColor = MhCard,
-                    contentColor = MhTextPrimary,
+                    containerColor = MhTubeAccent,
+                    contentColor = Color.White,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(16.dp),
@@ -2528,4 +2461,87 @@ internal fun fmtMusicTime(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
 
-
+/**
+ * Flow's moods shelf in the Music feed: navigate header (12dp sides
+ * and vertical, arrow at the end, whole row opens the moods page),
+ * then a three-row horizontal grid of 56dp tiles, two columns wide
+ * on a phone, 12dp gaps and side padding. Tiles keep our card with
+ * the server stripe; Flow cycles tonal containers we do not have.
+ */
+@Composable
+private fun TubeMusicMoodsShelf(
+    moodTiles: List<dev.sourovstore.moviehouse.data.TubeMoodItem>,
+    onOpenMoods: () -> Unit,
+    onOpenSeeAll: (browseId: String, params: String?, title: String) -> Unit,
+) {
+    if (moodTiles.isEmpty()) return
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onOpenMoods() }
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Moods & genres",
+            color = MhTextPrimary,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            Icons.AutoMirrored.Rounded.ArrowForward,
+            contentDescription = "Moods & genres",
+            tint = MhTextSecondary,
+        )
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cellWidth = (maxWidth - 12.dp * 2 - 12.dp) / 2
+        LazyHorizontalGrid(
+            rows = GridCells.Fixed(3),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp * 3 + 12.dp * 2),
+        ) {
+            gridItems(moodTiles, key = { it.browseId + it.title }) { mood ->
+                Row(
+                    Modifier
+                        .width(cellWidth)
+                        .height(56.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MhCard)
+                        .clickable {
+                            onOpenSeeAll(mood.browseId, mood.params, mood.title)
+                        }
+                        .padding(end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .width(6.dp)
+                            .fillMaxHeight()
+                            .background(
+                                mood.stripeColor
+                                    ?.let { Color(it.toInt()) }
+                                    ?: MhTubeAccent,
+                            ),
+                    )
+                    Text(
+                        text = mood.title,
+                        color = MhTextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 10.dp),
+                    )
+                }
+            }
+        }
+    }
+}
