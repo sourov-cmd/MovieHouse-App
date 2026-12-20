@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -40,7 +41,10 @@ import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.WatchLater
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.toShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -237,7 +241,7 @@ fun TubeLibraryScreen(
                     Box(
                         Modifier
                             .size(48.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(recapBadgeShape())
                             .background(MhTubeAccent),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -264,7 +268,7 @@ fun TubeLibraryScreen(
                         )
                     }
                     Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                         contentDescription = null,
                         tint = MhTextSecondary,
                     )
@@ -1323,4 +1327,7 @@ private fun formatWatchedAt(watchedAt: Long): String {
     }
 }
 
-
+/** Flow's Recap badge wears the 12-sided cookie shape; same Material shape here. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun recapBadgeShape() = MaterialShapes.Cookie12Sided.toShape()

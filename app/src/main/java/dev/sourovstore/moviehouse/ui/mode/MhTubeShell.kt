@@ -172,7 +172,7 @@ internal fun TubeNotificationsButton(onClick: () -> Unit) {
                     .padding(top = 4.dp, end = 4.dp)
                     .size(16.dp)
                     .clip(CircleShape)
-                    .background(MhRed)
+                    .background(MhRed),
                     
                 contentAlignment = Alignment.Center,
             ) {
@@ -495,7 +495,7 @@ fun MhTubeShellScreen(
                                 .padding(top = 4.dp, end = 4.dp)
                     .size(16.dp)
                                 .clip(CircleShape)
-                                .background(MhRed)
+                                .background(MhRed),
                                 
                             contentAlignment = Alignment.Center,
                         ) {
