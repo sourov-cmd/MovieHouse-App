@@ -4,6 +4,8 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.os.Build
 import android.widget.Toast
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,6 +54,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Devices
@@ -223,6 +226,8 @@ private enum class TubeSettingsPage(val title: String) {
     FONT("Font & subtitles"),
     PLAYER_APPEARANCE("Player appearance"),
     CONTENT("Content"),
+    INTEGRATIONS("Integrations"),
+    SCROBBLING("Scrobbling"),
     LANGUAGE_REGION("Language & region"),
     WIDGETS("Widgets"),
     DOWNLOADS("Downloads"),
@@ -292,7 +297,11 @@ fun TubeSettingsScreen(
     // Back from a sub-page returns to the index, never straight out of
     // Settings; on the index the screen's own Back (MainActivity) rules.
     BackHandler(enabled = page != TubeSettingsPage.INDEX) {
-        pageName = TubeSettingsPage.INDEX.name
+        pageName = if (page == TubeSettingsPage.SCROBBLING) {
+            TubeSettingsPage.INTEGRATIONS.name
+        } else {
+            TubeSettingsPage.INDEX.name
+        }
         confirming = null
     }
 
@@ -317,6 +326,9 @@ fun TubeSettingsScreen(
             IconButton(onClick = {
                 if (page == TubeSettingsPage.INDEX) {
                     onBack()
+                } else if (page == TubeSettingsPage.SCROBBLING) {
+                    pageName = TubeSettingsPage.INTEGRATIONS.name
+                    confirming = null
                 } else {
                     pageName = TubeSettingsPage.INDEX.name
                     confirming = null
@@ -471,7 +483,7 @@ fun TubeSettingsScreen(
                     header = "Watching",
                     query = settingsQuery,
                     rows = listOf(
-                        TubeSettingsIndexRow("playback quality autoplay gestures captions player buttons sponsorblock dearrow dislike scrobbling equalizer speed background picture in picture") { shape ->
+                        TubeSettingsIndexRow("playback quality autoplay gestures captions player buttons equalizer speed background picture in picture") { shape ->
                             TubeSettingsCardNavRow(
                                 title = "Playback & quality",
                                 body = "Autoplay, gestures, captions and player buttons",
@@ -487,6 +499,15 @@ fun TubeSettingsScreen(
                                 icon = Icons.Outlined.ViewAgenda,
                                 shape = shape,
                                 onTap = { pageName = TubeSettingsPage.CONTENT.name },
+                            )
+                        },
+                        TubeSettingsIndexRow("integrations sponsorblock dearrow dislike scrobbling ai list last.fm listenbrainz") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Integrations",
+                                body = "SponsorBlock, DeArrow, dislikes and more",
+                                icon = Icons.Outlined.Extension,
+                                shape = shape,
+                                onTap = { pageName = TubeSettingsPage.INTEGRATIONS.name },
                             )
                         },
                     ),
@@ -765,347 +786,6 @@ fun TubeSettingsScreen(
                     checked = TubeSettingsStore.skipSilence,
                     onChange = { TubeSettingsStore.setSkipSilence(it) },
                 )
-                TubeSettingsSwitchRow(
-                    title = "DeArrow",
-                    body = "Swap clickbait titles and thumbnails " +
-                        "for community ones",
-                    checked = TubeSettingsStore.deArrowEnabled,
-                    onChange = {
-                        TubeSettingsStore.setDeArrowEnabled(it)
-                    },
-                )
-                if (TubeSettingsStore.deArrowEnabled) {
-                    TubeSettingsSwitchRow(
-                        title = "Use a video frame",
-                        body = "When nothing is submitted, show " +
-                            "a frame from the video",
-                        checked =
-                            TubeSettingsStore.deArrowRandomFrame ||
-                                TubeSettingsStore
-                                    .deArrowThumbnailsOnly,
-                        onChange = {
-                            TubeSettingsStore
-                                .setDeArrowRandomFrame(it)
-                        },
-                    )
-                    TubeSettingsSwitchRow(
-                        title = "DeArrow thumbnails only",
-                        body = "Never show the uploader's thumbnail",
-                        checked =
-                            TubeSettingsStore.deArrowThumbnailsOnly,
-                        onChange = {
-                            TubeSettingsStore
-                                .setDeArrowThumbnailsOnly(it)
-                        },
-                    )
-                    TubeSettingsSwitchRow(
-                        title = "Show DeArrow Badge",
-                        body = "Display a badge on thumbnails " +
-                            "corrected by DeArrow",
-                        checked = TubeSettingsStore.deArrowBadge,
-                        onChange = {
-                            TubeSettingsStore.setDeArrowBadge(it)
-                        },
-                    )
-                }
-                TubeSettingsSwitchRow(
-                    title = "Show now playing",
-                    body = "Services see the song while it plays",
-                    checked = TubeSettingsStore.scrobbleNowPlaying,
-                    onChange = {
-                        TubeSettingsStore.setScrobbleNowPlaying(it)
-                    },
-                )
-                TubeSettingsSwitchRow(
-                    title = "Love liked songs",
-                    body = "Likes show as loved tracks on " +
-                        "Last.fm and Libre.fm",
-                    checked = TubeSettingsStore.scrobbleSendLikes,
-                    onChange = {
-                        TubeSettingsStore.setScrobbleSendLikes(it)
-                    },
-                )
-                TubeSettingsNavRow(
-                    title = "ListenBrainz",
-                    body = if (
-                        TubeSettingsStore.listenBrainzToken.isBlank()
-                    ) {
-                        "Not signed in"
-                    } else {
-                        "Signed in"
-                    },
-                    onTap = {
-                        if (TubeSettingsStore.listenBrainzToken
-                                .isBlank()
-                        ) {
-                            listenBrainzOpen = true
-                        } else {
-                            scrobbleSignOut = "ListenBrainz"
-                        }
-                    },
-                )
-                TubeSettingsNavRow(
-                    title = "Last.fm",
-                    body = if (
-                        TubeSettingsStore.lastFmApiKey.isBlank()
-                    ) {
-                        "Add your own API key below to sign in"
-                    } else if (
-                        TubeSettingsStore.lastFmSession.isBlank()
-                    ) {
-                        "Not signed in"
-                    } else {
-                        "Signed in"
-                    },
-                    onTap = {
-                        if (TubeSettingsStore.lastFmSession
-                                .isNotBlank()
-                        ) {
-                            scrobbleSignOut = "Last.fm"
-                        } else if (TubeSettingsStore.lastFmApiKey
-                                .isBlank()
-                        ) {
-                            lastFmKeysOpen = true
-                        } else {
-                            lastFmSignInOpen = true
-                        }
-                    },
-                )
-                TubeSettingsNavRow(
-                    title = "Libre.fm",
-                    body = if (
-                        TubeSettingsStore.libreFmSession.isBlank()
-                    ) {
-                        "Not signed in"
-                    } else {
-                        "Signed in"
-                    },
-                    onTap = {
-                        if (TubeSettingsStore.libreFmSession
-                                .isBlank()
-                        ) {
-                            libreFmOpen = true
-                        } else {
-                            scrobbleSignOut = "Libre.fm"
-                        }
-                    },
-                )
-                TubeSettingsNavRow(
-                    title = "Add webhook",
-                    body = "Send listens to your own server or app",
-                    onTap = {
-                        if (TubeSettingsStore.scrobbleWebhook
-                                .isBlank()
-                        ) {
-                            webhookOpen = true
-                        } else {
-                            scrobbleSignOut = "webhook"
-                        }
-                    },
-                )
-                TubeSettingsNavRow(
-                    title = "Use your own API key",
-                    body = "Changing it signs you out of Last.fm",
-                    onTap = { lastFmKeysOpen = true },
-                )
-                TubeSettingsSwitchRow(
-                    title = "Hide AI channels",
-                    body = "Uses the community list AiSList",
-                    checked = TubeSettingsStore.aiListBlock,
-                    onChange = {
-                        TubeSettingsStore.setAiListBlock(it)
-                    },
-                )
-                TubeSettingsSwitchRow(
-                    title = "Hide AI music",
-                    body = "Songs and albums by AI artists",
-                    checked = TubeSettingsStore.aiMusicBlock,
-                    onChange = {
-                        TubeSettingsStore.setAiMusicBlock(it)
-                    },
-                )
-                TubeSettingsSwitchRow(
-                    title = "Label suspected AI channels",
-                    body = "Marks their videos instead of " +
-                        "hiding them",
-                    checked = TubeSettingsStore.aiListWarn,
-                    onChange = {
-                        TubeSettingsStore.setAiListWarn(it)
-                    },
-                )
-                TubeSettingsSwitchRow(
-                    title = "Report from the video menu",
-                    body = "Adds Report AI channel to video " +
-                        "menus and the video page",
-                    checked = TubeSettingsStore.aiReportEnabled,
-                    onChange = {
-                        TubeSettingsStore.setAiReportEnabled(it)
-                    },
-                )
-                TubeSettingsNavRow(
-                    title = "Submitter name",
-                    body = TubeSettingsStore.aiReportName
-                        .ifBlank { "Not set" },
-                    onTap = { aiReportNameOpen = true },
-                )
-                TubeSettingsNavRow(
-                    title = "List",
-                    body = if (TubeAiList.channelCount == 0) {
-                        "Not downloaded yet"
-                    } else {
-                        TubeAiList.channelCount.toString() +
-                            " channels"
-                    },
-                    onTap = {},
-                )
-                if (TubeSettingsStore.aiListBlock ||
-                    TubeSettingsStore.aiMusicBlock
-                ) {
-                    TubeSettingsNavRow(
-                        title = "Hidden for you",
-                        body = aiHiddenSummary(
-                            aiListTick,
-                            TubeSettingsStore.aiListBlock,
-                            TubeSettingsStore.aiMusicBlock,
-                        ),
-                        onTap = { aiHiddenOpen = true },
-                    )
-                }
-                TubeSettingsNavRow(
-                    title = "List source",
-                    body = if (aiListTick >= 0) {
-                        TubeAiList.sourceLabel()
-                    } else {
-                        ""
-                    },
-                    onTap = { aiSourceOpen = true },
-                )
-                TubeSettingsNavRow(
-                    title = "List by AiSList",
-                    body = "CC BY-NC 4.0",
-                    onTap = {},
-                )
-                TubeSettingsNavRow(
-                    title = "Music list by Soul Over AI",
-                    body = "CC BY 4.0, changed by Flow",
-                    onTap = {},
-                )
-                TubeSettingsNavRow(
-                    title = "Music list by Spotify AI Blocker",
-                    body = "MIT, \u00A9 CennoxX",
-                    onTap = {},
-                )
-                TubeSettingsSwitchRow(
-                    title = "Return YouTube Dislike",
-                    body = "Show dislike counts from " +
-                        "Return YouTube Dislike",
-                    checked = TubeSettingsStore.dislikesEnabled,
-                    onChange = {
-                        TubeSettingsStore.setDislikesEnabled(it)
-                    },
-                )
-                TubeSettingsSwitchRow(
-                    title = "SponsorBlock",
-                    body = "Skip sponsored segments",
-                    checked = TubeSettingsStore.sponsorBlockEnabled,
-                    onChange = {
-                        TubeSettingsStore.setSponsorBlockEnabled(it)
-                    },
-                )
-                if (TubeSettingsStore.sponsorBlockEnabled) {
-                    TubeSettingsSwitchRow(
-                        title = "Show skip message",
-                        body = "Shows a message when a segment is skipped",
-                        checked =
-                            TubeSettingsStore.sponsorBlockSkipNotice,
-                        onChange = {
-                            TubeSettingsStore.setSponsorBlockSkipNotice(it)
-                        },
-                    )
-                    TubeSettingsNavRow(
-                        title = "Skip button style",
-                        body = TubeSponsorBlock
-                            .skipButtonStyleLabel(
-                                TubeSettingsStore
-                                    .sponsorSkipButtonStyle,
-                            ),
-                        onTap = { sponsorSkipStylePicker = true },
-                    )
-                    TubeSettingsSwitchRow(
-                        title = "Contribute to SponsorBlock",
-                        body = "Show a button in the player to " +
-                            "submit new segments",
-                        checked =
-                            TubeSettingsStore.sponsorContribute,
-                        onChange = {
-                            TubeSettingsStore.setSponsorContribute(it)
-                        },
-                    )
-                    if (TubeSettingsStore.sponsorContribute) {
-                        TubeSettingsNavRow(
-                            title = "SponsorBlock User ID",
-                            body = TubeSettingsStore.sponsorUserId
-                                ?.let { it.take(8) + "\u2026" }
-                                ?: "Tap to set or generate a user ID",
-                            onTap = { sponsorUserIdOpen = true },
-                        )
-                    }
-                    Text(
-                        text = "SponsorBlock Segment Actions",
-                        color = MhTextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(
-                            start = 16.dp, end = 16.dp,
-                            top = 16.dp, bottom = 4.dp,
-                        ),
-                    )
-                    TubeSponsorBlock.categories.forEach { category ->
-                        val action =
-                            TubeSettingsStore.sponsorCategoryActions[
-                                category,
-                            ] ?: TubeSponsorBlock.defaultAction(category)
-                        TubeSettingsNavRow(
-                            title = TubeSponsorBlock.label(category),
-                            body = TubeSponsorBlock.actionLabel(
-                                action, category,
-                            ),
-                            onTap = {
-                                sponsorCategoryPicker = category
-                            },
-                            leading = {
-                                // The category's seek-bar colour;
-                                // tapping it picks another, as in
-                                // Flow, without opening the action
-                                // choice the row itself opens.
-                                Box(
-                                    Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            Color(
-                                                TubeSettingsStore
-                                                    .sponsorCategoryColors[
-                                                    category,
-                                                ] ?: TubeSponsorBlock
-                                                    .defaultColorArgb(
-                                                        category,
-                                                    ),
-                                            ),
-                                        )
-                                        .border(
-                                            1.dp, MhTextDim,
-                                            CircleShape,
-                                        )
-                                        .clickable {
-                                            sponsorColourPicker =
-                                                category
-                                        },
-                                )
-                            },
-                        )
-                    }
-                }
                 TubeSettingsNavRow(
                     title = "Preferred Audio Language",
                     body = (if (
@@ -2010,6 +1690,409 @@ fun TubeSettingsScreen(
                     ),
                 )
             }
+
+            TubeSettingsPage.INTEGRATIONS -> {
+                // Flow's Integrations page: each outside service
+                // its own group, dependents standing disabled
+                // until their switch is on (own code).
+                TubeSettingsSection("SponsorBlock")
+                TubeSettingsSwitchRow(
+                    title = "SponsorBlock",
+                    body = "Skip sponsored segments",
+                    checked = TubeSettingsStore.sponsorBlockEnabled,
+                    onChange = {
+                        TubeSettingsStore.setSponsorBlockEnabled(it)
+                    },
+                )
+                    TubeSettingsSwitchRow(
+                        title = "Show skip message",
+                        body = "Shows a message when a segment is skipped",
+                        checked =
+                            TubeSettingsStore.sponsorBlockSkipNotice,
+                        onChange = {
+                            TubeSettingsStore.setSponsorBlockSkipNotice(it)
+                        },
+                        enabled = TubeSettingsStore.sponsorBlockEnabled,
+                    )
+                    TubeSettingsNavRow(
+                        title = "Skip button style",
+                        body = TubeSponsorBlock
+                            .skipButtonStyleLabel(
+                                TubeSettingsStore
+                                    .sponsorSkipButtonStyle,
+                            ),
+                        onTap = { sponsorSkipStylePicker = true },
+                        enabled = TubeSettingsStore.sponsorBlockEnabled,
+                    )
+                    TubeSettingsSwitchRow(
+                        title = "Contribute to SponsorBlock",
+                        body = "Show a button in the player to " +
+                            "submit new segments",
+                        checked =
+                            TubeSettingsStore.sponsorContribute,
+                        onChange = {
+                            TubeSettingsStore.setSponsorContribute(it)
+                        },
+                        enabled = TubeSettingsStore.sponsorBlockEnabled,
+                    )
+                    if (TubeSettingsStore.sponsorContribute) {
+                        TubeSettingsNavRow(
+                            title = "SponsorBlock User ID",
+                            body = TubeSettingsStore.sponsorUserId
+                                ?.let { it.take(8) + "\u2026" }
+                                ?: "Tap to set or generate a user ID",
+                            onTap = { sponsorUserIdOpen = true },
+                            enabled = TubeSettingsStore.sponsorBlockEnabled,
+                        )
+                    }
+                    if (TubeSettingsStore.sponsorBlockEnabled) {
+                    Text(
+                        text = "SponsorBlock Segment Actions",
+                        color = MhTextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(
+                            start = 16.dp, end = 16.dp,
+                            top = 16.dp, bottom = 4.dp,
+                        ),
+                    )
+                    TubeSponsorBlock.categories.forEach { category ->
+                        val action =
+                            TubeSettingsStore.sponsorCategoryActions[
+                                category,
+                            ] ?: TubeSponsorBlock.defaultAction(category)
+                        TubeSettingsNavRow(
+                            title = TubeSponsorBlock.label(category),
+                            body = TubeSponsorBlock.actionLabel(
+                                action, category,
+                            ),
+                            onTap = {
+                                sponsorCategoryPicker = category
+                            },
+                            leading = {
+                                // The category's seek-bar colour;
+                                // tapping it picks another, as in
+                                // Flow, without opening the action
+                                // choice the row itself opens.
+                                Box(
+                                    Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Color(
+                                                TubeSettingsStore
+                                                    .sponsorCategoryColors[
+                                                    category,
+                                                ] ?: TubeSponsorBlock
+                                                    .defaultColorArgb(
+                                                        category,
+                                                    ),
+                                            ),
+                                        )
+                                        .border(
+                                            1.dp, MhTextDim,
+                                            CircleShape,
+                                        )
+                                        .clickable {
+                                            sponsorColourPicker =
+                                                category
+                                        },
+                                )
+                            },
+                        )
+                    }
+                }
+                TubeSettingsSection("Scrobbling")
+                TubeSettingsNavRow(
+                    title = "Scrobbling",
+                    body = "Last.fm, Libre.fm, ListenBrainz and webhooks",
+                    onTap = { pageName = TubeSettingsPage.SCROBBLING.name },
+                )
+                TubeSettingsSection("DeArrow")
+                TubeSettingsSwitchRow(
+                    title = "DeArrow",
+                    body = "Swap clickbait titles and thumbnails " +
+                        "for community ones",
+                    checked = TubeSettingsStore.deArrowEnabled,
+                    onChange = {
+                        TubeSettingsStore.setDeArrowEnabled(it)
+                    },
+                )
+                    TubeSettingsSwitchRow(
+                        title = "Use a video frame",
+                        body = "When nothing is submitted, show " +
+                            "a frame from the video",
+                        checked =
+                            TubeSettingsStore.deArrowRandomFrame ||
+                                TubeSettingsStore
+                                    .deArrowThumbnailsOnly,
+                        onChange = {
+                            TubeSettingsStore
+                                .setDeArrowRandomFrame(it)
+                        },
+                        enabled = TubeSettingsStore.deArrowEnabled &&
+                            !TubeSettingsStore.deArrowThumbnailsOnly,
+                    )
+                    TubeSettingsSwitchRow(
+                        title = "DeArrow thumbnails only",
+                        body = "Never show the uploader's thumbnail",
+                        checked =
+                            TubeSettingsStore.deArrowThumbnailsOnly,
+                        onChange = {
+                            TubeSettingsStore
+                                .setDeArrowThumbnailsOnly(it)
+                        },
+                        enabled = TubeSettingsStore.deArrowEnabled,
+                    )
+                    TubeSettingsSwitchRow(
+                        title = "Show DeArrow Badge",
+                        body = "Display a badge on thumbnails " +
+                            "corrected by DeArrow",
+                        checked = TubeSettingsStore.deArrowBadge,
+                        onChange = {
+                            TubeSettingsStore.setDeArrowBadge(it)
+                        },
+                        enabled = TubeSettingsStore.deArrowEnabled,
+                    )
+
+                TubeSettingsSection("AI content")
+                TubeSettingsSwitchRow(
+                    title = "Hide AI channels",
+                    body = "Uses the community list AiSList",
+                    checked = TubeSettingsStore.aiListBlock,
+                    onChange = {
+                        TubeSettingsStore.setAiListBlock(it)
+                    },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Hide AI music",
+                    body = "Songs and albums by AI artists",
+                    checked = TubeSettingsStore.aiMusicBlock,
+                    onChange = {
+                        TubeSettingsStore.setAiMusicBlock(it)
+                    },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Label suspected AI channels",
+                    body = "Marks their videos instead of " +
+                        "hiding them",
+                    checked = TubeSettingsStore.aiListWarn,
+                    onChange = {
+                        TubeSettingsStore.setAiListWarn(it)
+                    },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Report from the video menu",
+                    body = "Adds Report AI channel to video " +
+                        "menus and the video page",
+                    checked = TubeSettingsStore.aiReportEnabled,
+                    onChange = {
+                        TubeSettingsStore.setAiReportEnabled(it)
+                    },
+                )
+                TubeSettingsNavRow(
+                    title = "Submitter name",
+                    body = TubeSettingsStore.aiReportName
+                        .ifBlank { "Not set" },
+                    onTap = { aiReportNameOpen = true },
+                    enabled = TubeSettingsStore.aiReportEnabled,
+                )
+                if (TubeSettingsStore.aiListBlock ||
+                    TubeSettingsStore.aiListWarn ||
+                    TubeSettingsStore.aiMusicBlock
+                ) {
+                TubeSettingsNavRow(
+                    title = "List",
+                    body = if (TubeAiList.channelCount == 0) {
+                        "Not downloaded yet"
+                    } else {
+                        TubeAiList.channelCount.toString() +
+                            " channels"
+                    },
+                    onTap = {},
+                    enabled = false,
+                )
+                }
+                if (TubeSettingsStore.aiListBlock ||
+                    TubeSettingsStore.aiMusicBlock
+                ) {
+                    TubeSettingsNavRow(
+                        title = "Hidden for you",
+                        body = aiHiddenSummary(
+                            aiListTick,
+                            TubeSettingsStore.aiListBlock,
+                            TubeSettingsStore.aiMusicBlock,
+                        ),
+                        onTap = { aiHiddenOpen = true },
+                    )
+                }
+                TubeSettingsNavRow(
+                    title = "List source",
+                    body = if (aiListTick >= 0) {
+                        TubeAiList.sourceLabel()
+                    } else {
+                        ""
+                    },
+                    onTap = { aiSourceOpen = true },
+                )
+                TubeSettingsNavRow(
+                    title = "List by AiSList",
+                    body = "CC BY-NC 4.0",
+                    onTap = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://aisloplist.com"),
+                                ),
+                            )
+                        }
+                    },
+                )
+                if (TubeSettingsStore.aiMusicBlock) {
+                TubeSettingsNavRow(
+                    title = "Music list by Soul Over AI",
+                    body = "CC BY 4.0, changed by Flow",
+                    onTap = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://souloverai.com"),
+                                ),
+                            )
+                        }
+                    },
+                )
+                TubeSettingsNavRow(
+                    title = "Music list by Spotify AI Blocker",
+                    body = "MIT, \u00A9 CennoxX",
+                    onTap = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/CennoxX/spotify-ai-blocker"),
+                                ),
+                            )
+                        }
+                    },
+                )
+                }
+                TubeSettingsSection("Return YouTube Dislike")
+                TubeSettingsSwitchRow(
+                    title = "Return YouTube Dislike",
+                    body = "Show dislike counts from " +
+                        "Return YouTube Dislike",
+                    checked = TubeSettingsStore.dislikesEnabled,
+                    onChange = {
+                        TubeSettingsStore.setDislikesEnabled(it)
+                    },
+                )            }
+
+            TubeSettingsPage.SCROBBLING -> {
+                // Flow's Scrobbling page: services first, then
+                // webhooks, then the options (own code).
+                TubeSettingsNavRow(
+                    title = "ListenBrainz",
+                    body = if (
+                        TubeSettingsStore.listenBrainzToken.isBlank()
+                    ) {
+                        "Not signed in"
+                    } else {
+                        "Signed in"
+                    },
+                    onTap = {
+                        if (TubeSettingsStore.listenBrainzToken
+                                .isBlank()
+                        ) {
+                            listenBrainzOpen = true
+                        } else {
+                            scrobbleSignOut = "ListenBrainz"
+                        }
+                    },
+                )
+                TubeSettingsNavRow(
+                    title = "Last.fm",
+                    body = if (
+                        TubeSettingsStore.lastFmApiKey.isBlank()
+                    ) {
+                        "Add your own API key below to sign in"
+                    } else if (
+                        TubeSettingsStore.lastFmSession.isBlank()
+                    ) {
+                        "Not signed in"
+                    } else {
+                        "Signed in"
+                    },
+                    onTap = {
+                        if (TubeSettingsStore.lastFmSession
+                                .isNotBlank()
+                        ) {
+                            scrobbleSignOut = "Last.fm"
+                        } else if (TubeSettingsStore.lastFmApiKey
+                                .isBlank()
+                        ) {
+                            lastFmKeysOpen = true
+                        } else {
+                            lastFmSignInOpen = true
+                        }
+                    },
+                )
+                TubeSettingsNavRow(
+                    title = "Libre.fm",
+                    body = if (
+                        TubeSettingsStore.libreFmSession.isBlank()
+                    ) {
+                        "Not signed in"
+                    } else {
+                        "Signed in"
+                    },
+                    onTap = {
+                        if (TubeSettingsStore.libreFmSession
+                                .isBlank()
+                        ) {
+                            libreFmOpen = true
+                        } else {
+                            scrobbleSignOut = "Libre.fm"
+                        }
+                    },
+                )
+                TubeSettingsNavRow(
+                    title = "Use your own API key",
+                    body = "Changing it signs you out of Last.fm",
+                    onTap = { lastFmKeysOpen = true },
+                )
+                TubeSettingsNavRow(
+                    title = "Add webhook",
+                    body = "Send listens to your own server or app",
+                    onTap = {
+                        if (TubeSettingsStore.scrobbleWebhook
+                                .isBlank()
+                        ) {
+                            webhookOpen = true
+                        } else {
+                            scrobbleSignOut = "webhook"
+                        }
+                    },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Show now playing",
+                    body = "Services see the song while it plays",
+                    checked = TubeSettingsStore.scrobbleNowPlaying,
+                    onChange = {
+                        TubeSettingsStore.setScrobbleNowPlaying(it)
+                    },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Love liked songs",
+                    body = "Likes show as loved tracks on " +
+                        "Last.fm and Libre.fm",
+                    checked = TubeSettingsStore.scrobbleSendLikes,
+                    onChange = {
+                        TubeSettingsStore.setScrobbleSendLikes(it)
+                    },
+                )            }
 
             TubeSettingsPage.ABOUT -> {
                 Text(
