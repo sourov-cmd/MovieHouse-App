@@ -93,6 +93,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -238,6 +239,9 @@ fun TubeSettingsScreen(
     var libreFmOpen by rememberSaveable { mutableStateOf(false) }
     var webhookOpen by rememberSaveable { mutableStateOf(false) }
     var aiReportNameOpen by rememberSaveable { mutableStateOf(false) }
+    var aiSourceOpen by rememberSaveable { mutableStateOf(false) }
+    var aiHiddenOpen by rememberSaveable { mutableStateOf(false) }
+    var aiListTick by rememberSaveable { mutableStateOf(0) }
     val page = TubeSettingsPage.entries.firstOrNull { it.name == pageName }
         ?: TubeSettingsPage.INDEX
 
@@ -681,6 +685,28 @@ fun TubeSettingsScreen(
                             " channels"
                     },
                     onTap = {},
+                )
+                if (TubeSettingsStore.aiListBlock ||
+                    TubeSettingsStore.aiMusicBlock
+                ) {
+                    TubeSettingsNavRow(
+                        title = "Hidden for you",
+                        body = aiHiddenSummary(
+                            aiListTick,
+                            TubeSettingsStore.aiListBlock,
+                            TubeSettingsStore.aiMusicBlock,
+                        ),
+                        onTap = { aiHiddenOpen = true },
+                    )
+                }
+                TubeSettingsNavRow(
+                    title = "List source",
+                    body = if (aiListTick >= 0) {
+                        TubeAiList.sourceLabel()
+                    } else {
+                        ""
+                    },
+                    onTap = { aiSourceOpen = true },
                 )
                 TubeSettingsNavRow(
                     title = "List by AiSList",
@@ -2295,6 +2321,270 @@ fun TubeSettingsScreen(
             },
         )
     }
+    if (aiSourceOpen) {
+        var urlInput by rememberSaveable {
+            mutableStateOf(TubeAiList.sourceUrlInput)
+        }
+        var keyInput by rememberSaveable {
+            mutableStateOf(TubeAiList.sourceKeyInput)
+        }
+        var invalid by rememberSaveable { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+        fun saveSource(url: String, key: String) {
+            if (TubeAiList.setSource(url, key)) {
+                aiListTick++
+                aiSourceOpen = false
+                scope.launch {
+                    TubeAiList.refresh()
+                    TubeAiList.refreshMusic()
+                    aiListTick++
+                }
+            } else {
+                invalid = true
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { aiSourceOpen = false },
+            containerColor = MhCard,
+            title = {
+                Text(
+                    "List source",
+                    color = MhTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement =
+                        Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "Use another server that publishes " +
+                            "the list, such as one you host. " +
+                            "Leave the URL empty to use Flow's.",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                    )
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = {
+                            urlInput = it
+                            invalid = false
+                        },
+                        label = { Text("Server URL") },
+                        placeholder = { Text("https://") },
+                        singleLine = true,
+                        isError = invalid,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Uri,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = keyInput,
+                        onValueChange = {
+                            keyInput = it
+                            invalid = false
+                        },
+                        label = {
+                            Text("Public key (optional)")
+                        },
+                        supportingText = {
+                            Text(
+                                if (invalid) {
+                                    "Enter an https URL and, " +
+                                        "if given, a valid " +
+                                        "Ed25519 public key"
+                                } else {
+                                    "Only needed when the " +
+                                        "server signs the list " +
+                                        "with its own key"
+                                },
+                            )
+                        },
+                        isError = invalid,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Row {
+                    TextButton(
+                        onClick = { saveSource("", "") },
+                    ) {
+                        Text(
+                            "Use Flow's",
+                            color = MhTextPrimary,
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            saveSource(urlInput, keyInput)
+                        },
+                    ) {
+                        Text("Save", color = MhTextPrimary)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { aiSourceOpen = false },
+                ) {
+                    Text("Cancel", color = MhTextPrimary)
+                }
+            },
+        )
+    }
+    if (aiHiddenOpen) {
+        val channelsOn = TubeSettingsStore.aiListBlock
+        val musicOn = TubeSettingsStore.aiMusicBlock
+        val since = TubeAiList.hiddenSinceMs
+        val channels = if (channelsOn) {
+            TubeAiList.hiddenChannels.filter {
+                it.id !in TubeAiList.allowedIds
+            }
+        } else {
+            emptyList()
+        }
+        val artists = if (musicOn) {
+            TubeAiList.hiddenArtists.filter {
+                it.id !in TubeAiList.allowedIds
+            }
+        } else {
+            emptyList()
+        }
+        AlertDialog(
+            onDismissRequest = { aiHiddenOpen = false },
+            containerColor = MhCard,
+            title = {
+                Text(
+                    "Hidden for you",
+                    color = MhTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement =
+                        Arrangement.spacedBy(8.dp),
+                ) {
+                    if (since == 0L) {
+                        Text(
+                            "Nothing hidden yet",
+                            color = MhTextSecondary,
+                            fontSize = 14.sp,
+                        )
+                    } else {
+                        if (channelsOn) {
+                            Text(
+                                aiCountText(
+                                    TubeAiList.hiddenChannels.size,
+                                    "channel",
+                                ),
+                                color = MhTextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        if (musicOn) {
+                            Text(
+                                aiCountText(
+                                    TubeAiList.hiddenArtists.size,
+                                    "artist",
+                                ),
+                                color = MhTextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Text(
+                            "Counted since " +
+                                aiShortDate(since),
+                            color = MhTextSecondary,
+                            fontSize = 14.sp,
+                        )
+                        if (channels.isNotEmpty() ||
+                            artists.isNotEmpty()
+                        ) {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 280.dp),
+                            ) {
+                                if (channels.isNotEmpty()) {
+                                    item(key = "channel") {
+                                        Text(
+                                            "Channels",
+                                            color = MhTubeAccent,
+                                            fontSize = 14.sp,
+                                            fontWeight =
+                                                FontWeight.Bold,
+                                            modifier = Modifier
+                                                .padding(top = 8.dp),
+                                        )
+                                    }
+                                    items(
+                                        channels,
+                                        key = {
+                                            "channel:" + it.id
+                                        },
+                                    ) { entry ->
+                                        AiHiddenRow(entry.name.ifBlank { entry.id }) {
+                                            TubeAiList.allow(entry.id)
+                                            aiListTick++
+                                        }
+                                    }
+                                }
+                                if (artists.isNotEmpty()) {
+                                    item(key = "artist") {
+                                        Text(
+                                            "Artists",
+                                            color = MhTubeAccent,
+                                            fontSize = 14.sp,
+                                            fontWeight =
+                                                FontWeight.Bold,
+                                            modifier = Modifier
+                                                .padding(top = 8.dp),
+                                        )
+                                    }
+                                    items(
+                                        artists,
+                                        key = {
+                                            "artist:" + it.id
+                                        },
+                                    ) { entry ->
+                                        AiHiddenRow(entry.name.ifBlank { entry.id }) {
+                                            TubeAiList.allow(entry.id)
+                                            aiListTick++
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { aiHiddenOpen = false },
+                ) {
+                    Text("Close", color = MhTextPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        TubeAiList.resetHidden()
+                        aiListTick++
+                    },
+                    enabled = since != 0L,
+                ) {
+                    Text("Reset", color = MhTextPrimary)
+                }
+            },
+        )
+    }
     if (audioLanguagePickerOpen) {
         TubeContentLanguageDialog(
             selected = TubeSettingsStore.preferredAudioLanguage,
@@ -3480,6 +3770,73 @@ private fun TubeCustomColourDialog(
 }
 
 /** #RRGGBB (or #AARRGGBB read opaque) to an ARGB int, else null. */
+/** One hidden channel/artist row with its way back (Flow). */
+@Composable
+private fun AiHiddenRow(name: String, onShow: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            name,
+            color = MhTextPrimary,
+            fontSize = 16.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onShow) {
+            Text("Show", color = MhTextPrimary)
+        }
+    }
+}
+
+private fun aiCountText(count: Int, noun: String): String =
+    java.text.NumberFormat.getIntegerInstance().format(count) +
+        " " + noun + if (count == 1) "" else "s"
+
+/** "38 channels and 12 artists since 29 Nov" (Flow's row). */
+private fun aiHiddenSummary(
+    tick: Int,
+    channelsOn: Boolean,
+    musicOn: Boolean,
+): String {
+    if (tick < 0) return ""
+    val since = TubeAiList.hiddenSinceMs
+    if (since == 0L) return "Nothing hidden yet"
+    val channels = TubeAiList.hiddenChannels.size
+    val artists = TubeAiList.hiddenArtists.size
+    val withChannels = channelsOn && (channels > 0 || !musicOn)
+    val withArtists = musicOn && (artists > 0 || !withChannels)
+    val date = aiShortDate(since)
+    return when {
+        withChannels && withArtists ->
+            aiCountText(channels, "channel") + " and " +
+                aiCountText(artists, "artist") +
+                " since " + date
+        withChannels ->
+            aiCountText(channels, "channel") + " since " + date
+        else ->
+            aiCountText(artists, "artist") + " since " + date
+    }
+}
+
+/** Day and month, with the year only when it is not this year. */
+private fun aiShortDate(epochMs: Long): String {
+    val zone = java.time.ZoneId.systemDefault()
+    val date = java.time.Instant.ofEpochMilli(epochMs)
+        .atZone(zone).toLocalDate()
+    val pattern = if (
+        date.year == java.time.LocalDate.now(zone).year
+    ) {
+        "d MMM"
+    } else {
+        "d MMM yyyy"
+    }
+    return date.format(
+        java.time.format.DateTimeFormatter.ofPattern(
+            pattern, java.util.Locale.getDefault(),
+        ),
+    )
+}
+
 private fun tubeParseHexColour(input: String): Int? {
     val body = input.trim().removePrefix("#")
     val full = when (body.length) {

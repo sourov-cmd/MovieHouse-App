@@ -1427,6 +1427,7 @@ internal fun TubeMusicSongRow(
     if (TubeSettingsStore.aiMusicBlock &&
         TubeAiList.musicBlocked(song.artistBrowseId)
     ) {
+        TubeAiList.recordArtist(song.artistBrowseId, song.artist)
         return
     }
     var showMenu by remember { mutableStateOf(false) }

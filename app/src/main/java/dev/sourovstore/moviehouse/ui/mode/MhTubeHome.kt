@@ -1376,7 +1376,10 @@ internal fun TubeVideoRow(
             TubeAiList.refreshIfDue()
         }
     }
-    if (TubeSettingsStore.aiListBlock && aiVerdict == 2) return
+    if (TubeSettingsStore.aiListBlock && aiVerdict == 2) {
+        TubeAiList.recordChannel(video.channelId, video.channelName)
+        return
+    }
     val context = LocalContext.current
     val channelId = video.channelId?.takeIf { it.isNotBlank() }
     Column(

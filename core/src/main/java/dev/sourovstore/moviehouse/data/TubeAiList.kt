@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -75,6 +76,35 @@ object TubeAiList {
     var updatedAtMs: Long = 0L
         private set
 
+    /** One channel or artist the filter hid, first time it hid. */
+    data class HiddenEntry(
+        val id: String,
+        val name: String,
+        val firstHiddenAtMs: Long,
+    )
+
+    @Volatile
+    var hiddenChannels: List<HiddenEntry> = emptyList()
+        private set
+
+    @Volatile
+    var hiddenArtists: List<HiddenEntry> = emptyList()
+        private set
+
+    /** When counting started; 0 before the first hide. */
+    @Volatile
+    var hiddenSinceMs: Long = 0L
+        private set
+
+    /** The stored custom source, exactly as entered (blank = Flow's). */
+    @Volatile
+    var sourceUrlInput: String = ""
+        private set
+
+    @Volatile
+    var sourceKeyInput: String = ""
+        private set
+
     fun init(context: Context) {
         sp = context.getSharedPreferences(
             "mh_tube_ailist", Context.MODE_PRIVATE,
@@ -96,6 +126,179 @@ object TubeAiList {
         warnHandles = set("warn_handles")
         channelCount = blockIds.size + warnIds.size
         updatedAtMs = sp.getLong("updated_at", 0L)
+        sourceUrlInput = sp.getString("source_url", "") ?: ""
+        sourceKeyInput = sp.getString("source_key", "") ?: ""
+        fun entries(key: String): List<HiddenEntry> =
+            sp.getString(key, null)
+                ?.split('\n')?.filter { it.isNotBlank() }
+                ?.mapNotNull { line ->
+                    val parts = line.split('\t')
+                    if (parts.size < 3) {
+                        null
+                    } else {
+                        HiddenEntry(
+                            parts[0],
+                            parts[1],
+                            parts[2].toLongOrNull() ?: 0L,
+                        )
+                    }
+                }
+                ?.sortedByDescending { it.firstHiddenAtMs }
+                .orEmpty()
+        hiddenChannels = entries("hidden_channels")
+        hiddenArtists = entries("hidden_artists")
+        hiddenSinceMs = sp.getLong("hidden_since", 0L)
+    }
+
+    /** Where the list comes from: the custom server, else Flow's. */
+    private fun baseUrl(): String =
+        normalizeUrl(sourceUrlInput) ?: BASE
+
+    /** Shown in Settings: the custom host, or Flow's own name. */
+    fun sourceLabel(): String {
+        val url = normalizeUrl(sourceUrlInput) ?: return "Flow"
+        return url.toHttpUrlOrNull()?.host ?: url
+    }
+
+    /** An https URL with a trailing slash, or null (Flow's rule). */
+    private fun normalizeUrl(input: String): String? {
+        val url = input.trim().toHttpUrlOrNull() ?: return null
+        if (!url.isHttps || url.query != null ||
+            url.fragment != null
+        ) {
+            return null
+        }
+        val text = url.toString()
+        return if (text.endsWith("/")) text else "$text/"
+    }
+
+    /**
+     * An Ed25519 public key as PEM or raw 32 bytes in base64; a PEM
+     * body is SubjectPublicKeyInfo, a fixed 12-byte prefix then key.
+     */
+    private fun decodeKey(input: String): ByteArray? {
+        val body = input.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("-----") }
+            .joinToString("")
+        val bytes = runCatching {
+            Base64.getDecoder().decode(body)
+        }.getOrNull() ?: return null
+        val prefix = byteArrayOf(
+            0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65,
+            0x70, 0x03, 0x21, 0x00,
+        )
+        return when {
+            bytes.size == 32 -> bytes
+            bytes.size == prefix.size + 32 &&
+                bytes.copyOf(prefix.size).contentEquals(prefix) ->
+                bytes.copyOfRange(prefix.size, bytes.size)
+            else -> null
+        }
+    }
+
+    /**
+     * Saves a custom source, or goes back to Flow's mirror when the
+     * URL is blank. False, saving nothing, when the URL is not https
+     * or the key is not an Ed25519 public key. A changed source
+     * starts empty: the old list never filters for it.
+     */
+    fun setSource(url: String, key: String): Boolean {
+        if (!::sp.isInitialized) return false
+        if (url.isBlank()) {
+            if (sourceUrlInput.isBlank() &&
+                sourceKeyInput.isBlank()
+            ) {
+                return true
+            }
+            sp.edit().remove("source_url").remove("source_key")
+                .apply()
+            clearLists()
+            load()
+            return true
+        }
+        val normalized = normalizeUrl(url) ?: return false
+        if (key.isNotBlank() && decodeKey(key) == null) {
+            return false
+        }
+        val isDefault = normalized == BASE && key.isBlank()
+        val newUrl = if (isDefault) "" else normalized
+        val newKey = if (isDefault) "" else key.trim()
+        if (newUrl == sourceUrlInput && newKey == sourceKeyInput) {
+            return true
+        }
+        sp.edit().putString("source_url", newUrl)
+            .putString("source_key", newKey).apply()
+        clearLists()
+        load()
+        return true
+    }
+
+    private fun clearLists() {
+        sp.edit()
+            .remove("block_ids").remove("warn_ids")
+            .remove("block_handles").remove("warn_handles")
+            .remove("music_block_ids")
+            .remove("music_block_handles")
+            .remove("updated_at")
+            .apply()
+    }
+
+    /** The filter hid this channel; distinct ids count once. */
+    fun recordChannel(id: String?, name: String) =
+        record(id, name, channel = true)
+
+    fun recordArtist(id: String?, name: String) =
+        record(id, name, channel = false)
+
+    private fun record(id: String?, name: String, channel: Boolean) {
+        if (id.isNullOrBlank() || !::sp.isInitialized) return
+        val current = if (channel) hiddenChannels else hiddenArtists
+        val known = current.firstOrNull { it.id == id }
+        if (known != null &&
+            (known.name.isNotBlank() || name.isBlank())
+        ) {
+            return
+        }
+        val now = System.currentTimeMillis()
+        val clean = name.replace('\t', ' ').replace('\n', ' ')
+        val updated = if (known == null) {
+            current + HiddenEntry(id, clean, now)
+        } else {
+            current.map {
+                if (it.id == id) it.copy(name = clean) else it
+            }
+        }
+        if (hiddenSinceMs == 0L) hiddenSinceMs = now
+        if (channel) {
+            hiddenChannels = updated
+                .sortedByDescending { it.firstHiddenAtMs }
+        } else {
+            hiddenArtists = updated
+                .sortedByDescending { it.firstHiddenAtMs }
+        }
+        fun encode(list: List<HiddenEntry>): String =
+            list.joinToString("\n") {
+                it.id + "\t" + it.name + "\t" +
+                    it.firstHiddenAtMs
+            }
+        sp.edit()
+            .putString("hidden_channels", encode(hiddenChannels))
+            .putString("hidden_artists", encode(hiddenArtists))
+            .putLong("hidden_since", hiddenSinceMs)
+            .apply()
+    }
+
+    /** Starts counting again from the next hide. */
+    fun resetHidden() {
+        hiddenChannels = emptyList()
+        hiddenArtists = emptyList()
+        hiddenSinceMs = 0L
+        if (::sp.isInitialized) {
+            sp.edit().remove("hidden_channels")
+                .remove("hidden_artists")
+                .remove("hidden_since").apply()
+        }
     }
 
     /** Blocked, warned, or neither, for one channel. */
@@ -128,7 +331,8 @@ object TubeAiList {
 
     /** Whether this artist is on the AI music list. */
     fun musicBlocked(artistId: String?): Boolean =
-        artistId != null && artistId in musicBlockIds
+        artistId != null && artistId !in allowedIds &&
+            artistId in musicBlockIds
 
     /**
      * Report a channel to AiSList with a video as evidence
@@ -168,7 +372,7 @@ object TubeAiList {
 
     private fun get(path: String): ByteArray? = runCatching {
         client.newCall(
-            Request.Builder().url(BASE + path).build(),
+            Request.Builder().url(baseUrl() + path).build(),
         ).execute().use { response ->
             if (!response.isSuccessful) {
                 null
@@ -330,10 +534,13 @@ object TubeAiList {
         }.getOrNull() ?: return null
         val keyId = (envelope["key_id"] as? JsonPrimitive)
             ?.content ?: return null
-        val key = trustedKeys[keyId]?.let {
-            runCatching { Base64.getDecoder().decode(it) }
-                .getOrNull()
-        } ?: return null
+        // A custom source with its own key trusts only that key;
+        // without one it must serve files Flow's key signed.
+        val key = decodeKey(sourceKeyInput)
+            ?: trustedKeys[keyId]?.let {
+                runCatching { Base64.getDecoder().decode(it) }
+                    .getOrNull()
+            } ?: return null
         val payload = (envelope["payload"] as? JsonPrimitive)
             ?.content?.let {
                 runCatching { Base64.getDecoder().decode(it) }
