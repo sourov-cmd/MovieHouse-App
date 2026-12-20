@@ -653,6 +653,20 @@ internal object TubePlaylistQueueMemory {
         this.continuation = continuation
     }
 
+    /** One row leaves the queue (Flow's queue sheet); the playing
+     * row is never offered, so the page on screen keeps its place. */
+    fun remove(videoId: String) {
+        val standing = queue ?: return
+        val kept = standing.videos.filterNot { it.videoId == videoId }
+        if (kept.size != standing.videos.size) {
+            queue = if (kept.isEmpty()) {
+                null
+            } else {
+                standing.copy(videos = kept)
+            }
+        }
+    }
+
     /** A fetched page joins the queue; the token moves to the next page. */
     fun extend(more: List<TubeVideo>, continuation: String?) {
         queue = queue?.extended(more)

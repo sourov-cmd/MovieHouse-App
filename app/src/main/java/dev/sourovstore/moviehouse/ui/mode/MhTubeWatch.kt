@@ -102,6 +102,8 @@ import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Block
@@ -495,6 +497,10 @@ fun TubeWatchScreen(
     // it fires. One timer is shared with the music player and the
     // mini window (TubeSleepTimer), so it stands across pages.
     var sleepOpen by remember { mutableStateOf(false) }
+    // The playlist queue sheet (Flow): the dock under the page on
+    // the small screen and the Next up card atop the wide pane
+    // both open it; in the pane it takes the pane over.
+    var queueOpen by remember(videoId) { mutableStateOf(false) }
     val sleepMinutes = TubeSleepTimer.minutes
     val sleepTriggerMs = TubeSleepTimer.triggerMs
     val sleepEndOfMedia = TubeSleepTimer.endOfMedia
@@ -1652,6 +1658,7 @@ fun TubeWatchScreen(
         downloadOpen = false
         playerSettingsOpen = false
         sleepOpen = false
+        queueOpen = false
     }
 
     // In the wide pane there is no bottom sheet to swallow Back, so
@@ -1660,59 +1667,21 @@ fun TubeWatchScreen(
     BackHandler(
         enabled = wideLayout &&
             (chaptersOpen || downloadOpen || playerSettingsOpen ||
-                sleepOpen),
+                sleepOpen || queueOpen),
     ) {
         chaptersOpen = false
         downloadOpen = false
         playerSettingsOpen = false
         sleepOpen = false
+        queueOpen = false
     }
 
-    // The queue and related section of the page, one copy for the
+    // The related section of the page, one copy for the
     // single-column list and the wide supporting pane.
     fun androidx.compose.foundation.lazy.LazyListScope.tubeSideItems(
         pb: TubePlayback?,
         sideWidthDp: Float,
     ) {
-                        if (playlistQueue != null) {
-                            item {
-                                Column(
-                                    Modifier.padding(
-                                        horizontal = 16.dp, vertical = 12.dp,
-                                    ),
-                                ) {
-                                    Text(
-                                        text = "Playlist • ${playlistQueue.name}",
-                                        color = MhTextPrimary,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "Video ${queueIndex + 1} of " +
-                                            "${playlistQueue.videos.size}",
-                                        color = MhTextSecondary,
-                                        fontSize = 12.sp,
-                                    )
-                                }
-                            }
-                            itemsIndexed(
-                                playlistQueue.videos.drop(queueIndex),
-                                key = { _, it -> "queue-" + it.videoId },
-                            ) { offset, video ->
-                                TubePlaylistVideoRow(
-                                    number = queueIndex + offset + 1,
-                                    video = video,
-                                    current = offset == 0,
-                                    onOpen = {
-                                        if (video.videoId != videoId) {
-                                            onOpenVideo(video.videoId, video.title)
-                                        }
-                                    },
-                                )
-                            }
-                        }
                         if (TubeSettingsStore.showRelatedVideos) {
                         // Playlists, Mixes and the Shorts shelf stand
                         // among the related videos at the place YouTube
@@ -2073,6 +2042,28 @@ fun TubeWatchScreen(
         }
     }
 
+
+    @Composable
+    fun tubeQueueHost(inPane: Boolean) {
+        val queue = playlistQueue
+        if (queue != null) {
+            TubeQueueSheet(
+                queue = queue,
+                currentVideoId = videoId,
+                inPane = inPane,
+                onOpen = { video ->
+                    queueOpen = false
+                    if (video.videoId != videoId) {
+                        onOpenVideo(video.videoId, video.title)
+                    }
+                },
+                onRemove = { video ->
+                    TubePlaylistQueueMemory.remove(video.videoId)
+                },
+                onDismiss = { queueOpen = false },
+            )
+        }
+    }
 
     @Composable
     fun tubeSleepHost(inPane: Boolean) {
@@ -3880,6 +3871,34 @@ fun TubeWatchScreen(
             TubeHiddenNoticeBar(notice) { hiddenNotice = null }
         }
 
+        // The queue dock (Flow): while a playlist queue plays, what
+        // plays next stands at the foot of the page and opens the
+        // queue sheet. In the wide layout the same card stands atop
+        // the supporting pane instead, never both.
+        val dockQueue = playlistQueue
+        if (!wideLayout && dockQueue != null && queueIndex >= 0) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                TubeQueueNextCard(
+                    next = queueNext,
+                    nextPosition = queueIndex + 2,
+                    queueName = dockQueue.name,
+                    queueSize = dockQueue.videos.size,
+                    inPane = false,
+                    onClick = {
+                        closeTubeSheets()
+                        queueOpen = true
+                    },
+                    modifier = Modifier.widthIn(max = 600.dp),
+                )
+            }
+        }
+
         } // if (!fullscreen)
 
         // The comments and the description (Flow): bottom sheet on
@@ -4028,6 +4047,9 @@ fun TubeWatchScreen(
         if (!wideLayout && sleepOpen) {
             tubeSleepHost(inPane = false)
         }
+        if (!wideLayout && queueOpen) {
+            tubeQueueHost(inPane = false)
+        }
     }
     if (wideLayout) {
         Spacer(Modifier.width(24.dp))
@@ -4051,6 +4073,8 @@ fun TubeWatchScreen(
                 downloadOpen && playback != null ->
                     tubeDownloadHost(inPane = true)
                 sleepOpen -> tubeSleepHost(inPane = true)
+                queueOpen && playlistQueue != null ->
+                    tubeQueueHost(inPane = true)
                 loading -> Box(
                     Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
@@ -4079,6 +4103,28 @@ fun TubeWatchScreen(
                             bottom = 80.dp,
                         ),
                 ) {
+                    val paneQueue = playlistQueue
+                    if (paneQueue != null && queueIndex >= 0) {
+                        item {
+                            Box(
+                                Modifier.padding(
+                                    horizontal = 12.dp, vertical = 8.dp,
+                                ),
+                            ) {
+                                TubeQueueNextCard(
+                                    next = queueNext,
+                                    nextPosition = queueIndex + 2,
+                                    queueName = paneQueue.name,
+                                    queueSize = paneQueue.videos.size,
+                                    inPane = true,
+                                    onClick = {
+                                        closeTubeSheets()
+                                        queueOpen = true
+                                    },
+                                )
+                            }
+                        }
+                    }
                     tubeSideItems(playback, 360f)
                 }
             }
@@ -6041,6 +6087,222 @@ private fun TubeChapterPill(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+/**
+ * What plays next (Flow's queue dock on the small screen, its Next
+ * up card atop the wide pane): the next video's thumbnail at 72dp,
+ * "Next up" with its place in the queue, its title and the playlist
+ * name, and the open button — an up arrow on the dock, the queue
+ * mark in the pane. At the queue's end there is no next video and
+ * the card names the queue itself, as Flow's does.
+ */
+@Composable
+internal fun TubeQueueNextCard(
+    next: TubeVideo?,
+    nextPosition: Int,
+    queueName: String,
+    queueSize: Int,
+    inPane: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .then(if (inPane) Modifier else Modifier.height(76.dp))
+            .clip(RoundedCornerShape(if (inPane) 16.dp else 28.dp))
+            .background(MhCard)
+            .clickable { onClick() }
+            .padding(
+                start = 12.dp, end = 10.dp,
+                top = if (inPane) 12.dp else 0.dp,
+                bottom = if (inPane) 12.dp else 0.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (next != null) {
+            Box(
+                Modifier
+                    .width(72.dp)
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MhBg),
+            ) {
+                if (!next.thumbnailUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = next.thumbnailUrl,
+                        contentDescription = next.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+        Column(
+            Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = if (next != null) {
+                    "Next up \u2022 $nextPosition of $queueSize"
+                } else {
+                    "Next up"
+                },
+                color = MhTubeAccent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            Text(
+                text = rememberTubeDisplayTitle(
+                    next?.videoId ?: "",
+                    next?.title ?: "Playlist queue",
+                ),
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (queueName.isNotBlank()) {
+                Text(
+                    text = queueName,
+                    color = MhTextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.10f))
+                .clickable { onClick() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (inPane) {
+                    Icons.AutoMirrored.Rounded.QueueMusic
+                } else {
+                    Icons.Rounded.KeyboardArrowUp
+                },
+                contentDescription = "Playlist queue",
+                tint = MhTextPrimary,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    }
+}
+
+/**
+ * The playlist queue itself (Flow's queue sheet): the playlist name
+ * over the playing video's place, then every row in order with the
+ * playing one marked; a row tap plays it, and any row but the
+ * playing one can leave the queue. Bottom sheet on the small
+ * screen, the whole supporting pane in the wide layout.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TubeQueueSheet(
+    queue: dev.sourovstore.moviehouse.data.TubePlaylistQueue,
+    currentVideoId: String,
+    inPane: Boolean,
+    onOpen: (TubeVideo) -> Unit,
+    onRemove: (TubeVideo) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val currentIndex = queue.indexOf(currentVideoId)
+    val content: @Composable () -> Unit = {
+        Column(
+            if (inPane) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 8.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = queue.name.ifBlank { "Playlist queue" },
+                        color = MhTextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (currentIndex >= 0) {
+                        Text(
+                            text = "${currentIndex + 1} of " +
+                                "${queue.videos.size}",
+                            color = MhTextSecondary,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape)
+                        .clickable { onDismiss() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+            LazyColumn(
+                Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (inPane) {
+                            Modifier.weight(1f)
+                        } else {
+                            Modifier.heightIn(max = 520.dp)
+                        },
+                    ),
+                contentPadding =
+                    androidx.compose.foundation.layout.PaddingValues(
+                        top = 8.dp, bottom = 24.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                itemsIndexed(
+                    queue.videos,
+                    key = { _, it -> "queue-sheet-" + it.videoId },
+                ) { index, video ->
+                    TubePlaylistVideoRow(
+                        number = index + 1,
+                        video = video,
+                        current = video.videoId == currentVideoId,
+                        onOpen = { onOpen(video) },
+                        onRemove = if (video.videoId == currentVideoId) {
+                            null
+                        } else {
+                            { onRemove(video) }
+                        },
+                    )
+                }
+            }
+        }
+    }
+    if (inPane) {
+        content()
+    } else {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = rememberModalBottomSheetState(
+                skipPartiallyExpanded = true,
+            ),
+            containerColor = MhBg,
+        ) { content() }
+    }
+}
+
 internal fun TubeSleepTimerSheet(
     active: Boolean,
     endOfMedia: Boolean,
