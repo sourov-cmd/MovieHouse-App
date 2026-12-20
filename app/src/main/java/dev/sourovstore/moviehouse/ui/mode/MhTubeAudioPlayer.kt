@@ -378,12 +378,16 @@ fun TubeAudioMiniPlayer(
     val musicOffload = TubeSettingsStore.musicAudioOffload
     val eqPreset = TubeEqStore.preset
     val crossfadePick = TubeSettingsStore.crossfade
-    LaunchedEffect(musicOffload, eqPreset, musicSpeed, musicPitch, crossfadePick) {
+    val crossfadePaused = TubeSettingsStore.crossfadePaused
+    LaunchedEffect(
+        musicOffload, eqPreset, musicSpeed, musicPitch,
+        crossfadePick, crossfadePaused,
+    ) {
         val allowed = musicOffload &&
             eqPreset == TubeEqStore.PRESET_OFF &&
             kotlin.math.abs(musicSpeed - 1f) < 0.0001f &&
             kotlin.math.abs(musicPitch) < 0.0001f &&
-            TubeSettingsStore.crossfadeMs() == 0L
+            TubeSettingsStore.crossfadeActiveMs() == 0L
         for (p in listOf(playerA, playerB)) {
             p.trackSelectionParameters = p.trackSelectionParameters
                 .buildUpon()
@@ -941,7 +945,7 @@ fun TubeAudioMiniPlayer(
                 delay(500)
                 continue
             }
-            val fadePickMs = TubeSettingsStore.crossfadeMs()
+            val fadePickMs = TubeSettingsStore.crossfadeActiveMs()
             if (fadePickMs <= 0) {
                 if (fadeRun.target != null) discardCrossfade()
                 delay(500)
@@ -2034,6 +2038,34 @@ private fun TubeFullPlayerDialog(
                                 .padding(vertical = 8.dp),
                         )
                     }
+                }
+                // Pause crossfade (Flow's full-player menu row, after
+                // Sleep Timer; the mini Options sheet does not carry
+                // it): session-only, the saved pick stays untouched,
+                // shown only while crossfade is on in settings.
+                if (TubeSettingsStore.crossfadeMs() > 0L) {
+                    val crossfadePausedNow =
+                        TubeSettingsStore.crossfadePaused
+                    Text(
+                        text = if (crossfadePausedNow) {
+                            "Resume crossfade"
+                        } else {
+                            "Pause crossfade \u2022 Until MovieHouse restarts"
+                        },
+                        color = if (crossfadePausedNow) {
+                            MhTubeAccent
+                        } else {
+                            MhTextSecondary
+                        },
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                TubeSettingsStore.toggleCrossfadePause()
+                            }
+                            .padding(vertical = 8.dp),
+                    )
                 }
                 // Start radio / autoplay similar: one plain row saying
                 // exactly which state the radio is in.

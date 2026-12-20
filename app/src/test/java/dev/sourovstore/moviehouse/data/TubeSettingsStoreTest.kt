@@ -112,6 +112,21 @@ class TubeSettingsStoreTest {
     }
 
     @Test
+    fun `crossfade pause is session-only and leaves the pick untouched`() {
+        TubeSettingsStore.setCrossfade(TubeSettingsStore.CROSSFADE_5S)
+        assertFalse(TubeSettingsStore.crossfadePaused)
+        assertEquals(5_000L, TubeSettingsStore.crossfadeActiveMs())
+        TubeSettingsStore.toggleCrossfadePause()
+        assertTrue(TubeSettingsStore.crossfadePaused)
+        assertEquals(0L, TubeSettingsStore.crossfadeActiveMs())
+        // The saved pick itself never moves while paused.
+        assertEquals(5_000L, TubeSettingsStore.crossfadeMs())
+        TubeSettingsStore.toggleCrossfadePause()
+        assertFalse(TubeSettingsStore.crossfadePaused)
+        assertEquals(5_000L, TubeSettingsStore.crossfadeActiveMs())
+    }
+
+    @Test
     fun `animated artwork is off and Wi-Fi only by default, its picks survive a re-init`() {
         assertFalse(TubeSettingsStore.animatedArtwork)
         assertEquals(TubeSettingsStore.ARTWORK_SOURCE_APPLE, TubeSettingsStore.artworkSource)

@@ -54,6 +54,10 @@ object TubeSettingsStore {
     private val _saveHistory = mutableStateOf(true)
     private val _musicAudio = mutableStateOf(AUDIO_BEST)
     private val _crossfade = mutableStateOf(CROSSFADE_OFF)
+    // Session-only crossfade pause (Flow's CrossfadeSessionPause):
+    // in memory only, never persisted, so a restart brings the
+    // saved pick back exactly as it stands.
+    private val _crossfadePaused = mutableStateOf(false)
     private val _musicSpeed = mutableStateOf(1f)
     private val _musicPitchSemitones = mutableStateOf(0f)
     private val _videoNormalizeVolume = mutableStateOf(true)
@@ -1126,6 +1130,17 @@ object TubeSettingsStore {
         CROSSFADE_8S -> 8_000L
         else -> 0L
     }
+
+    /** Crossfade paused for this session only; the pick is untouched. */
+    val crossfadePaused: Boolean get() = _crossfadePaused.value
+
+    fun toggleCrossfadePause() {
+        _crossfadePaused.value = !_crossfadePaused.value
+    }
+
+    /** The fade that will actually run: the pick, or 0 while paused. */
+    fun crossfadeActiveMs(): Long =
+        if (_crossfadePaused.value) 0L else crossfadeMs()
 
     fun setAnimatedArtwork(on: Boolean) {
         _animatedArtwork.value = on
