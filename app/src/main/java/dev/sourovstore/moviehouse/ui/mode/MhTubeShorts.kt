@@ -1204,9 +1204,12 @@ private fun TubeShortPage(
                     .padding(end = 16.dp),
             ) {
                 val pb = playback
-                val channelId = pb?.channelId ?: video.channelId
+                val channelId = pb?.channelId?.takeIf { it.isNotBlank() }
+                    ?: video.channelId?.takeIf { it.isNotBlank() }
+                    ?: overlay?.channelId
                 val channelName = pb?.channelName?.takeIf { it.isNotBlank() }
                     ?: video.channelName.takeIf { it.isNotBlank() }
+                    ?: overlay?.channelName
                 if (channelName != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
@@ -1221,7 +1224,7 @@ private fun TubeShortPage(
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            val avatar = video.channelAvatarUrl
+                            val avatar = overlay?.channelAvatarUrl ?: video.channelAvatarUrl
                             if (!avatar.isNullOrBlank()) {
                                 AsyncImage(
                                     model = avatar,
@@ -1270,7 +1273,9 @@ private fun TubeShortPage(
                     // switch too, not only the cards that led here.
                     text = rememberTubeDisplayTitle(
                         video.videoId,
-                        (pb?.title ?: video.title).ifBlank { "Short" },
+                        (pb?.title?.takeIf { it.isNotBlank() }
+                            ?: video.title.takeIf { it.isNotBlank() }
+                            ?: overlay?.title ?: "Short"),
                     ),
                     color = Color.White,
                     fontSize = 14.sp,

@@ -628,8 +628,27 @@ object TubeClient {
             ?: findObject(root, "pivotButtonRenderer")
                 ?.obj("contentDescription")?.text()
         val linked = findLinkedVideo(root)
+        // The channel the overlay itself names (Flow reads both shapes):
+        // view-model channel bar first, legacy header behind it, so the
+        // channel row and Subscribe stand even when the feed card and
+        // the player answer carry no channel.
+        val channelBar = findObject(root, "reelChannelBarViewModel")
+        val header = findObject(root, "reelPlayerHeaderRenderer")
+        val channelName = channelBar?.obj("channelName")?.str("content")
+            ?: header?.obj("channelTitleText")?.text()
+        val channelId = channelBar?.let { findObject(it, "browseEndpoint") }?.str("browseId")
+            ?: header?.obj("channelNavigationEndpoint")?.obj("browseEndpoint")?.str("browseId")
+            ?: findObject(root, "subscribeButtonRenderer")?.str("channelId")
+        val channelAvatar = channelBar
+            ?.obj("decoratedAvatarViewModel")?.obj("decoratedAvatarViewModel")
+            ?.obj("avatar")?.obj("avatarViewModel")?.obj("image")?.bestSourceUrl()
+            ?: header?.obj("channelThumbnail")?.bestThumb()
+        val overlayTitle = findObject(root, "shortsVideoTitleViewModel")
+            ?.obj("text")?.str("content")
+            ?: header?.obj("reelTitleText")?.text()
         if (like.isNullOrBlank() && comments.isNullOrBlank() &&
-            sound.isNullOrBlank() && linked == null
+            sound.isNullOrBlank() && linked == null &&
+            channelName.isNullOrBlank()
         ) return null
         val overlay = TubeShortsOverlay(
             likeCountText = like?.takeIf { it.isNotBlank() },
@@ -637,6 +656,10 @@ object TubeClient {
             soundTitle = sound?.takeIf { it.isNotBlank() },
             linkedVideoId = linked?.first,
             linkedVideoTitle = linked?.second,
+            channelId = channelId?.takeIf { it.isNotBlank() },
+            channelName = channelName?.takeIf { it.isNotBlank() },
+            channelAvatarUrl = channelAvatar?.takeIf { it.isNotBlank() },
+            title = overlayTitle?.takeIf { it.isNotBlank() },
         )
         shortsOverlayCache[videoId] = now to overlay
         return overlay

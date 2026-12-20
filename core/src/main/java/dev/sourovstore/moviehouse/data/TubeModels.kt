@@ -210,6 +210,11 @@ data class TubeShortsOverlay(
     /** The full video the reel links to, when it links one. */
     val linkedVideoId: String? = null,
     val linkedVideoTitle: String? = null,
+    /** The reel's channel, as the overlay header/channel bar names it. */
+    val channelId: String? = null,
+    val channelName: String? = null,
+    val channelAvatarUrl: String? = null,
+    val title: String? = null,
 )
 
 /** One stream from the player answer: a plain URL the player can open as-is. */

@@ -41,11 +41,14 @@ import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.WatchLater
 import androidx.compose.material.icons.outlined.VideoLibrary
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.toShape
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.asComposePath
+import androidx.graphics.shapes.CornerRounding
+import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.star
+import androidx.graphics.shapes.toPath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1327,7 +1330,22 @@ private fun formatWatchedAt(watchedAt: Long): String {
     }
 }
 
-/** Flow's Recap badge wears the 12-sided cookie shape; same Material shape here. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun recapBadgeShape() = MaterialShapes.Cookie12Sided.toShape()
+/** Flow's Recap badge wears Material's 12-sided cookie shape. Our
+ *  material3 does not publish MaterialShapes, so the same shape is
+ *  built with the graphics-shapes library Flow carries, at Material's
+ *  published cookie measures, and normalised to the unit square. */
+private val recapCookiePolygon: RoundedPolygon by lazy {
+    RoundedPolygon.star(
+        numVerticesPerRadius = 12,
+        innerRadius = 0.8f,
+        rounding = CornerRounding(radius = 0.5f, smoothing = 1f),
+    ).normalized()
+}
+
+private fun recapBadgeShape() = GenericShape { size, _ ->
+    val path = recapCookiePolygon.toPath()
+    path.transform(
+        android.graphics.Matrix().apply { setScale(size.width, size.height) },
+    )
+    addPath(path.asComposePath())
+}
