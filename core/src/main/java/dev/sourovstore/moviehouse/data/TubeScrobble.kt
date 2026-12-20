@@ -17,6 +17,14 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MediaType.Companion.toMediaType
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
 
 /**
  * Scrobbling, as Flow wires it, in our own code: a song longer
@@ -31,10 +39,37 @@ object TubeScrobble {
     private const val MAX_THRESHOLD_MS = 4 * 60_000L
 
     private lateinit var sp: SharedPreferences
+    private var appContext: Context? = null
 
     fun init(context: Context) {
+        appContext = context.applicationContext
         sp = context.getSharedPreferences(
             "mh_tube_scrobble_queue", Context.MODE_PRIVATE,
+        )
+    }
+
+    /**
+     * Flow sends the waiting queue through WorkManager: one job,
+     * network required, exponential backoff from five minutes, so
+     * listens queued offline go out when a connection returns
+     * even if the app has closed meanwhile.
+     */
+    fun scheduleFlush() {
+        val context = appContext ?: return
+        val work = OneTimeWorkRequestBuilder<TubeScrobbleWorker>()
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build(),
+            )
+            .setBackoffCriteria(
+                BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES,
+            )
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "mh_tube_scrobble_flush",
+            ExistingWorkPolicy.APPEND_OR_REPLACE,
+            work,
         )
     }
 
@@ -525,25 +560,170 @@ object TubeScrobble {
     }
 
     fun flushAsync() {
+        scheduleFlush()
         flushScope.launch { flush() }
     }
 
-    /** Send every queued love then listen, oldest first. */
-    suspend fun flush() {
+    /**
+     * Send every queued love then listen, oldest first, listens
+     * in Flow's batches: 50 to an audioscrobbler service, 100 to
+     * ListenBrainz, one post each to a webhook. True when the
+     * queue is empty afterwards.
+     */
+    suspend fun flush(): Boolean {
+        var allSent = true
         for (target in targets()) {
             val loves = pendingLoves(target)
             while (loves.isNotEmpty()) {
-                if (!sendLove(target, loves.first())) break
+                if (!sendLove(target, loves.first())) {
+                    allSent = false
+                    break
+                }
                 loves.removeAt(0)
                 saveLoves(target, loves)
             }
             val listens = pendingListens(target)
             while (listens.isNotEmpty()) {
-                if (!sendListen(target, listens.first())) break
-                listens.removeAt(0)
+                val batchSize = when (target) {
+                    "listenbrainz" -> 100
+                    "webhook" -> 1
+                    else -> 50
+                }
+                val batch = listens.take(batchSize)
+                if (!sendListenBatch(target, batch)) {
+                    allSent = false
+                    break
+                }
+                repeat(batch.size) { listens.removeAt(0) }
                 saveListens(target, listens)
             }
         }
+        return allSent
+    }
+
+    private suspend fun sendListenBatch(
+        target: String,
+        batch: List<QueuedListen>,
+    ): Boolean = when (target) {
+        "lastfm" -> audioscrobblerBatch(
+            "https://ws.audioscrobbler.com/2.0/",
+            TubeSettingsStore.lastFmApiKey,
+            TubeSettingsStore.lastFmSecret,
+            TubeSettingsStore.lastFmSession,
+            batch,
+        )
+        "libre" -> {
+            val key = "f10wf10wf10wf10wf10wf10wf10wf10w"
+            audioscrobblerBatch(
+                "https://libre.fm/2.0/", key, key,
+                TubeSettingsStore.libreFmSession,
+                batch,
+            )
+        }
+        "listenbrainz" -> listenBrainzBatch(
+            TubeSettingsStore.listenBrainzToken, batch,
+        )
+        else -> sendListen(target, batch.first())
+    }
+
+    /** One signed track.scrobble carrying the whole batch. */
+    private suspend fun audioscrobblerBatch(
+        endpoint: String,
+        apiKey: String,
+        secret: String,
+        sessionKey: String,
+        batch: List<QueuedListen>,
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (batch.size == 1) {
+            val entry = batch.first()
+            return@withContext audioscrobblerScrobble(
+                endpoint, apiKey, secret, sessionKey,
+                entry.artist, entry.title, entry.album,
+                entry.durationSec, entry.timestampSec,
+                nowPlaying = false,
+            )
+        }
+        val params = mutableMapOf(
+            "method" to "track.scrobble",
+            "api_key" to apiKey,
+            "sk" to sessionKey,
+        )
+        batch.forEachIndexed { index, entry ->
+            params["artist[$index]"] = entry.artist
+            params["track[$index]"] = entry.title
+            params["timestamp[$index]"] =
+                entry.timestampSec.toString()
+            if (entry.album.isNotBlank()) {
+                params["album[$index]"] = entry.album
+            }
+            if (entry.durationSec > 0) {
+                params["duration[$index]"] =
+                    entry.durationSec.toString()
+            }
+        }
+        postForm(
+            endpoint,
+            params + mapOf(
+                "api_sig" to signature(params, secret),
+                "format" to "json",
+            ),
+        ) != null
+    }
+
+    /** One import submit carrying the whole batch. */
+    private suspend fun listenBrainzBatch(
+        token: String,
+        batch: List<QueuedListen>,
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (batch.size == 1) {
+            val entry = batch.first()
+            return@withContext listenBrainzSubmit(
+                token, entry.artist, entry.title, entry.album,
+                entry.durationSec, entry.timestampSec,
+                nowPlaying = false,
+            )
+        }
+        fun esc(value: String): String = value
+            .replace("\\", "\\\\").replace("\"", "\\\"")
+        val payload = buildString {
+            append("{\"listen_type\":\"import\",\"payload\":[")
+            batch.forEachIndexed { index, entry ->
+                if (index > 0) append(',')
+                append("{\"listened_at\":")
+                    .append(entry.timestampSec)
+                append(",\"track_metadata\":{")
+                append("\"artist_name\":\"")
+                    .append(esc(entry.artist))
+                append("\",\"track_name\":\"")
+                    .append(esc(entry.title)).append('\"')
+                if (entry.album.isNotBlank()) {
+                    append(",\"release_name\":\"")
+                        .append(esc(entry.album)).append('\"')
+                }
+                if (entry.durationSec > 0) {
+                    append(",\"additional_info\":{\"duration\":")
+                        .append(entry.durationSec).append('}')
+                }
+                append("}}")
+            }
+            append("]}")
+        }
+        runCatching {
+            client.newCall(
+                Request.Builder()
+                    .url(
+                        "https://api.listenbrainz.org/1/" +
+                            "submit-listens",
+                    )
+                    .header("Authorization", "Token $token")
+                    .post(
+                        payload.toRequestBody(
+                            "application/json".toMediaType(),
+                        ),
+                    )
+                    .build(),
+            ).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
     }
 
     private suspend fun sendLove(
@@ -611,5 +791,23 @@ object TubeScrobble {
             nowPlaying = false,
         )
         else -> true
+    }
+}
+
+
+
+/** Sends the queued listens once there is a connection. */
+class TubeScrobbleWorker(
+    context: Context,
+    params: WorkerParameters,
+) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        TubeScrobble.init(applicationContext)
+        TubeSettingsStore.init(applicationContext)
+        return if (TubeScrobble.flush()) {
+            Result.success()
+        } else {
+            Result.retry()
+        }
     }
 }
