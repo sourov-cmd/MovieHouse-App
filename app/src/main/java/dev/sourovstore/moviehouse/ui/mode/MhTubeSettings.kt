@@ -1,5 +1,9 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +52,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Download
@@ -129,6 +134,15 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 import dev.sourovstore.moviehouse.data.TubeDeepFlow
 import dev.sourovstore.moviehouse.data.TubeAiList
 import dev.sourovstore.moviehouse.data.TubeScrobble
+import dev.sourovstore.moviehouse.widget.MhTubeDownloadsWidget
+import dev.sourovstore.moviehouse.widget.MhTubeNowPlayingWidget
+import dev.sourovstore.moviehouse.widget.MhTubePlaylistWidget
+import dev.sourovstore.moviehouse.widget.MhTubeQuickWidget
+import dev.sourovstore.moviehouse.widget.MhTubeRecentWidget
+import dev.sourovstore.moviehouse.widget.MhTubeRecognizeWidget
+import dev.sourovstore.moviehouse.widget.MhTubeRepeatWidget
+import dev.sourovstore.moviehouse.widget.MhTubeTurntableWidget
+import dev.sourovstore.moviehouse.widget.MhTubeWeekWidget
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeEqStore
 import dev.sourovstore.moviehouse.data.TubeFollowStore
@@ -210,6 +224,7 @@ private enum class TubeSettingsPage(val title: String) {
     PLAYER_APPEARANCE("Player appearance"),
     CONTENT("Content"),
     LANGUAGE_REGION("Language & region"),
+    WIDGETS("Widgets"),
     DOWNLOADS("Downloads"),
     HISTORY("History & privacy"),
     NOTIFICATIONS("Notifications"),
@@ -416,6 +431,15 @@ fun TubeSettingsScreen(
                                 icon = Icons.Outlined.Language,
                                 shape = shape,
                                 onTap = { pageName = TubeSettingsPage.LANGUAGE_REGION.name },
+                            )
+                        },
+                        TubeSettingsIndexRow("widgets home screen add widget launcher pin") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Widgets",
+                                body = "Put MH Tube on your home screen",
+                                icon = Icons.Outlined.Widgets,
+                                shape = shape,
+                                onTap = { pageName = TubeSettingsPage.WIDGETS.name },
                             )
                         },
                         TubeSettingsIndexRow("font subtitles caption text size weight") { shape ->
@@ -1910,6 +1934,80 @@ fun TubeSettingsScreen(
                             confirming = "notifications"
                         }
                     },
+                )
+            }
+
+            TubeSettingsPage.WIDGETS -> {
+                // Flow's Widgets page: every widget one tap from the
+                // launcher's own add dialog, a plain line when the
+                // launcher cannot pin for apps.
+                val widgetManager = AppWidgetManager.getInstance(context)
+                val canPin = Build.VERSION.SDK_INT >= 26 &&
+                    widgetManager.isRequestPinAppWidgetSupported
+                if (!canPin) {
+                    Text(
+                        text = "Your launcher can't add widgets for apps. " +
+                            "Long-press your home screen to add one.",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(
+                            horizontal = 16.dp, vertical = 8.dp,
+                        ),
+                    )
+                }
+                TubeSettingsSection("Add to home screen")
+                listOf(
+                    "MH Tube quick actions" to MhTubeQuickWidget::class.java,
+                    "MH Tube continue watching" to MhTubeRecentWidget::class.java,
+                    "Recognize music" to MhTubeRecognizeWidget::class.java,
+                    "MH Tube your week" to MhTubeWeekWidget::class.java,
+                    "MH Tube downloads" to MhTubeDownloadsWidget::class.java,
+                    "MH Tube on repeat" to MhTubeRepeatWidget::class.java,
+                    "MH Tube now playing" to MhTubeNowPlayingWidget::class.java,
+                    "MH Tube playlist" to MhTubePlaylistWidget::class.java,
+                    "MH Tube turntable" to MhTubeTurntableWidget::class.java,
+                ).forEach { (label, receiver) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = canPin) {
+                                val requested = Build.VERSION.SDK_INT >= 26 &&
+                                    widgetManager.requestPinAppWidget(
+                                        ComponentName(context, receiver), null, null,
+                                    )
+                                if (!requested) {
+                                    Toast.makeText(
+                                        context,
+                                        "Your launcher can't add widgets for apps. " +
+                                            "Long-press your home screen to add one.",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Widgets,
+                            contentDescription = null,
+                            tint = MhTextSecondary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(16.dp))
+                        Text(
+                            text = label,
+                            color = if (canPin) MhTextPrimary else MhTextSecondary,
+                            fontSize = 16.sp,
+                        )
+                    }
+                }
+                Text(
+                    text = "Tap one to place it, or long-press your home screen.",
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(
+                        start = 16.dp, end = 16.dp, top = 8.dp,
+                    ),
                 )
             }
 
