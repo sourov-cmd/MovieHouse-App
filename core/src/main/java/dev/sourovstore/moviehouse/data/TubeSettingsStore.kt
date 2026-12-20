@@ -75,6 +75,8 @@ object TubeSettingsStore {
     private val _lastFmApiKey = mutableStateOf("")
     private val _lastFmSecret = mutableStateOf("")
     private val _lastFmSession = mutableStateOf("")
+    private val _libreFmSession = mutableStateOf("")
+    private val _scrobbleWebhook = mutableStateOf("")
     private val _deArrowBadge = mutableStateOf(false)
     private val _deArrowRandomFrame = mutableStateOf(true)
     private val _deArrowThumbnailsOnly = mutableStateOf(false)
@@ -272,6 +274,8 @@ object TubeSettingsStore {
     val lastFmApiKey: String get() = _lastFmApiKey.value
     val lastFmSecret: String get() = _lastFmSecret.value
     val lastFmSession: String get() = _lastFmSession.value
+    val libreFmSession: String get() = _libreFmSession.value
+    val scrobbleWebhook: String get() = _scrobbleWebhook.value
 
     /** A DeArrow badge on corrected thumbnails (Flow's, off). */
     val deArrowBadge: Boolean get() = _deArrowBadge.value
@@ -756,6 +760,10 @@ object TubeSettingsStore {
             sp.getString(K_LASTFM_SECRET, "") ?: ""
         _lastFmSession.value =
             sp.getString(K_LASTFM_SESSION, "") ?: ""
+        _libreFmSession.value =
+            sp.getString(K_LIBREFM_SESSION, "") ?: ""
+        _scrobbleWebhook.value =
+            sp.getString(K_SCROBBLE_WEBHOOK, "") ?: ""
         _deArrowBadge.value =
             sp.getBoolean(K_DEARROW_BADGE, false)
         _deArrowRandomFrame.value =
@@ -1122,6 +1130,21 @@ object TubeSettingsStore {
         _lastFmSession.value = value
         if (::sp.isInitialized) {
             sp.edit().putString(K_LASTFM_SESSION, value).apply()
+        }
+    }
+
+    fun setLibreFmSession(value: String) {
+        _libreFmSession.value = value
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_LIBREFM_SESSION, value).apply()
+        }
+    }
+
+    fun setScrobbleWebhook(value: String) {
+        _scrobbleWebhook.value = value.trim()
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_SCROBBLE_WEBHOOK, value.trim())
+                .apply()
         }
     }
 
@@ -2273,6 +2296,8 @@ object TubeSettingsStore {
     private const val K_LASTFM_API_KEY = "lastfm_api_key"
     private const val K_LASTFM_SECRET = "lastfm_secret"
     private const val K_LASTFM_SESSION = "lastfm_session"
+    private const val K_LIBREFM_SESSION = "librefm_session"
+    private const val K_SCROBBLE_WEBHOOK = "scrobble_webhook"
     private const val K_DEARROW_BADGE = "dearrow_badge"
     private const val K_DEARROW_RANDOM_FRAME = "dearrow_random_frame"
     private const val K_DEARROW_THUMBNAILS_ONLY =

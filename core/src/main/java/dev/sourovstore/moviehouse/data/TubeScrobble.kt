@@ -147,6 +147,96 @@ object TubeScrobble {
         ) != null
     }
 
+    /** Libre.fm session: GNU FM auth token from name+password. */
+    suspend fun libreFmSession(
+        userName: String,
+        password: String,
+    ): String? = withContext(Dispatchers.IO) {
+        val key = "f10wf10wf10wf10wf10wf10wf10wf10w"
+        val token = md5(userName.lowercase() + md5(password))
+        val params = mapOf(
+            "method" to "auth.getMobileSession",
+            "username" to userName,
+            "authToken" to token,
+            "api_key" to key,
+        )
+        val body = postForm(
+            "https://libre.fm/2.0/",
+            params + mapOf(
+                "api_sig" to signature(params, key),
+                "format" to "json",
+            ),
+        )
+        val session = jsonObject(body)
+            ?.get("session") as? JsonObject
+        session?.text("key")
+    }
+
+    /** Web Scrobbler webhook event, one post per event. */
+    suspend fun webhook(
+        url: String,
+        artist: String,
+        title: String,
+        album: String,
+        durationSec: Int,
+        timestampSec: Long,
+        videoId: String,
+        thumbnailUrl: String?,
+        nowPlaying: Boolean,
+    ): Boolean = withContext(Dispatchers.IO) {
+        fun esc(value: String): String = value
+            .replace("\\", "\\\\").replace("\"", "\\\"")
+        fun quoted(value: String?): String =
+            if (value.isNullOrBlank()) {
+                "null"
+            } else {
+                "\"" + esc(value) + "\""
+            }
+        val event = if (nowPlaying) "nowplaying" else "scrobble"
+        val body = buildString {
+            append("{\"eventName\":\"").append(event)
+            append("\",\"time\":")
+                .append(System.currentTimeMillis())
+            append(",\"data\":{\"song\":{\"parsed\":{")
+            append("\"track\":").append(quoted(title))
+            append(",\"artist\":").append(quoted(artist))
+            append(",\"album\":").append(quoted(album))
+            append(",\"albumArtist\":null")
+            append(",\"duration\":")
+                .append(if (durationSec > 0) durationSec else "null")
+            append(",\"trackArt\":").append(quoted(thumbnailUrl))
+            append(",\"uniqueID\":").append(quoted(videoId))
+            append(",\"originUrl\":").append(
+                quoted(
+                    "https://music.youtube.com/watch?v=" + videoId,
+                ),
+            )
+            append(",\"isPodcast\":false},\"processed\":{")
+            append("\"track\":").append(quoted(title))
+            append(",\"artist\":").append(quoted(artist))
+            append(",\"album\":").append(quoted(album))
+            append(",\"albumArtist\":null")
+            append(",\"duration\":")
+                .append(if (durationSec > 0) durationSec else "null")
+            append("},\"metadata\":{\"startTimestamp\":")
+                .append(timestampSec)
+            append("},\"flags\":null")
+            append(",\"connectorLabel\":\"MovieHouse\"}}}}")
+        }
+        runCatching {
+            client.newCall(
+                Request.Builder().url(url.trim())
+                    .post(
+                        body.toRequestBody(
+                            "application/json; charset=utf-8"
+                                .toMediaType(),
+                        ),
+                    )
+                    .build(),
+            ).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+    }
+
     /** Validate a ListenBrainz token; returns the user name. */
     suspend fun listenBrainzUser(token: String): String? =
         withContext(Dispatchers.IO) {

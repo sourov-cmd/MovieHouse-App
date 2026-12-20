@@ -904,6 +904,24 @@ fun TubeAudioMiniPlayer(
                 nowPlaying = true,
             )
         }
+        val libreSession = TubeSettingsStore.libreFmSession
+        if (libreSession.isNotBlank()) {
+            val key = "f10wf10wf10wf10wf10wf10wf10wf10w"
+            TubeScrobble.audioscrobblerScrobble(
+                "https://libre.fm/2.0/",
+                key, key, libreSession, artist, s.title,
+                s.album.orEmpty(), 0, scrobbleStartedAt / 1000,
+                nowPlaying = true,
+            )
+        }
+        val webhookUrl = TubeSettingsStore.scrobbleWebhook
+        if (webhookUrl.isNotBlank()) {
+            TubeScrobble.webhook(
+                webhookUrl, artist, s.title, s.album.orEmpty(),
+                0, scrobbleStartedAt / 1000, s.videoId,
+                s.thumbnailUrl, nowPlaying = true,
+            )
+        }
     }
     LaunchedEffect(positionMs, durationMs, song?.videoId) {
         val s = song ?: return@LaunchedEffect
@@ -935,6 +953,25 @@ fun TubeAudioMiniPlayer(
                 apiKey, secret, session, artist, s.title,
                 s.album.orEmpty(), (durationMs / 1000).toInt(),
                 scrobbleStartedAt / 1000, nowPlaying = false,
+            )
+        }
+        val libreSession = TubeSettingsStore.libreFmSession
+        if (libreSession.isNotBlank()) {
+            val key = "f10wf10wf10wf10wf10wf10wf10wf10w"
+            TubeScrobble.audioscrobblerScrobble(
+                "https://libre.fm/2.0/",
+                key, key, libreSession, artist, s.title,
+                s.album.orEmpty(), (durationMs / 1000).toInt(),
+                scrobbleStartedAt / 1000, nowPlaying = false,
+            )
+        }
+        val webhookUrl = TubeSettingsStore.scrobbleWebhook
+        if (webhookUrl.isNotBlank()) {
+            TubeScrobble.webhook(
+                webhookUrl, artist, s.title, s.album.orEmpty(),
+                (durationMs / 1000).toInt(),
+                scrobbleStartedAt / 1000, s.videoId,
+                s.thumbnailUrl, nowPlaying = false,
             )
         }
     }

@@ -234,6 +234,8 @@ fun TubeSettingsScreen(
     var listenBrainzOpen by rememberSaveable { mutableStateOf(false) }
     var lastFmKeysOpen by rememberSaveable { mutableStateOf(false) }
     var lastFmSignInOpen by rememberSaveable { mutableStateOf(false) }
+    var libreFmOpen by rememberSaveable { mutableStateOf(false) }
+    var webhookOpen by rememberSaveable { mutableStateOf(false) }
     val page = TubeSettingsPage.entries.firstOrNull { it.name == pageName }
         ?: TubeSettingsPage.INDEX
 
@@ -606,6 +608,22 @@ fun TubeSettingsScreen(
                             lastFmSignInOpen = true
                         }
                     },
+                )
+                TubeSettingsNavRow(
+                    title = "Libre.fm",
+                    body = if (
+                        TubeSettingsStore.libreFmSession.isBlank()
+                    ) {
+                        "Not signed in"
+                    } else {
+                        "Signed in"
+                    },
+                    onTap = { libreFmOpen = true },
+                )
+                TubeSettingsNavRow(
+                    title = "Add webhook",
+                    body = "Send listens to your own server or app",
+                    onTap = { webhookOpen = true },
                 )
                 TubeSettingsNavRow(
                     title = "Use your own API key",
@@ -2055,6 +2073,152 @@ fun TubeSettingsScreen(
             dismissButton = {
                 TextButton(
                     onClick = { lastFmSignInOpen = false },
+                ) {
+                    Text("Cancel", color = MhTextPrimary)
+                }
+            },
+        )
+    }
+    if (libreFmOpen) {
+        var userInput by rememberSaveable { mutableStateOf("") }
+        var passwordInput by rememberSaveable {
+            mutableStateOf("")
+        }
+        var signInFailed by rememberSaveable {
+            mutableStateOf(false)
+        }
+        val scope = rememberCoroutineScope()
+        AlertDialog(
+            onDismissRequest = { libreFmOpen = false },
+            containerColor = MhCard,
+            title = {
+                Text(
+                    "Sign in to Libre.fm",
+                    color = MhTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement =
+                        Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        "Your password is sent once and " +
+                            "never stored.",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                    )
+                    OutlinedTextField(
+                        value = userInput,
+                        onValueChange = { userInput = it },
+                        label = { Text("Username") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = passwordInput,
+                        onValueChange = { passwordInput = it },
+                        label = { Text("Password") },
+                        singleLine = true,
+                        visualTransformation =
+                            androidx.compose.ui.text.input
+                                .PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (signInFailed) {
+                        Text(
+                            "Sign in failed",
+                            color = MhRed,
+                            fontSize = 14.sp,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            val session = TubeScrobble
+                                .libreFmSession(
+                                    userInput.trim(),
+                                    passwordInput,
+                                )
+                            if (session.isNullOrBlank()) {
+                                signInFailed = true
+                            } else {
+                                TubeSettingsStore
+                                    .setLibreFmSession(session)
+                                libreFmOpen = false
+                            }
+                        }
+                    },
+                ) {
+                    Text("Sign in", color = MhTextPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { libreFmOpen = false },
+                ) {
+                    Text("Cancel", color = MhTextPrimary)
+                }
+            },
+        )
+    }
+    if (webhookOpen) {
+        var input by rememberSaveable {
+            mutableStateOf(TubeSettingsStore.scrobbleWebhook)
+        }
+        AlertDialog(
+            onDismissRequest = { webhookOpen = false },
+            containerColor = MhCard,
+            title = {
+                Text(
+                    "Webhook",
+                    color = MhTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement =
+                        Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        "Each listen is posted as JSON in " +
+                            "Web Scrobbler's webhook format. " +
+                            "Addresses stay on this device.",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                    )
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        label = { Text("URL") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "An http:// or https:// address",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        TubeSettingsStore.setScrobbleWebhook(input)
+                        webhookOpen = false
+                    },
+                ) {
+                    Text("Save", color = MhTextPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { webhookOpen = false },
                 ) {
                     Text("Cancel", color = MhTextPrimary)
                 }
