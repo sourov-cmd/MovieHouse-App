@@ -431,6 +431,27 @@ object TubeClient {
             }.getOrDefault(emptyList())
         }
 
+    /**
+     * One caption track as a transcript: the same timed text the
+     * lyrics read, for the track the viewer picked in the transcript
+     * sheet (Flow reads its transcript from the caption track too).
+     * Empty when the fetch fails or the track holds no words.
+     */
+    suspend fun transcript(track: TubeCaptionTrack): List<TubeLyricLine> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val req = Request.Builder()
+                    .url(track.vttUrl())
+                    .header("User-Agent", TubeIdentity.WEB.userAgent)
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@use emptyList()
+                    val body = res.body?.string() ?: return@use emptyList()
+                    TubeLyrics.parseVtt(body)
+                }
+            }.getOrDefault(emptyList())
+        }
+
     /** The watch page's remainder (related videos). Token for the next page. */
 
     /** Dislike count via Return YouTube Dislike, as Flow does. Null on any failure. */
