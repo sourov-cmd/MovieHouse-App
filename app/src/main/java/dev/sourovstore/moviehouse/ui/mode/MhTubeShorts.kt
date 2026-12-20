@@ -1225,19 +1225,14 @@ private fun TubeShortPage(
                     }
                 }
                 overlay?.soundTitle?.let { sound ->
-                    Spacer(Modifier.height(8.dp))
+                    // Flow's sound pill: the equaliser bars and the
+                    // title, no pill background, 6dp between.
+                    Spacer(Modifier.height(6.dp))
                     Row(
-                        Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = 0.16f))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            Icons.Filled.MusicNote,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp),
+                        TubeShortSoundWaveform(
+                            animate = isCurrent && isPlaying,
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
@@ -1403,19 +1398,6 @@ private fun TubeShortPage(
             }
         }
     }
-    if (saveOpen && isCurrent) {
-        TubeSaveSheet(
-            video = video.copy(
-                title = playback?.title?.takeIf { it.isNotBlank() } ?: video.title,
-                channelName = playback?.channelName?.takeIf { it.isNotBlank() }
-                    ?: video.channelName,
-                channelId = playback?.channelId ?: video.channelId,
-                thumbnailUrl = playback?.thumbnailUrl ?: video.thumbnailUrl,
-                isShort = true,
-            ),
-            onDismiss = { saveOpen = false },
-        )
-    }
     if (commentsOpen && isCurrent) {
         TubeShortCommentsSheet(
             videoId = video.videoId,
@@ -1423,116 +1405,107 @@ private fun TubeShortPage(
             onOpenChannel = onOpenChannel,
         )
     }
-    if (moreOpen && isCurrent) {
-        TubeShortMoreSheet(
-            video = video,
-            channelId = playback?.channelId ?: video.channelId,
-            channelName = playback?.channelName?.takeIf { it.isNotBlank() }
-                ?: video.channelName.takeIf { it.isNotBlank() },
-            onDismiss = { moreOpen = false },
-            onNotInterested = {
-                moreOpen = false
-                TubeHiddenStore.hideVideo(video.videoId)
-                onHide(video.videoId, null)
-            },
-            onHideChannel = { channelId, channelName ->
-                moreOpen = false
-                TubeHiddenStore.hideChannel(channelId, channelName)
-                onHide(video.videoId, channelId)
-            },
-            onOpenChannel = onOpenChannel,
-            onDownload = if (playback != null) {
-                {
-                    moreOpen = false
-                    downloadOpen = true
+    // Flow's paged settings sheet: one sheet, its pages swap in
+    // place; Back from a page returns to the main page.
+    BackHandler(enabled = sheetPage != null && sheetPage != "main") {
+        sheetPage = "main"
+    }
+    if (sheetPage != null && isCurrent) {
+        TubeShortPagedSheet(onDismiss = { sheetPage = null }) {
+            when (sheetPage) {
+                "quality" -> playback?.let { pb ->
+                    TubeShortQualitySheet(
+                        streams = pb.muxedStreams
+                            .filter { TubeDecoderCheck.offers(it) }
+                            .ifEmpty { pb.muxedStreams },
+                        pickedItag = qualityPickedItag,
+                        onDismiss = { sheetPage = null },
+                        onBack = { sheetPage = "main" },
+                        onPick = { stream ->
+                            sheetPage = null
+                            qualityHeight = stream.height
+                            qualityPickedLabel = stream.qualityOptionLabel
+                            qualityPickedItag = stream.itag
+                            val at = player.currentPosition
+                            tubeMediaSource(pb, stream, captionTrack)
+                                ?.let { source ->
+                                    player.setMediaSource(source, at)
+                                    player.prepare()
+                                    player.playWhenReady =
+                                        isCurrent && !userPaused
+                                }
+                        },
+                    )
                 }
-            } else {
-                null
-            },
-            captionLabel = when {
-                playback == null -> null
-                playback!!.captions.isEmpty() -> "This Short has no captions"
-                else -> captionTrack?.pickerLabel ?: "Off"
-            },
-            onCaptions = {
-                moreOpen = false
-                captionsOpen = true
-            },
-            speedLabel = TubeSettingsStore.shortsSpeedLabel(speed),
-            onSpeed = {
-                // Flow opens the Playback speed page; it does not cycle.
-                moreOpen = false
-                speedOpen = true
-            },
-            qualityLabel = qualityPickedLabel ?: (qualityHeight
-                ?: playback?.muxedStreams?.maxOfOrNull { it.height })
-                ?.let { "${it}p" },
-            onQuality = {
-                // Flow opens the Quality page; it does not cycle.
-                moreOpen = false
-                qualityOpen = true
-            },
-        )
-    }
-    if (qualityOpen && isCurrent) {
-        playback?.let { pb ->
-            TubeShortQualitySheet(
-                streams = pb.muxedStreams
-                    .filter { TubeDecoderCheck.offers(it) }
-                    .ifEmpty { pb.muxedStreams },
-                pickedItag = qualityPickedItag,
-                onDismiss = { qualityOpen = false },
-                onBack = {
-                    qualityOpen = false
-                    moreOpen = true
-                },
-                onPick = { stream ->
-                    qualityOpen = false
-                    qualityHeight = stream.height
-                    qualityPickedLabel = stream.qualityOptionLabel
-                    qualityPickedItag = stream.itag
-                    val at = player.currentPosition
-                    tubeMediaSource(pb, stream, captionTrack)?.let { source ->
-                        player.setMediaSource(source, at)
-                        player.prepare()
-                        player.playWhenReady = isCurrent && !userPaused
-                    }
-                },
-            )
-        }
-    }
-    if (speedOpen && isCurrent) {
-        TubeShortSpeedSheet(
-            speed = speed,
-            onDismiss = { speedOpen = false },
-            onBack = {
-                speedOpen = false
-                moreOpen = true
-            },
-            onPick = { picked ->
-                speedOpen = false
-                speed = picked
-                TubeSettingsStore.setShortsPlaybackSpeed(picked)
-            },
-            onSpeedLive = { picked ->
-                speed = picked
-                TubeSettingsStore.setShortsPlaybackSpeed(picked)
-            },
-        )
-    }
-    if (captionsOpen && isCurrent) {
-        TubeShortCaptionsSheet(
-            tracks = playback?.captions.orEmpty(),
-            selected = captionTrack,
-            onDismiss = { captionsOpen = false },
-            onPick = { track ->
-                captionsOpen = false
-                captionTrack = track
-                TubeSettingsStore.setShortsCaptionChoice(
-                    track?.languageCode?.ifBlank { "" } ?: "off",
+                "speed" -> TubeShortSpeedSheet(
+                    speed = speed,
+                    onDismiss = { sheetPage = null },
+                    onBack = { sheetPage = "main" },
+                    onPick = { picked ->
+                        sheetPage = null
+                        speed = picked
+                        TubeSettingsStore.setShortsPlaybackSpeed(picked)
+                    },
+                    onSpeedLive = { picked ->
+                        speed = picked
+                        TubeSettingsStore.setShortsPlaybackSpeed(picked)
+                    },
                 )
-            },
-        )
+                "captions" -> TubeShortCaptionsSheet(
+                    tracks = playback?.captions.orEmpty(),
+                    selected = captionTrack,
+                    onDismiss = { sheetPage = null },
+                    onBack = { sheetPage = "main" },
+                    onPick = { track ->
+                        sheetPage = null
+                        captionTrack = track
+                        TubeSettingsStore.setShortsCaptionChoice(
+                            track?.languageCode?.ifBlank { "" } ?: "off",
+                        )
+                    },
+                )
+                else -> TubeShortMoreSheet(
+                    video = video,
+                    channelId = playback?.channelId ?: video.channelId,
+                    channelName = playback?.channelName
+                        ?.takeIf { it.isNotBlank() }
+                        ?: video.channelName.takeIf { it.isNotBlank() },
+                    onDismiss = { sheetPage = null },
+                    onNotInterested = {
+                        sheetPage = null
+                        TubeHiddenStore.hideVideo(video.videoId)
+                        onHide(video.videoId, null)
+                    },
+                    onHideChannel = { channelId, channelName ->
+                        sheetPage = null
+                        TubeHiddenStore.hideChannel(channelId, channelName)
+                        onHide(video.videoId, channelId)
+                    },
+                    onOpenChannel = onOpenChannel,
+                    onDownload = if (playback != null) {
+                        {
+                            sheetPage = null
+                            downloadOpen = true
+                        }
+                    } else {
+                        null
+                    },
+                    captionLabel = when {
+                        playback == null -> null
+                        playback!!.captions.isEmpty() ->
+                            "This Short has no captions"
+                        else -> captionTrack?.pickerLabel ?: "Off"
+                    },
+                    onCaptions = { sheetPage = "captions" },
+                    speedLabel = TubeSettingsStore.shortsSpeedLabel(speed),
+                    onSpeed = { sheetPage = "speed" },
+                    qualityLabel = qualityPickedLabel ?: (qualityHeight
+                        ?: playback?.muxedStreams?.maxOfOrNull { it.height })
+                        ?.let { "${it}p" },
+                    onQuality = { sheetPage = "quality" },
+                )
+            }
+        }
     }
     if (downloadOpen && isCurrent) {
         playback?.let { pb ->
@@ -1679,17 +1652,39 @@ private fun TubeShortMoreSheet(
 ) {
     val clipboard = LocalClipboardManager.current
     var copied by remember(video.videoId) { mutableStateOf(false) }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MhCard,
-    ) {
         Column(
             Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
         ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            ) {
+                Text(
+                    text = "More Options",
+                    color = MhTextPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { onDismiss() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = "Close",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
             TubeShortMoreRow(
                 icon = { tint ->
                     Icon(
@@ -1826,7 +1821,7 @@ private fun TubeShortMoreSheet(
                 fontSize = 13.sp,
             )
         }
-    }
+    
 }
 
 /** One More-sheet row: mark, title, one plain line under it. */
@@ -2076,26 +2071,55 @@ private fun TubeShortCaptionsSheet(
     tracks: List<TubeCaptionTrack>,
     selected: TubeCaptionTrack?,
     onDismiss: () -> Unit,
+    onBack: () -> Unit = onDismiss,
     onPick: (TubeCaptionTrack?) -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MhCard,
-    ) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
         ) {
-            Text(
-                text = "Captions",
-                color = MhTextPrimary,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { onBack() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Text(
+                    text = "Captions",
+                    color = MhTextPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { onDismiss() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = "Close",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
             if (tracks.isEmpty()) {
                 Text(
                     text = "This Short has no captions",
@@ -2118,7 +2142,7 @@ private fun TubeShortCaptionsSheet(
                 }
             }
         }
-    }
+    
 }
 
 @Composable
@@ -2175,11 +2199,6 @@ private fun TubeShortQualitySheet(
         )
         .distinctBy { Triple(it.qualityLabel, it.codecLabel, it.isHdr) }
     val checkedItag = pickedItag ?: forms.firstOrNull()?.itag
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MhCard,
-    ) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -2325,7 +2344,7 @@ private fun TubeShortQualitySheet(
                 }
             }
         }
-    }
+    
 }
 
 /**
@@ -2344,11 +2363,6 @@ private fun TubeShortSpeedSheet(
     onPick: (Float) -> Unit,
     onSpeedLive: (Float) -> Unit = onPick,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MhCard,
-    ) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -2411,7 +2425,7 @@ private fun TubeShortSpeedSheet(
                 }
             }
         }
-    }
+    
 }
 
 /**
@@ -2468,3 +2482,67 @@ private fun TubeShortSubscribeToggle(channelId: String, channelName: String) {
 }
 
 
+
+/** The one sheet the Shorts settings pages swap inside (Flow). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TubeShortPagedSheet(
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+        ),
+        containerColor = MhCard,
+    ) {
+        content()
+    }
+}
+
+/**
+ * The sound pill's equaliser bars (Flow's measures): four 2dp bars
+ * 2dp apart, 4dp to 12dp tall, each on a 350ms cycle staggered by
+ * 100ms, sampled on a slow tick; at rest they stand at Flow's fixed
+ * fractions and no frame work runs.
+ */
+@Composable
+private fun TubeShortSoundWaveform(animate: Boolean) {
+    var tickMs by remember { mutableLongStateOf(0L) }
+    if (animate) {
+        LaunchedEffect(Unit) {
+            val start = withFrameNanos { it }
+            while (true) {
+                withFrameNanos { tickMs = (it - start) / 1_000_000L }
+                delay(33L)
+            }
+        }
+    }
+    Canvas(Modifier.size(width = 14.dp, height = 12.dp)) {
+        val resting = listOf(0.35f, 0.9f, 0.55f, 0.75f)
+        for (index in 0 until 4) {
+            val fraction = if (animate) {
+                val phase = ((tickMs + index * 100L) % 700L).toFloat()
+                val raw = if (phase < 350f) {
+                    phase / 350f
+                } else {
+                    (700f - phase) / 350f
+                }
+                FastOutSlowInEasing.transform(raw)
+            } else {
+                resting[index]
+            }
+            val barHeight = (4f + 8f * fraction).dp.toPx()
+            drawRoundRect(
+                color = Color.White,
+                topLeft = Offset(
+                    x = index * 4.dp.toPx(),
+                    y = (size.height - barHeight) / 2f,
+                ),
+                size = Size(2.dp.toPx(), barHeight),
+                cornerRadius = CornerRadius(1.dp.toPx()),
+            )
+        }
+    }
+}
