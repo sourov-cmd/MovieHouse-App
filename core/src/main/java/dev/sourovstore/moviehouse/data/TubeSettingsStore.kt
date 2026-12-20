@@ -655,6 +655,7 @@ object TubeSettingsStore {
                     }
                 }
                 ?.toMap()
+                ?: emptyMap()
         _sponsorCategoryColors.value =
             sp.getString(K_SPONSOR_CATEGORY_COLORS, null)
                 ?.split(",")
@@ -676,7 +677,6 @@ object TubeSettingsStore {
             sp.getString(K_SPONSOR_SKIP_BUTTON_STYLE, "full")
                 ?.takeIf { it in TubeSponsorBlock.skipButtonStyles }
                 ?: "full"
-                ?: emptyMap()
         _musicNormalizeVolume.value =
             sp.getBoolean(K_MUSIC_NORMALIZE_VOLUME, true)
         _musicAudioOffload.value =

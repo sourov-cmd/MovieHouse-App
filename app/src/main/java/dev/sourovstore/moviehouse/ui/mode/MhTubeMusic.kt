@@ -1192,6 +1192,9 @@ internal fun TubeMusicSongRow(
     onAddToQueue: ((TubeSong) -> Unit)? = null,
     onStartRadio: ((TubeSong) -> Unit)? = null,
     onWatchVideo: (() -> Unit)? = null,
+    // Flow's collection selection: null = not selecting; true/false =
+    // this row stands picked or not, checkbox leading, tap toggles.
+    selected: Boolean? = null,
 ) {
     var showMenu by remember { mutableStateOf(false) }
     var showSave by remember { mutableStateOf(false) }
@@ -1215,16 +1218,30 @@ internal fun TubeMusicSongRow(
             .height(72.dp)
             .background(
                 when {
+                    selected == true -> MhTubeAccent.copy(alpha = 0.22f)
                     highlight != null -> highlight.container
                     playing -> MhCard
                     else -> Color.Transparent
                 },
             )
-            .combinedClickable(onClick = onOpen, onLongClick = { showMenu = true })
+            .combinedClickable(
+                onClick = onOpen,
+                onLongClick = { if (selected != null) onOpen() else showMenu = true },
+            )
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (number != null) {
+        if (selected != null) {
+            androidx.compose.material3.Checkbox(
+                checked = selected,
+                onCheckedChange = { onOpen() },
+                colors = androidx.compose.material3.CheckboxDefaults.colors(
+                    checkedColor = MhTubeAccent,
+                    uncheckedColor = MhTextSecondary,
+                    checkmarkColor = Color.White,
+                ),
+            )
+        } else if (number != null) {
             Text(
                 text = "$number",
                 color = highlight?.accent ?: MhTextSecondary,
@@ -1330,7 +1347,9 @@ internal fun TubeMusicSongRow(
                 }
             }
         }
-        if (onHideNotice != null) {
+        if (selected != null) {
+            // Flow hides the row menu while selecting.
+        } else if (onHideNotice != null) {
             TubeHideMenuButton(
                 videoId = song.videoId,
                 channelId = song.artistBrowseId,

@@ -5,8 +5,12 @@ import android.widget.Toast
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.Icon
 
 import androidx.compose.foundation.background
@@ -598,8 +602,13 @@ fun TubeMusicAlbumScreen(
     var currentSong by remember(browseId) { mutableStateOf<TubeSong?>(null) }
     var queueSongs by remember(browseId) { mutableStateOf<List<TubeSong>>(emptyList()) }
     var isPlaying by remember(browseId) { mutableStateOf(false) }
+    // Flow's select mode: null = not selecting, else the picked ids.
+    var selectedIds by remember(browseId) {
+        mutableStateOf<Set<String>?>(null)
+    }
     val audioControl = remember(browseId) { TubeAudioControl() }
     val scope = rememberCoroutineScope()
+    BackHandler(enabled = selectedIds != null) { selectedIds = null }
 
     suspend fun loadAlbum() {
         if (loading) return
@@ -668,17 +677,58 @@ fun TubeMusicAlbumScreen(
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(
+                onClick = {
+                    if (selectedIds != null) selectedIds = null else onBack()
+                },
+            ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = MhTextPrimary, modifier = Modifier.size(22.dp))
             }
             Text(
-                text = topName,
+                text = selectedIds?.let { it.size.toString() + " selected" }
+                    ?: topName,
                 color = MhTextPrimary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            if (selectedIds != null) {
+                val allPicked = songs.isNotEmpty() &&
+                    selectedIds!!.containsAll(songs.map { it.videoId })
+                IconButton(
+                    onClick = {
+                        val ids = songs.map { it.videoId }.toSet()
+                        selectedIds = if (allPicked) {
+                            selectedIds!! - ids
+                        } else {
+                            selectedIds!! + ids
+                        }
+                    },
+                ) {
+                    Icon(
+                        if (allPicked) Icons.Filled.CheckBox
+                        else Icons.Filled.SelectAll,
+                        contentDescription = if (allPicked) {
+                            "Deselect all"
+                        } else {
+                            "Select all"
+                        },
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            } else if (songs.isNotEmpty()) {
+                IconButton(onClick = { selectedIds = emptySet() }) {
+                    Icon(
+                        Icons.Filled.Checklist,
+                        contentDescription = "Select songs",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
         }
 
         Box(
@@ -901,7 +951,14 @@ fun TubeMusicAlbumScreen(
                                     song = song,
                                     playing = currentSong?.videoId == song.videoId && isPlaying,
                                     onOpen = {
-                                        if (currentSong?.videoId == song.videoId) {
+                                        val picked = selectedIds
+                                        if (picked != null) {
+                                            selectedIds = if (song.videoId in picked) {
+                                                picked - song.videoId
+                                            } else {
+                                                picked + song.videoId
+                                            }
+                                        } else if (currentSong?.videoId == song.videoId) {
                                             audioControl.togglePlay?.invoke()
                                         } else {
                                             queueSongs = songs
@@ -910,6 +967,9 @@ fun TubeMusicAlbumScreen(
                                     },
                                     number = i + 1,
                                     onOpenArtist = { id -> onOpenArtist(id, song.artist) },
+                                    selected = selectedIds?.let {
+                                        song.videoId in it
+                                    },
                                 )
                             }
                         }
@@ -964,6 +1024,76 @@ fun TubeMusicAlbumScreen(
                         color = MhTextSecondary,
                         fontSize = 14.sp,
                         modifier = Modifier.padding(horizontal = 32.dp),
+                    )
+                }
+            }
+        }
+
+        // Flow's floating selection toolbar: count + Download for
+        // the picked songs only, inverse colours over the list.
+        val pickedSongs = songs.filter {
+            selectedIds?.contains(it.videoId) == true
+        }
+        if (pickedSongs.isNotEmpty()) {
+            val toolbarContext = LocalContext.current
+            Row(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(bottom = 16.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(MhTextPrimary)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = pickedSongs.size.toString() + " selected",
+                    color = MhBg,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                IconButton(
+                    onClick = {
+                        val list = pickedSongs
+                        selectedIds = null
+                        Toast.makeText(
+                            toolbarContext,
+                            "Downloading " + list.size +
+                                if (list.size == 1) " song" else " songs",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        TubeCollectionDownloads.queueSongs(
+                            toolbarContext,
+                            TubeCollectionRef(
+                                browseId,
+                                topName,
+                                songs.size,
+                            ),
+                            list,
+                        ) { queued ->
+                            Handler(Looper.getMainLooper()).post {
+                                Toast.makeText(
+                                    toolbarContext,
+                                    if (queued > 0) {
+                                        queued.toString() +
+                                            if (queued == 1) {
+                                                " song queued for download"
+                                            } else {
+                                                " songs queued for download"
+                                            }
+                                    } else {
+                                        "Everything here is already downloaded or unavailable"
+                                    },
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                        }
+                    },
+                ) {
+                    Icon(
+                        Icons.Filled.Download,
+                        contentDescription = "Download",
+                        tint = MhBg,
                     )
                 }
             }
