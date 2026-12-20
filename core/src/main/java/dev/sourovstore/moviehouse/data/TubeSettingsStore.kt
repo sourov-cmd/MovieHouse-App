@@ -148,6 +148,7 @@ object TubeSettingsStore {
     private val _ambientMode = mutableStateOf(false)
     private val _ambientGlow = mutableStateOf(false)
     private val _groupedQualitySelector = mutableStateOf(false)
+    private val _sidePanelWidth = mutableStateOf(SIDE_PANEL_DEFAULT)
     private val _customSpeedsEnabled = mutableStateOf(false)
     private val _customSpeedPresets = mutableStateOf("")
     private val _speedSliderEnabled = mutableStateOf(false)
@@ -375,6 +376,18 @@ object TubeSettingsStore {
      * inside (Flow's grouped selector, off until asked).
      */
     val groupedQualitySelector: Boolean get() = _groupedQualitySelector.value
+
+    /** How much of fullscreen the side panel takes (Flow's preset). */
+    val sidePanelWidth: String get() = _sidePanelWidth.value
+
+    /** The preset's share of the window width (Flow's fractions). */
+    val sidePanelFraction: Float
+        get() = when (_sidePanelWidth.value) {
+            SIDE_PANEL_NARROW -> 0.25f
+            SIDE_PANEL_SMALL -> 0.33f
+            SIDE_PANEL_WIDE -> 0.5f
+            else -> 0.42f
+        }
 
     /** The subtitle language the last download saved; blank for none (Flow's rule). */
     val lastDownloadSubtitleLanguage: String get() = _lastDownloadSubtitleLanguage.value
@@ -931,6 +944,8 @@ object TubeSettingsStore {
         _ambientGlow.value = sp.getBoolean(K_AMBIENT_GLOW, false)
         _groupedQualitySelector.value =
             sp.getBoolean(K_GROUPED_QUALITY_SELECTOR, false)
+        _sidePanelWidth.value = sp.getString(K_SIDE_PANEL_WIDTH, SIDE_PANEL_DEFAULT)
+            ?.takeIf { it in SIDE_PANEL_OPTIONS } ?: SIDE_PANEL_DEFAULT
         _lastDownloadSubtitleLanguage.value =
             sp.getString(K_LAST_DOWNLOAD_SUBTITLE, "") ?: ""
         _searchGridMode.value = sp.getBoolean(K_SEARCH_GRID_MODE, false)
@@ -1444,6 +1459,14 @@ object TubeSettingsStore {
         _groupedQualitySelector.value = on
         if (::sp.isInitialized) {
             sp.edit().putBoolean(K_GROUPED_QUALITY_SELECTOR, on).apply()
+        }
+    }
+
+    fun setSidePanelWidth(option: String) {
+        if (option !in SIDE_PANEL_OPTIONS) return
+        _sidePanelWidth.value = option
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_SIDE_PANEL_WIDTH, option).apply()
         }
     }
 
@@ -2368,6 +2391,16 @@ object TubeSettingsStore {
     private const val K_AMBIENT_MODE = "ambient_mode"
     private const val K_AMBIENT_GLOW = "ambient_glow"
     private const val K_GROUPED_QUALITY_SELECTOR = "grouped_quality_selector"
+    private const val K_SIDE_PANEL_WIDTH = "fullscreen_side_panel_width"
+
+    const val SIDE_PANEL_NARROW = "Narrow"
+    const val SIDE_PANEL_SMALL = "Small"
+    const val SIDE_PANEL_DEFAULT = "Default"
+    const val SIDE_PANEL_WIDE = "Wide"
+    val SIDE_PANEL_OPTIONS: List<String> = listOf(
+        SIDE_PANEL_NARROW, SIDE_PANEL_SMALL,
+        SIDE_PANEL_DEFAULT, SIDE_PANEL_WIDE,
+    )
     private const val K_CUSTOM_SPEEDS_ENABLED = "custom_speeds_enabled"
     private const val K_CUSTOM_SPEED_PRESETS = "custom_speed_presets"
     private const val K_SPEED_SLIDER_ENABLED = "speed_slider_enabled"

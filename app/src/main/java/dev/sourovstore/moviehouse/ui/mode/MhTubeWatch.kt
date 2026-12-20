@@ -8621,8 +8621,13 @@ private fun TubeFullscreenDrawer(
     content: @Composable () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Flow's side panel width: the preset's share, capped at
+        // 420dp scaled by its share of Default, floored at 240dp
+        // or half the window when that is smaller.
+        val fraction = TubeSettingsStore.sidePanelFraction
+        val cap = 420.dp * (fraction / 0.42f)
         val drawerWidth = maxOf(
-            minOf(maxWidth * 0.42f, 420.dp),
+            minOf(maxWidth * fraction, cap),
             minOf(240.dp, maxWidth * 0.5f),
         )
         val density = LocalDensity.current

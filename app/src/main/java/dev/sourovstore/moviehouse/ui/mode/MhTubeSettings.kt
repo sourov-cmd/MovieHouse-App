@@ -1144,6 +1144,13 @@ fun TubeSettingsScreen(
                         TubeSettingsStore.setGroupedQualitySelector(it)
                     },
                 )
+                TubeSettingsChoiceRow(
+                    title = "Side panel width",
+                    body = "For comments, chat and chapters in fullscreen",
+                    options = TubeSettingsStore.SIDE_PANEL_OPTIONS,
+                    selected = TubeSettingsStore.sidePanelWidth,
+                    onPick = { TubeSettingsStore.setSidePanelWidth(it) },
+                )
                 TubeSettingsSwitchRow(
                     title = "Captions button in fullscreen",
                     body = "A captions button in the fullscreen top row; " +
