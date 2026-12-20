@@ -94,6 +94,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.boundsInWindow
@@ -102,6 +103,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1633,7 +1635,7 @@ private fun TubeShortRailAction(
             Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.56f))
+                .background(Color.Black.copy(alpha = 0.4f))
                 .clickable { onClick() },
             contentAlignment = Alignment.Center,
         ) {
@@ -1651,6 +1653,9 @@ private fun TubeShortRailAction(
                 color = Color.White,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
+                style = TextStyle(
+                    shadow = Shadow(color = Color.Black, blurRadius = 4f),
+                ),
             )
         }
     }
