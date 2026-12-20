@@ -46,6 +46,7 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.PlaylistRemove
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
@@ -1047,6 +1048,11 @@ internal fun TubeVideoQuickActionsSheet(
     onSave: () -> Unit,
     onOpenChannel: ((TubeChannel) -> Unit)? = null,
     onHideNotice: ((TubeHiddenNotice) -> Unit)? = null,
+    // Flow's host that can drop the video from its collection
+    // (the queue) passes this with its label; the row stands
+    // destructive at the sheet's foot, in Flow's Options order.
+    onRemoveFromCollection: (() -> Unit)? = null,
+    removeFromCollectionLabel: String? = null,
 ) {
     val context = LocalContext.current
     val channelId = video.channelId?.takeIf { it.isNotBlank() }
@@ -1180,6 +1186,18 @@ internal fun TubeVideoQuickActionsSheet(
                         videoCountText = null,
                     ),
                 )
+            }
+        }
+        if (onRemoveFromCollection != null &&
+            removeFromCollectionLabel != null
+        ) {
+            TubeQuickActionRow(
+                removeFromCollectionLabel,
+                Icons.Outlined.PlaylistRemove,
+                destructive = true,
+            ) {
+                onDismiss()
+                onRemoveFromCollection()
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -1661,6 +1679,7 @@ internal fun TubeQuickActionGroupTitle(title: String) {
 internal fun TubeQuickActionRow(
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    destructive: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(
@@ -1674,12 +1693,16 @@ internal fun TubeQuickActionRow(
             Icon(
                 icon,
                 contentDescription = null,
-                tint = MhTextSecondary,
+                tint = if (destructive) MhRed else MhTextSecondary,
                 modifier = Modifier.size(22.dp),
             )
             Spacer(Modifier.width(16.dp))
         }
-        Text(label, color = MhTextPrimary, fontSize = 15.sp)
+        Text(
+            label,
+            color = if (destructive) MhRed else MhTextPrimary,
+            fontSize = 15.sp,
+        )
     }
 }
 

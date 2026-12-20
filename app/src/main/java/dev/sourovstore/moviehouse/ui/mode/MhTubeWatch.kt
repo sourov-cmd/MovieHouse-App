@@ -13,7 +13,9 @@ import android.content.pm.ActivityInfo
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -6598,13 +6600,14 @@ internal fun TubeQueueSheet(
 
 /**
  * One queue row like Flow's: swipe towards the start removes it
- * (the playing row neither swipes nor leaves), the two-bar handle
- * at the end drags it to a new place after a hold, and move
- * up/down stand as accessibility actions. The playing row is
- * card-coloured with Flow's equalizer mark on its thumbnail and
- * no duration; rows already played read dimmer.
+ * (the playing row neither swipes nor leaves), a long press opens
+ * the video's quick-actions sheet with Remove from queue at its
+ * foot, the two-bar handle at the end drags it to a new place
+ * after a hold, and move up/down stand as accessibility actions.
+ * The playing row is card-coloured with Flow's equalizer mark on
+ * its thumbnail and no duration; rows already played read dimmer.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun TubeQueueRow(
     video: TubeVideo,
@@ -6631,6 +6634,8 @@ internal fun TubeQueueRow(
             }
         },
     )
+    var menuOpen by remember(video.videoId) { mutableStateOf(false) }
+    var saveOpen by remember(video.videoId) { mutableStateOf(false) }
     val actions = buildList {
         listOf(
             "Move up" to onMoveUp,
@@ -6675,7 +6680,10 @@ internal fun TubeQueueRow(
             Modifier
                 .fillMaxWidth()
                 .background(if (isPlaying) MhCard else MhBg)
-                .clickable { onOpen() }
+                .combinedClickable(
+                    onClick = { onOpen() },
+                    onLongClick = { menuOpen = true },
+                )
                 .padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -6787,6 +6795,23 @@ internal fun TubeQueueRow(
                 }
             }
         }
+    }
+    if (menuOpen) {
+        TubeVideoQuickActionsSheet(
+            video = video,
+            onDismiss = { menuOpen = false },
+            onSave = {
+                menuOpen = false
+                saveOpen = true
+            },
+            onRemoveFromCollection = onRemove,
+            removeFromCollectionLabel = onRemove?.let {
+                "Remove from queue"
+            },
+        )
+    }
+    if (saveOpen) {
+        TubeSaveSheet(video = video, onDismiss = { saveOpen = false })
     }
 }
 
