@@ -33,12 +33,16 @@ object TubeEqStore {
     // TubeSettingsStore pattern.
     private val _preset = mutableStateOf(PRESET_OFF)
     private val _customLevels = mutableStateOf("")
+    private val _bassBoostDb = mutableStateOf(0)
 
     /** The picked preset: -1 Off, -2 Custom, 0+ the device's preset index. */
     val preset: Int get() = _preset.value
 
     /** The Custom mix as one comma-separated string of millibel levels. */
     val customLevels: String get() = _customLevels.value
+
+    /** Bass boost in whole dB, 0 (off) to 15, as Flow stands it. */
+    val bassBoostDb: Int get() = _bassBoostDb.value
 
     /** True while any shaping is picked (a preset, or the Custom mix). */
     val isOn: Boolean get() = _preset.value != PRESET_OFF
@@ -47,12 +51,20 @@ object TubeEqStore {
         sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
         _preset.value = sp.getInt(K_PRESET, PRESET_OFF)
         _customLevels.value = sp.getString(K_CUSTOM, "") ?: ""
+        _bassBoostDb.value = sp.getInt(K_BASS, 0).coerceIn(0, 15)
     }
 
     /** Picks a preset (or Off); the players re-apply it through [TubeEq]. */
     fun setPreset(preset: Int) {
         _preset.value = preset
         if (::sp.isInitialized) sp.edit().putInt(K_PRESET, preset).apply()
+    }
+
+    fun setBassBoostDb(db: Int) {
+        _bassBoostDb.value = db.coerceIn(0, 15)
+        if (::sp.isInitialized) {
+            sp.edit().putInt(K_BASS, _bassBoostDb.value).apply()
+        }
     }
 
     /** Keeps a Custom mix, as millibel levels per band. */
@@ -71,4 +83,6 @@ object TubeEqStore {
     private const val PREF = "mh_tube_eq"
     private const val K_PRESET = "eq_preset"
     private const val K_CUSTOM = "eq_custom"
+    private const val K_BASS = "eq_bass_boost_db"
 }
+

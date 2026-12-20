@@ -178,6 +178,35 @@ fun TubeEqualizerScreen(onBack: () -> Unit) {
                 )
             }
         }
+        // Bass boost (Flow): whole dB from 0 (Off) to 15.
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Bass boost",
+                    color = MhTextPrimary,
+                    fontSize = 16.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = if (TubeEqStore.bassBoostDb > 0) {
+                        "+${TubeEqStore.bassBoostDb} dB"
+                    } else {
+                        "Off"
+                    },
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                )
+            }
+            Slider(
+                value = TubeEqStore.bassBoostDb.toFloat(),
+                onValueChange = {
+                    TubeEqStore.setBassBoostDb(it.toInt())
+                    TubeEq.refreshAll()
+                },
+                valueRange = 0f..15f,
+                steps = 14,
+            )
+        }
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -242,3 +271,4 @@ private fun TubeEqFader(
 /** A band's centre frequency as the label under its fader. */
 private fun tubeEqFreqLabel(hz: Int): String =
     if (hz >= 1000) "${hz / 1000}k" else "$hz"
+

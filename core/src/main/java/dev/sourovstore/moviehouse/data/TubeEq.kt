@@ -1,5 +1,6 @@
 package dev.sourovstore.moviehouse.data
 
+import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import androidx.media3.exoplayer.ExoPlayer
 
@@ -38,6 +39,7 @@ object TubeEq {
 
     // The players currently carrying an effect, and the effect on each.
     private val live = mutableMapOf<ExoPlayer, Equalizer>()
+    private val liveBass = mutableMapOf<ExoPlayer, BassBoost>()
 
     /**
      * What this phone offers, read from a probe on the global mix —
@@ -74,7 +76,9 @@ object TubeEq {
      */
     fun attach(player: ExoPlayer): Equalizer? {
         if (live.containsKey(player)) return live[player]
-        if (!TubeEqStore.isOn) return null
+        if (!TubeEqStore.isOn && TubeEqStore.bassBoostDb <= 0) {
+            return null
+        }
         val sessionId = player.audioSessionId
         if (sessionId <= 0) return null
         val eq = runCatching {
@@ -84,12 +88,26 @@ object TubeEq {
             }
         }.getOrNull() ?: return null
         live[player] = eq
+        // Bass boost rides the same session (Flow's slider, the
+        // platform effect): 15 dB is full strength.
+        if (TubeEqStore.bassBoostDb > 0) {
+            runCatching {
+                BassBoost(0, sessionId).apply {
+                    enabled = true
+                    setStrength(
+                        (TubeEqStore.bassBoostDb * 1000 / 15)
+                            .toShort(),
+                    )
+                }
+            }.getOrNull()?.let { liveBass[player] = it }
+        }
         return eq
     }
 
     /** Releases this player's effect when the player goes. */
     fun detach(player: ExoPlayer) {
         live.remove(player)?.let { runCatching { it.release() } }
+        liveBass.remove(player)?.let { runCatching { it.release() } }
     }
 
     /**
@@ -102,6 +120,9 @@ object TubeEq {
         val players = live.keys.toList()
         players.forEach { player ->
             live.remove(player)?.let { runCatching { it.release() } }
+            liveBass.remove(player)?.let {
+                runCatching { it.release() }
+            }
             attach(player)
         }
     }
@@ -168,3 +189,4 @@ object TubeEq {
         }
     }
 }
+
