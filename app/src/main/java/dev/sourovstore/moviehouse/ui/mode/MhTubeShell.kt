@@ -162,23 +162,24 @@ private fun TubeTab.emptyBody(): String = when (this) {
 internal fun TubeNotificationsButton(onClick: () -> Unit) {
     Box {
         IconButton(onClick = onClick) {
-            Icon(Icons.Outlined.Notifications, contentDescription = "Notifications", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+            Icon(Icons.Outlined.Notifications, contentDescription = "Notifications", tint = MhTextPrimary)
         }
         val unread = TubeNotificationStore.unreadCount
         if (unread > 0) {
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 5.dp, end = 5.dp)
+                    .padding(top = 4.dp, end = 4.dp)
+                    .size(16.dp)
                     .clip(CircleShape)
                     .background(MhRed)
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                    
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = if (unread > 9) "9+" else unread.toString(),
                     color = Color.White,
-                    fontSize = 10.sp,
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                 )
@@ -469,13 +470,12 @@ fun MhTubeShellScreen(
                             },
                             contentDescription = "Toggle view mode",
                             tint = MhTextPrimary,
-                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }
                 if (tab != TubeTab.LIBRARY) {
                     IconButton(onClick = { searchOpen = true }) {
-                        Icon(Icons.Outlined.Search, contentDescription = "Search", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Outlined.Search, contentDescription = "Search", tint = MhTextPrimary)
                     }
                 }
                 // The bell opens Notifications (queue step 5, fifteenth screen):
@@ -485,23 +485,24 @@ fun MhTubeShellScreen(
                 // ever the uploads found since the viewer last looked.
                 Box {
                     IconButton(onClick = onOpenNotifications) {
-                        Icon(Icons.Outlined.Notifications, contentDescription = "Notifications", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Outlined.Notifications, contentDescription = "Notifications", tint = MhTextPrimary)
                     }
                     val unread = TubeNotificationStore.unreadCount
                     if (unread > 0) {
                         Box(
                             Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(top = 5.dp, end = 5.dp)
+                                .padding(top = 4.dp, end = 4.dp)
+                    .size(16.dp)
                                 .clip(CircleShape)
                                 .background(MhRed)
-                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                                
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = if (unread > 9) "9+" else unread.toString(),
                                 color = Color.White,
-                                fontSize = 10.sp,
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                             )
@@ -514,7 +515,7 @@ fun MhTubeShellScreen(
                 // avatar menu holds Settings instead (Flow's rule).
                 if (tab != TubeTab.SUBSCRIPTIONS) {
                     IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = MhTextPrimary)
                     }
                 }
                 // Flow's arrangement ends the bar with the viewer's avatar;
