@@ -38,11 +38,23 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.foundation.border
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.WavyProgressIndicatorDefaults
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -230,7 +242,10 @@ private class TubeCrossfadeRun {
  * skin. Both are this phone's keeps only — no YouTube account stands
  * behind either, and neither pretends otherwise.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(
+    ExperimentalFoundationApi::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+)
 @Composable
 fun TubeAudioMiniPlayer(
     song: TubeSong?,
@@ -1110,56 +1125,110 @@ fun TubeAudioMiniPlayer(
         0f
     }
     val progressStyle = TubeSettingsStore.miniBarProgress
+    // Flow's exact measures, own code: Fill is a 0.22-alpha tonal
+    // fill behind the whole bar growing from the start edge; Edge
+    // is a 3dp line running round the bar's outline from its top
+    // centre over a 0.12-alpha track; Line and Wavy stand under
+    // the title (below).
     Column(
         Modifier
             .fillMaxWidth()
             .background(MhCard)
             .then(
-                if (progressStyle ==
-                    TubeSettingsStore.MINI_PROGRESS_EDGE
-                ) {
-                    Modifier.border(1.dp, MhTubeAccent.copy(alpha = 0.5f))
-                } else {
-                    Modifier
+                when (progressStyle) {
+                    TubeSettingsStore.MINI_PROGRESS_FILL ->
+                        Modifier.drawWithCache {
+                            val fill = MhTubeAccent.copy(alpha = 0.22f)
+                            onDrawBehind {
+                                val width = size.width *
+                                    fraction.coerceIn(0f, 1f)
+                                val left =
+                                    if (layoutDirection ==
+                                        LayoutDirection.Rtl
+                                    ) {
+                                        size.width - width
+                                    } else {
+                                        0f
+                                    }
+                                drawRect(
+                                    fill,
+                                    topLeft = Offset(left, 0f),
+                                    size = size.copy(width = width),
+                                )
+                            }
+                        }
+                    TubeSettingsStore.MINI_PROGRESS_EDGE ->
+                        Modifier.drawWithCache {
+                            val strokePx = 3.dp.toPx()
+                            val inset = strokePx / 2f
+                            val radius = size.height / 2f - inset
+                            val outline = Path().apply {
+                                moveTo(size.width / 2f, inset)
+                                lineTo(size.width - size.height / 2f, inset)
+                                arcTo(
+                                    Rect(
+                                        Offset(
+                                            size.width - size.height / 2f,
+                                            size.height / 2f,
+                                        ),
+                                        radius,
+                                    ),
+                                    -90f, 180f, false,
+                                )
+                                lineTo(size.height / 2f, size.height - inset)
+                                arcTo(
+                                    Rect(
+                                        Offset(
+                                            size.height / 2f,
+                                            size.height / 2f,
+                                        ),
+                                        radius,
+                                    ),
+                                    90f, 180f, false,
+                                )
+                                close()
+                            }
+                            val measure = PathMeasure().apply {
+                                setPath(outline, false)
+                            }
+                            val played = Path()
+                            val stroke = Stroke(
+                                width = strokePx,
+                                cap = StrokeCap.Round,
+                            )
+                            val track = MhTextPrimary.copy(alpha = 0.12f)
+                            onDrawBehind {
+                                scale(
+                                    if (layoutDirection ==
+                                        LayoutDirection.Rtl
+                                    ) {
+                                        -1f
+                                    } else {
+                                        1f
+                                    },
+                                    1f,
+                                ) {
+                                    drawPath(outline, track, style = stroke)
+                                    played.rewind()
+                                    measure.getSegment(
+                                        0f,
+                                        measure.length *
+                                            fraction.coerceIn(0f, 1f),
+                                        played,
+                                        true,
+                                    )
+                                    drawPath(
+                                        played,
+                                        MhTubeAccent,
+                                        style = stroke,
+                                    )
+                                }
+                            }
+                        }
+                    else -> Modifier
                 },
             ),
     ) {
-        // Flow's bar progress: a fill behind the bar, an edge line,
-        // a line under the title, a wavy one, or nothing (the cover
-        // ring still stands). Own drawing.
-        when (progressStyle) {
-            TubeSettingsStore.MINI_PROGRESS_FILL -> Box(
-                Modifier
-                    .fillMaxWidth(fraction)
-                    .height(3.dp)
-                    .background(MhTubeAccent.copy(alpha = 0.22f)),
-            )
-            TubeSettingsStore.MINI_PROGRESS_EDGE,
-            TubeSettingsStore.MINI_PROGRESS_LINE -> {
-                LinearProgressIndicator(
-                    progress = { fraction },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp),
-                    color = MhTubeAccent,
-                    trackColor = MhBg,
-                )
-            }
-            TubeSettingsStore.MINI_PROGRESS_WAVY -> Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .background(MhBg),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(fraction)
-                        .height(8.dp)
-                        .background(MhTubeAccent.copy(alpha = 0.35f)),
-                )
-            }
-            else -> Unit
-        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -1250,6 +1319,51 @@ fun TubeAudioMiniPlayer(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // Flow's line styles stand under the title and
+                // artist: 3dp line, or the 8dp wavy one moving
+                // only while music plays. Exact measures, own code.
+                when (progressStyle) {
+                    TubeSettingsStore.MINI_PROGRESS_LINE ->
+                        LinearProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp),
+                            color = MhTubeAccent,
+                            trackColor = MhTextPrimary
+                                .copy(alpha = 0.12f),
+                            strokeCap = StrokeCap.Round,
+                            drawStopIndicator = {},
+                        )
+                    TubeSettingsStore.MINI_PROGRESS_WAVY -> {
+                        val stroke = with(LocalDensity.current) {
+                            Stroke(
+                                width = 3.dp.toPx(),
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                        LinearWavyProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp),
+                            color = MhTubeAccent,
+                            trackColor = MhTextPrimary
+                                .copy(alpha = 0.12f),
+                            stroke = stroke,
+                            trackStroke = stroke,
+                            amplitude = { if (isPlaying) 1f else 0f },
+                            waveSpeed = if (isPlaying) {
+                                WavyProgressIndicatorDefaults
+                                    .LinearDeterminateWavelength
+                            } else {
+                                0.dp
+                            },
+                            stopSize = 0.dp,
+                        )
+                    }
+                    else -> Unit
+                }
             }
             // The bar's buttons are the viewer's pick, in their
             // order (Flow: up to three of thirteen, Play/Pause and
