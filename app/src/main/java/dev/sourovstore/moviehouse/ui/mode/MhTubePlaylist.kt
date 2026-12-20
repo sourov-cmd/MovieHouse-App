@@ -702,8 +702,39 @@ internal object TubePlaylistQueueMemory {
         shuffled = enabled
     }
 
-    fun setRepeatAll(enabled: Boolean) {
+    fun updateRepeatAll(enabled: Boolean) {
         repeatAll = enabled
+    }
+
+    /** One row moves to a new place (Flow's queue sheet drag and
+     * its move up/down actions). While not shuffled the list's own
+     * order follows the move, so a later shuffle-off keeps it. */
+    fun move(fromIndex: Int, toIndex: Int) {
+        val standing = queue ?: return
+        if (fromIndex !in standing.videos.indices ||
+            toIndex !in standing.videos.indices ||
+            fromIndex == toIndex
+        ) {
+            return
+        }
+        val moved = standing.videos.toMutableList()
+        moved.add(toIndex, moved.removeAt(fromIndex))
+        queue = standing.copy(videos = moved)
+        if (!shuffled) originalVideos = moved
+    }
+
+    /** A removed row comes back where it stood (Flow's Undo). */
+    fun restore(video: TubeVideo, index: Int) {
+        val standing = queue ?: return
+        if (standing.videos.any { it.videoId == video.videoId }) return
+        val restored = standing.videos.toMutableList()
+        restored.add(index.coerceIn(0, restored.size), video)
+        queue = standing.copy(videos = restored)
+        if (!shuffled) {
+            originalVideos = restored
+        } else if (originalVideos.none { it.videoId == video.videoId }) {
+            originalVideos = originalVideos + video
+        }
     }
 
     /** One row leaves the queue (Flow's queue sheet); the playing

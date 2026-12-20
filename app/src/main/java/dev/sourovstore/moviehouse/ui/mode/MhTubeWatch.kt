@@ -15,6 +15,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
@@ -50,6 +51,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Link
@@ -128,7 +130,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -143,7 +148,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -158,7 +165,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
@@ -234,6 +249,7 @@ import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
+import dev.sourovstore.moviehouse.ui.theme.MhRedDark
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.Dispatchers
@@ -2081,11 +2097,11 @@ fun TubeWatchScreen(
                     when {
                         loopVideo -> loopVideo = false
                         TubePlaylistQueueMemory.repeatAll -> {
-                            TubePlaylistQueueMemory.setRepeatAll(false)
+                            TubePlaylistQueueMemory.updateRepeatAll(false)
                             loopVideo = true
                         }
                         else ->
-                            TubePlaylistQueueMemory.setRepeatAll(true)
+                            TubePlaylistQueueMemory.updateRepeatAll(true)
                     }
                 },
                 onOpen = { video ->
@@ -2096,6 +2112,12 @@ fun TubeWatchScreen(
                 },
                 onRemove = { video ->
                     TubePlaylistQueueMemory.remove(video.videoId)
+                },
+                onMove = { from, to ->
+                    TubePlaylistQueueMemory.move(from, to)
+                },
+                onRestore = { video, index ->
+                    TubePlaylistQueueMemory.restore(video, index)
                 },
                 onDismiss = { queueOpen = false },
             )
@@ -2158,7 +2180,7 @@ fun TubeWatchScreen(
             loopVideo = loopVideo,
             onLoop = {
                 loopVideo = it
-                if (it) TubePlaylistQueueMemory.setRepeatAll(false)
+                if (it) TubePlaylistQueueMemory.updateRepeatAll(false)
             },
             autoplayNext = TubeSettingsStore.autoplayNext,
             onAutoplay = {
@@ -6282,9 +6304,30 @@ internal fun TubeQueueSheet(
     onCycleRepeat: () -> Unit,
     onOpen: (TubeVideo) -> Unit,
     onRemove: (TubeVideo) -> Unit,
+    onMove: (Int, Int) -> Unit,
+    onRestore: (TubeVideo, Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val currentIndex = queue.indexOf(currentVideoId)
+    // Flow's sheet drags a display copy and commits the move when
+    // the finger lifts; the queue itself changes once, at the end.
+    val displayItems = remember(queue.videos) {
+        queue.videos.toMutableStateList()
+    }
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var dragFrom by remember { mutableIntStateOf(-1) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var rowHeightPx by remember { mutableIntStateOf(0) }
+    var removedUndo by remember {
+        mutableStateOf<Pair<TubeVideo, Int>?>(null)
+    }
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(removedUndo) {
+        if (removedUndo != null) {
+            delay(5000L)
+            removedUndo = null
+        }
+    }
     val content: @Composable () -> Unit = {
         Column(
             if (inPane) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
@@ -6386,19 +6429,155 @@ internal fun TubeQueueSheet(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 itemsIndexed(
-                    queue.videos,
+                    displayItems,
                     key = { _, it -> "queue-sheet-" + it.videoId },
                 ) { index, video ->
-                    TubePlaylistVideoRow(
-                        number = index + 1,
+                    val isPlaying = video.videoId == currentVideoId
+                    val isDragging = draggingId == video.videoId
+                    TubeQueueRow(
                         video = video,
-                        current = video.videoId == currentVideoId,
+                        isPlaying = isPlaying,
+                        isPlayed = currentIndex >= 0 &&
+                            index < currentIndex,
+                        modifier = Modifier
+                            .animateItem()
+                            .zIndex(if (isDragging) 1f else 0f)
+                            .graphicsLayer {
+                                if (isDragging) {
+                                    translationY = dragOffsetY
+                                    scaleX = 1.02f
+                                    scaleY = 1.02f
+                                }
+                            }
+                            .onSizeChanged {
+                                if (it.height > 0) {
+                                    rowHeightPx = it.height
+                                }
+                            },
+                        dragHandleModifier = Modifier.pointerInput(
+                            video.videoId,
+                        ) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    draggingId = video.videoId
+                                    dragFrom = displayItems
+                                        .indexOfFirst {
+                                            it.videoId == video.videoId
+                                        }
+                                    dragOffsetY = 0f
+                                },
+                                onDragEnd = {
+                                    val to = displayItems
+                                        .indexOfFirst {
+                                            it.videoId == video.videoId
+                                        }
+                                    if (dragFrom >= 0 && to >= 0 &&
+                                        dragFrom != to
+                                    ) {
+                                        onMove(dragFrom, to)
+                                    }
+                                    draggingId = null
+                                    dragFrom = -1
+                                    dragOffsetY = 0f
+                                },
+                                onDragCancel = {
+                                    draggingId = null
+                                    dragFrom = -1
+                                    dragOffsetY = 0f
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    dragOffsetY += amount.y
+                                    val height = rowHeightPx
+                                        .takeIf { it > 0 }
+                                        ?: return@detectDragGesturesAfterLongPress
+                                    var at = displayItems
+                                        .indexOfFirst {
+                                            it.videoId == video.videoId
+                                        }
+                                    while (dragOffsetY > height / 2 &&
+                                        at in 0 until
+                                        displayItems.lastIndex
+                                    ) {
+                                        displayItems.add(
+                                            at + 1,
+                                            displayItems.removeAt(at),
+                                        )
+                                        dragOffsetY -= height
+                                        at += 1
+                                        haptics.performHapticFeedback(
+                                            HapticFeedbackType
+                                                .SegmentFrequentTick,
+                                        )
+                                    }
+                                    while (dragOffsetY < -height / 2 &&
+                                        at > 0
+                                    ) {
+                                        displayItems.add(
+                                            at - 1,
+                                            displayItems.removeAt(at),
+                                        )
+                                        dragOffsetY += height
+                                        at -= 1
+                                        haptics.performHapticFeedback(
+                                            HapticFeedbackType
+                                                .SegmentFrequentTick,
+                                        )
+                                    }
+                                },
+                            )
+                        },
                         onOpen = { onOpen(video) },
-                        onRemove = if (video.videoId == currentVideoId) {
+                        onRemove = if (isPlaying) {
                             null
                         } else {
-                            { onRemove(video) }
+                            {
+                                removedUndo = video to index
+                                onRemove(video)
+                            }
                         },
+                        onMoveUp = if (index > 0) {
+                            { onMove(index, index - 1) }
+                        } else {
+                            null
+                        },
+                        onMoveDown = if (
+                            index < displayItems.lastIndex
+                        ) {
+                            { onMove(index, index + 1) }
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
+            // Flow announces the removal with an Undo; ours stands
+            // at the sheet's foot for a few seconds.
+            removedUndo?.let { (video, index) ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Removed from queue",
+                        color = MhTextPrimary,
+                        fontSize = 14.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "Undo",
+                        color = MhTubeAccent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                onRestore(video, index)
+                                removedUndo = null
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
             }
@@ -6414,6 +6593,200 @@ internal fun TubeQueueSheet(
             ),
             containerColor = MhBg,
         ) { content() }
+    }
+}
+
+/**
+ * One queue row like Flow's: swipe towards the start removes it
+ * (the playing row neither swipes nor leaves), the two-bar handle
+ * at the end drags it to a new place after a hold, and move
+ * up/down stand as accessibility actions. The playing row is
+ * card-coloured with Flow's equalizer mark on its thumbnail and
+ * no duration; rows already played read dimmer.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TubeQueueRow(
+    video: TubeVideo,
+    isPlaying: Boolean,
+    isPlayed: Boolean,
+    modifier: Modifier,
+    dragHandleModifier: Modifier,
+    onOpen: () -> Unit,
+    onRemove: (() -> Unit)?,
+    onMoveUp: (() -> Unit)?,
+    onMoveDown: (() -> Unit)?,
+) {
+    // Not saveable: a row brought back by Undo must not return
+    // already swiped away and remove itself again.
+    val swipeState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart &&
+                onRemove != null
+            ) {
+                onRemove()
+                true
+            } else {
+                false
+            }
+        },
+    )
+    val actions = buildList {
+        listOf(
+            "Move up" to onMoveUp,
+            "Move down" to onMoveDown,
+            "Remove from queue" to onRemove,
+        ).forEach { (label, action) ->
+            if (action != null) {
+                add(
+                    CustomAccessibilityAction(label) {
+                        action()
+                        true
+                    },
+                )
+            }
+        }
+    }
+    SwipeToDismissBox(
+        state = swipeState,
+        modifier = modifier
+            .padding(horizontal = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .semantics { customActions = actions },
+        enableDismissFromStartToEnd = false,
+        gesturesEnabled = onRemove != null,
+        backgroundContent = {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(MhRedDark)
+                    .padding(end = 24.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Icon(
+                    Icons.Outlined.Delete,
+                    contentDescription = null,
+                    tint = Color.White,
+                )
+            }
+        },
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(if (isPlaying) MhCard else MhBg)
+                .clickable { onOpen() }
+                .padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .width(112.dp)
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MhCard),
+            ) {
+                if (!video.thumbnailUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = video.thumbnailUrl,
+                        contentDescription = video.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                if (isPlaying) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                            .size(24.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(MhTubeAccent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.GraphicEq,
+                            contentDescription = "Now playing",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                } else if (!video.durationText.isNullOrBlank()) {
+                    Text(
+                        text = video.durationText.orEmpty(),
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(6.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.Black.copy(alpha = 0.8f))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                    )
+                }
+            }
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = rememberTubeDisplayTitle(video),
+                    color = if (isPlayed && !isPlaying) {
+                        MhTextSecondary
+                    } else {
+                        MhTextPrimary
+                    },
+                    fontSize = 16.sp,
+                    fontWeight = if (isPlaying) {
+                        FontWeight.SemiBold
+                    } else {
+                        FontWeight.Medium
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (video.channelName.isNotBlank()) {
+                    Text(
+                        text = video.channelName,
+                        color = MhTextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            // Flow's handle: two 3dp bars in a 20x28dp drawing,
+            // standing in a 48dp touch box.
+            Box(
+                dragHandleModifier
+                    .size(48.dp)
+                    .semantics {
+                        contentDescription = "Reorder queue item"
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    Modifier.size(width = 20.dp, height = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(
+                        6.dp, Alignment.CenterVertically,
+                    ),
+                ) {
+                    repeat(2) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(
+                                    MhTextSecondary.copy(alpha = 0.8f),
+                                ),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
