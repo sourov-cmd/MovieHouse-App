@@ -171,6 +171,9 @@ fun TubeDownloadSheet(
     // The mime type of the picture actually playing, when the caller
     // has a player: Flow's Auto codec falls back to it.
     playingCodecMime: String? = null,
+    // In the wide layout the sheet stands in the supporting pane
+    // itself, Flow's side panel, instead of rising over the page.
+    inPane: Boolean = false,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -325,11 +328,8 @@ fun TubeDownloadSheet(
         else -> ""
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MhBg,
-    ) {
+    val content: @Composable () -> Unit = {
+        Column(if (inPane) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -349,6 +349,7 @@ fun TubeDownloadSheet(
         Column(
             Modifier
                 .fillMaxWidth()
+                .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState())
                 .padding(top = 12.dp, bottom = 16.dp),
         ) {
@@ -661,6 +662,16 @@ fun TubeDownloadSheet(
                 }
             }
         }
+        }
+    }
+    if (inPane) {
+        content()
+    } else {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MhBg,
+        ) { content() }
     }
 }
 

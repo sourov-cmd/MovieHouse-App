@@ -1593,21 +1593,39 @@ fun TubeWatchScreen(
 
     // Wide layout like Flow: an expanded-width window (>=840dp) that
     // is wider than tall with at least medium height (>=480dp) puts
-    // the queue and related videos in a 360dp supporting pane beside
-    // the video and its info, 24dp spacer between, the library pane
-    // directive's own measures. An upright tablet stays one column
-    // with the related grid, and fullscreen/PiP take the whole
-    // window, exactly as Flow's PlayerLayoutMode rules it. The pane
-    // only stands when it has something to hold (a queue, or related
-    // videos switched on); Flow rests comments/description there
-    // instead, which is a named gap, as are sheets opening over the
-    // page rather than inside the pane.
+    // a 360dp supporting pane beside the video and its info, 24dp
+    // spacer between, the library pane directive's own measures. An
+    // upright tablet stays one column with the related grid, and
+    // fullscreen/PiP take the whole window, exactly as Flow's
+    // PlayerLayoutMode rules it — the window's shape alone decides,
+    // so the pane stands even with related videos switched off: it
+    // then rests on the comments, or the description when the video
+    // has no comments to show, as Flow's side column does. Sheets
+    // opened on the page (comments, description, chapters, download)
+    // take the pane over instead of covering the video.
     val tubeConfig = LocalConfiguration.current
     val wideLayout = !fullscreen &&
         tubeConfig.screenWidthDp >= 840 &&
         tubeConfig.screenHeightDp >= 480 &&
-        tubeConfig.screenWidthDp > tubeConfig.screenHeightDp &&
-        (playlistQueue != null || TubeSettingsStore.showRelatedVideos)
+        tubeConfig.screenWidthDp > tubeConfig.screenHeightDp
+
+    // One sheet at a time, Flow's active-sheet rule: opening any of
+    // the page sheets closes the others, so the wide pane never has
+    // two claimants.
+    fun closeTubeSheets() {
+        commentsSheetOpen = false
+        descriptionOpen = false
+        chaptersOpen = false
+        downloadOpen = false
+    }
+
+    // In the wide pane there is no bottom sheet to swallow Back, so
+    // chapters and download close on Back there (comments and the
+    // description already do, above).
+    BackHandler(enabled = wideLayout && (chaptersOpen || downloadOpen)) {
+        chaptersOpen = false
+        downloadOpen = false
+    }
 
     // The queue and related section of the page, one copy for the
     // single-column list and the wide supporting pane.
@@ -1907,6 +1925,111 @@ fun TubeWatchScreen(
                         }
                         }
                         item { Spacer(Modifier.height(8.dp)) }
+    }
+
+    // The page sheets, one host each: on the small screen they rise
+    // over the page (bottom sheet, or the fullscreen drawer); in the
+    // wide layout the same content stands inside the supporting
+    // pane, Flow's side column, and the video stays visible.
+    @Composable
+    fun tubeCommentsHost(inPane: Boolean) {
+        TubeCommentsSheet(
+            comments = comments,
+            countText = commentCountText,
+            loading = commentsLoading,
+            failed = commentsFailed,
+            sort = commentSort,
+            sortOptions = commentSortOptions,
+            oldestCapped = oldestCapped,
+            hasMore = when (commentSort) {
+                TubeCommentSort.TIMED -> timedCursors.any { it != null }
+                TubeCommentSort.OLDEST -> false
+                else -> commentsToken != null
+            },
+            positionMs = positionMs,
+            durationMs = durationMs,
+            onSort = { selectCommentSort(it) },
+            onLoadMore = {
+                if (commentSort == TubeCommentSort.TIMED) loadMoreTimedComments()
+                else scope.launch { loadCommentsPage() }
+            },
+            onRetry = {
+                if (commentSort == TubeCommentSort.TOP) {
+                    scope.launch { loadCommentsPage() }
+                } else {
+                    val retrySort = commentSort
+                    commentSort = TubeCommentSort.TOP
+                    selectCommentSort(retrySort)
+                }
+            },
+            onSeekMs = { player.seekTo(it) },
+            repliesByComment = repliesByComment,
+            onToggleReplies = { toggleReplies(it) },
+            onLoadMoreReplies = { comment ->
+                scope.launch { loadReplies(comment, more = true) }
+            },
+            onRetryReplies = { comment ->
+                scope.launch {
+                    val state = repliesByComment[comment.commentId]
+                    loadReplies(comment, more = state?.loaded == true)
+                }
+            },
+            onOpenChannel = onOpenChannel,
+            onDismiss = { commentsSheetOpen = false },
+            inFullscreenPanel = fullscreen && !inPane,
+            inPane = inPane,
+        )
+    }
+
+    @Composable
+    fun tubeDescriptionHost(inPane: Boolean) {
+        TubeDescriptionSheet(
+            // Original titles (Flow): the description sheet title
+            // matches the watch title above it.
+            title = rememberTubeDisplayTitle(
+                videoId,
+                playback?.title?.ifBlank { titleHint } ?: titleHint,
+            ),
+            viewsLine = listOfNotNull(
+                nextViewsText?.takeIf { it.isNotBlank() }
+                    ?: playback?.let { formatViews(it.viewCount) },
+                nextPublishedText?.takeIf { it.isNotBlank() },
+            ).joinToString(" \u2022 ").ifBlank { null },
+            channelName = nextChannelName ?: playback?.channelName,
+            likeCountText = likeCountText,
+            description = playback?.description.orEmpty(),
+            inFullscreenPanel = fullscreen && !inPane,
+            inPane = inPane,
+            onSeekMs = { player.seekTo(it) },
+            onDismiss = { descriptionOpen = false },
+        )
+    }
+
+    @Composable
+    fun tubeChaptersHost(inPane: Boolean) {
+        TubeChaptersSheet(
+            chapters = chapters,
+            positionMs = positionMs,
+            inPane = inPane,
+            onPick = { chapter ->
+                player.seekTo(chapter.startSeconds * 1000)
+                chaptersOpen = false
+            },
+            onDismiss = { chaptersOpen = false },
+        )
+    }
+
+    @Composable
+    fun tubeDownloadHost(inPane: Boolean) {
+        val pb = playback
+        if (pb != null) {
+            TubeDownloadSheet(
+                playback = pb,
+                playingCodecMime = player.videoFormat?.sampleMimeType,
+                inPane = inPane,
+                onDismiss = { downloadOpen = false },
+            )
+        }
     }
 
     Row(
@@ -2295,7 +2418,10 @@ fun TubeWatchScreen(
                         onClick = { fullscreen = false },
                     )
                     Column(
-                        Modifier.weight(1f).clickable { descriptionOpen = true },
+                        Modifier.weight(1f).clickable {
+                            closeTubeSheets()
+                            descriptionOpen = true
+                        },
                     ) {
                         Text(
                             text = rememberTubeDisplayTitle(
@@ -2706,7 +2832,10 @@ fun TubeWatchScreen(
                             TubeChapterPill(
                                 title = currentChapter.title,
                                 maxWidth = if (fullscreen) 200.dp else 96.dp,
-                            ) { chaptersOpen = true }
+                            ) {
+                                closeTubeSheets()
+                                chaptersOpen = true
+                            }
                         }
                         Spacer(Modifier.weight(1f))
                         Box(
@@ -3151,7 +3280,10 @@ fun TubeWatchScreen(
                             TubeChapterPill(
                                 title = currentChapter.title,
                                 maxWidth = if (fullscreen) 200.dp else 96.dp,
-                            ) { chaptersOpen = true }
+                            ) {
+                                closeTubeSheets()
+                                chaptersOpen = true
+                            }
                         }
                         Spacer(Modifier.weight(1f))
                         Box(
@@ -3384,6 +3516,7 @@ fun TubeWatchScreen(
                                     ) {
                                         Spacer(Modifier.height(4.dp))
                                         TubeViewsLine(nextViewsText, nextPublishedText) {
+                                            closeTubeSheets()
                                             descriptionOpen = true
                                         }
                                     }
@@ -3439,7 +3572,10 @@ fun TubeWatchScreen(
                                             if (pb.isLiveNow) "LIVE" else null,
                                         ).joinToString(" • ").ifBlank { null },
                                         if (pb.isLiveNow) null else nextPublishedText,
-                                    ) { descriptionOpen = true }
+                                    ) {
+                                        closeTubeSheets()
+                                        descriptionOpen = true
+                                    }
                                     if (offlineCopy && chosenQuality == null &&
                                         captionTrack == null
                                     ) {
@@ -3659,7 +3795,10 @@ fun TubeWatchScreen(
                                         if (pb.videoStreams.isNotEmpty() || dlState != null) {
                                             Spacer(Modifier.width(8.dp))
                                             Button(
-                                                onClick = { downloadOpen = true },
+                                                onClick = {
+                                                    closeTubeSheets()
+                                                    downloadOpen = true
+                                                },
                                                 enabled = pb.videoStreams.isNotEmpty(),
                                                 colors = ButtonDefaults.buttonColors(containerColor = MhCard),
                                             ) {
@@ -3764,7 +3903,10 @@ fun TubeWatchScreen(
                                     countText = commentCountText,
                                     loading = commentsLoading,
                                     failed = commentsFailed,
-                                    onExpand = { commentsSheetOpen = true },
+                                    onExpand = {
+                                        closeTubeSheets()
+                                        commentsSheetOpen = true
+                                    },
                                     onRetry = { scope.launch { loadCommentsPage() } },
                                 )
                             }
@@ -3783,81 +3925,15 @@ fun TubeWatchScreen(
 
         } // if (!fullscreen)
 
-        // The comments (Flow): sort chips, the Timed follow switch,
-        // and the list. On the small screen a bottom sheet over the
-        // page; in fullscreen the right drawer beside the video,
-        // which keeps playing.
-        if (commentsSheetOpen) {
-            TubeCommentsSheet(
-                comments = comments,
-                countText = commentCountText,
-                loading = commentsLoading,
-                failed = commentsFailed,
-                sort = commentSort,
-                sortOptions = commentSortOptions,
-                oldestCapped = oldestCapped,
-                hasMore = when (commentSort) {
-                    TubeCommentSort.TIMED -> timedCursors.any { it != null }
-                    TubeCommentSort.OLDEST -> false
-                    else -> commentsToken != null
-                },
-                positionMs = positionMs,
-                durationMs = durationMs,
-                onSort = { selectCommentSort(it) },
-                onLoadMore = {
-                    if (commentSort == TubeCommentSort.TIMED) loadMoreTimedComments()
-                    else scope.launch { loadCommentsPage() }
-                },
-                onRetry = {
-                    if (commentSort == TubeCommentSort.TOP) {
-                        scope.launch { loadCommentsPage() }
-                    } else {
-                        val retrySort = commentSort
-                        commentSort = TubeCommentSort.TOP
-                        selectCommentSort(retrySort)
-                    }
-                },
-                onSeekMs = { player.seekTo(it) },
-                repliesByComment = repliesByComment,
-                onToggleReplies = { toggleReplies(it) },
-                onLoadMoreReplies = { comment ->
-                    scope.launch { loadReplies(comment, more = true) }
-                },
-                onRetryReplies = { comment ->
-                    scope.launch {
-                        val state = repliesByComment[comment.commentId]
-                        loadReplies(comment, more = state?.loaded == true)
-                    }
-                },
-                onOpenChannel = onOpenChannel,
-                onDismiss = { commentsSheetOpen = false },
-                inFullscreenPanel = fullscreen,
-            )
+        // The comments and the description (Flow): bottom sheet on
+        // the small screen, right drawer in fullscreen, and inside
+        // the supporting pane in the wide layout (below), so here
+        // they stand only when the pane does not.
+        if (!wideLayout && commentsSheetOpen) {
+            tubeCommentsHost(inPane = false)
         }
-
-        // The description (Flow): title, views and the video's own
-        // words, timestamps seek. Bottom sheet on the small screen,
-        // right drawer in fullscreen.
-        if (descriptionOpen) {
-            TubeDescriptionSheet(
-                // Original titles (Flow): the description sheet title
-                // matches the watch title above it.
-                title = rememberTubeDisplayTitle(
-                    videoId,
-                    playback?.title?.ifBlank { titleHint } ?: titleHint,
-                ),
-                viewsLine = listOfNotNull(
-                    nextViewsText?.takeIf { it.isNotBlank() }
-                        ?: playback?.let { formatViews(it.viewCount) },
-                    nextPublishedText?.takeIf { it.isNotBlank() },
-                ).joinToString(" \u2022 ").ifBlank { null },
-                channelName = nextChannelName ?: playback?.channelName,
-                likeCountText = likeCountText,
-                description = playback?.description.orEmpty(),
-                inFullscreenPanel = fullscreen,
-                onSeekMs = { player.seekTo(it) },
-                onDismiss = { descriptionOpen = false },
-            )
+        if (!wideLayout && descriptionOpen) {
+            tubeDescriptionHost(inPane = false)
         }
 
         // The Shorts-player suggestion (Flow's dialog): SmartDisplay
@@ -3984,30 +4060,13 @@ fun TubeWatchScreen(
             )
         }
 
-        // The Chapters sheet, over the page: every chapter with its
-        // start, the one playing marked; a tap seeks there.
-        if (chaptersOpen && chapters.isNotEmpty()) {
-            TubeChaptersSheet(
-                chapters = chapters,
-                positionMs = positionMs,
-                onPick = { chapter ->
-                    player.seekTo(chapter.startSeconds * 1000)
-                    chaptersOpen = false
-                },
-                onDismiss = { chaptersOpen = false },
-            )
+        // Chapters and Download, over the page on the small screen;
+        // in the wide layout they stand in the pane instead.
+        if (!wideLayout && chaptersOpen && chapters.isNotEmpty()) {
+            tubeChaptersHost(inPane = false)
         }
-
-        // The Download sheet, over the page: the muxed qualities with
-        // their sizes (night queue 1). It only opens once the answer has
-        // arrived, so pb is set.
-        val pbForDownload = playback
-        if (downloadOpen && pbForDownload != null) {
-            TubeDownloadSheet(
-                playback = pbForDownload,
-                playingCodecMime = player.videoFormat?.sampleMimeType,
-                onDismiss = { downloadOpen = false },
-            )
+        if (!wideLayout && downloadOpen) {
+            tubeDownloadHost(inPane = false)
         }
     }
     if (wideLayout) {
@@ -4016,14 +4075,39 @@ fun TubeWatchScreen(
             Modifier
                 .width(360.dp)
                 .fillMaxHeight(),
-            contentAlignment = Alignment.Center,
         ) {
-            if (loading) {
-                CircularProgressIndicator(
-                    color = MhTubeAccent, strokeWidth = 2.dp,
-                )
-            } else {
-                LazyColumn(
+            when {
+                // An opened sheet takes the pane over, Flow's side
+                // column order; Back or its close button returns
+                // the pane to what rests there.
+                commentsSheetOpen -> tubeCommentsHost(inPane = true)
+                descriptionOpen -> tubeDescriptionHost(inPane = true)
+                chaptersOpen && chapters.isNotEmpty() ->
+                    tubeChaptersHost(inPane = true)
+                downloadOpen && playback != null ->
+                    tubeDownloadHost(inPane = true)
+                loading -> Box(
+                    Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        color = MhTubeAccent, strokeWidth = 2.dp,
+                    )
+                }
+                // Related videos off and no queue: the pane keeps
+                // its place and rests on the comments, or the
+                // description when there are none to show (Flow).
+                !TubeSettingsStore.showRelatedVideos &&
+                    playlistQueue == null -> {
+                    if (commentsToken != null || comments.isNotEmpty() ||
+                        commentsFailed || commentCountText != null
+                    ) {
+                        tubeCommentsHost(inPane = true)
+                    } else {
+                        tubeDescriptionHost(inPane = true)
+                    }
+                }
+                else -> LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding =
                         androidx.compose.foundation.layout.PaddingValues(
@@ -5988,21 +6072,40 @@ private fun TubeChapterPill(
 private fun TubeChaptersSheet(
     chapters: List<TubeChapter>,
     positionMs: Long,
+    inPane: Boolean = false,
     onPick: (TubeChapter) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val current = chapters.lastOrNull { positionMs >= it.startSeconds * 1000 }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MhBg,
-    ) {
-        Text(
-            "Chapters", color = MhTextPrimary, fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
-        LazyColumn(Modifier.fillMaxWidth()) {
+    // One content, two hosts (Flow): a bottom sheet on the small
+    // screen, the supporting pane itself in the wide layout.
+    val content: @Composable () -> Unit = {
+        Column(if (inPane) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Chapters", color = MhTextPrimary, fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+            )
+            if (inPane) {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape)
+                        .clickable { onDismiss() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+        }
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
             items(chapters) { chapter ->
                 Row(
                     Modifier
@@ -6049,6 +6152,16 @@ private fun TubeChaptersSheet(
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
+        }
+    }
+    if (inPane) {
+        content()
+    } else {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MhBg,
+        ) { content() }
     }
 }
 
@@ -6426,6 +6539,7 @@ private fun TubeCommentsSheet(
     onOpenChannel: (channelId: String, name: String) -> Unit,
     onDismiss: () -> Unit,
     inFullscreenPanel: Boolean = false,
+    inPane: Boolean = false,
 ) {
     val visible = remember(comments, sort, durationMs) {
         when (sort) {
@@ -6489,12 +6603,13 @@ private fun TubeCommentsSheet(
         }
     }
 
-    // One content, two hosts (Flow): the small screen raises it as a
-    // bottom sheet; fullscreen slides it in as the right drawer so
-    // the video stays visible beside it.
+    // One content, three hosts (Flow): the small screen raises it
+    // as a bottom sheet; fullscreen slides it in as the right
+    // drawer; the wide layout stands it in the supporting pane —
+    // either way the video stays visible beside it.
     val content: @Composable () -> Unit = {
         Column(
-            if (inFullscreenPanel) {
+            if (inFullscreenPanel || inPane) {
                 Modifier.fillMaxSize()
             } else {
                 Modifier.fillMaxWidth().heightIn(max = 640.dp)
@@ -6698,7 +6813,7 @@ private fun TubeCommentsSheet(
                 else -> {
                     LazyColumn(
                         state = listState,
-                        modifier = if (inFullscreenPanel) {
+                        modifier = if (inFullscreenPanel || inPane) {
                             Modifier.fillMaxWidth().weight(1f)
                         } else {
                             Modifier.fillMaxWidth().heightIn(max = 460.dp)
@@ -6811,7 +6926,9 @@ private fun TubeCommentsSheet(
             }
         }
     }
-    if (inFullscreenPanel) {
+    if (inPane) {
+        content()
+    } else if (inFullscreenPanel) {
         TubeFullscreenDrawer(onDismiss) { content() }
     } else {
         ModalBottomSheet(
@@ -7243,6 +7360,7 @@ private fun TubeDescriptionSheet(
     likeCountText: String?,
     description: String,
     inFullscreenPanel: Boolean,
+    inPane: Boolean = false,
     onSeekMs: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -7254,7 +7372,7 @@ private fun TubeDescriptionSheet(
     val scope = rememberCoroutineScope()
     val content: @Composable () -> Unit = {
         Column(
-            if (inFullscreenPanel) {
+            if (inFullscreenPanel || inPane) {
                 Modifier.fillMaxSize()
             } else {
                 Modifier.fillMaxWidth().heightIn(max = 640.dp)
@@ -7415,7 +7533,9 @@ private fun TubeDescriptionSheet(
             }
         }
     }
-    if (inFullscreenPanel) {
+    if (inPane) {
+        content()
+    } else if (inFullscreenPanel) {
         TubeFullscreenDrawer(onDismiss) { content() }
     } else {
         ModalBottomSheet(
