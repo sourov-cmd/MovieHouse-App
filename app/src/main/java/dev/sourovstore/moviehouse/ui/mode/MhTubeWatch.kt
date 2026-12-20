@@ -151,7 +151,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -8616,7 +8615,6 @@ private fun tubeOpenTranslator(context: Context, text: String) {
  * rides the motion scheme's default spatial spring, closing the
  * fast one. A tap on the video side or Back closes it too.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TubeFullscreenDrawer(
     onDismiss: () -> Unit,
@@ -8631,8 +8629,15 @@ private fun TubeFullscreenDrawer(
         val drawerWidthPx = with(density) { drawerWidth.toPx() }
         val offsetPx = remember { Animatable(drawerWidthPx) }
         val scope = rememberCoroutineScope()
-        val openSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-        val closeSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+        // Flow's expressive motion scheme springs at their published
+        // values (default spatial 0.8/380, fast spatial 0.6/800);
+        // our stable Material3 has no motionScheme API yet.
+        val openSpec = androidx.compose.animation.core.spring<Float>(
+            dampingRatio = 0.8f, stiffness = 380f,
+        )
+        val closeSpec = androidx.compose.animation.core.spring<Float>(
+            dampingRatio = 0.6f, stiffness = 800f,
+        )
         LaunchedEffect(drawerWidthPx) {
             offsetPx.updateBounds(0f, drawerWidthPx)
             offsetPx.animateTo(0f, openSpec)
@@ -9524,7 +9529,6 @@ private fun tubeDescriptionText(description: String) = buildAnnotatedString {
  */
 @OptIn(
     ExperimentalMaterial3Api::class,
-    ExperimentalMaterial3ExpressiveApi::class,
 )
 @Composable
 private fun TubeTranscriptSheet(
@@ -9880,7 +9884,14 @@ private fun TubeTranscriptSheet(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 },
-                                shapes = FilterChipDefaults.shapes(),
+                                // ChipsTokens corners: 12dp, full
+                                // when selected (pressed 8dp morph
+                                // needs the expressive shapes API).
+                                shape = if (selectedTrack != null) {
+                                    CircleShape
+                                } else {
+                                    RoundedCornerShape(12.dp)
+                                },
                                 trailingIcon = {
                                     Icon(
                                         imageVector =
