@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,6 +45,27 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.automirrored.outlined.ManageSearch
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Spa
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.WorkHistory
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DragIndicator
@@ -86,6 +108,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -211,6 +236,9 @@ fun TubeSettingsScreen(
     }
     // The open sub-page, kept across rotation like the shell's tab.
     var pageName by rememberSaveable { mutableStateOf(TubeSettingsPage.INDEX.name) }
+    // The settings search words (Flow's pill over the index).
+    var settingsQuery by rememberSaveable { mutableStateOf("") }
+    var deepFlowDurationOpen by rememberSaveable { mutableStateOf(false) }
     // Which Language & region picker stands open, if any.
     var languagePickerOpen by rememberSaveable { mutableStateOf(false) }
     var regionPickerOpen by rememberSaveable { mutableStateOf(false) }
@@ -291,99 +319,281 @@ fun TubeSettingsScreen(
 
         when (page) {
             TubeSettingsPage.INDEX -> {
-                TubeSettingsSection("Personalisation")
-                TubeSettingsNavRow(
-                    title = "Your topics",
-                    body = TubeTopics.inOrder(TubeOnboardingStore.topics)
-                        .joinToString(", ") { it.label }
-                        .ifBlank { "No topics picked — they sit as chips on your Home feed." },
-                    onTap = onOpenTopics,
+                // Flow's settings home: search pill, Your taste card,
+                // then grouped card rows (own code, Flow measures).
+                TubeSettingsSearchPill(
+                    query = settingsQuery,
+                    onQueryChange = { settingsQuery = it },
                 )
-
-                TubeSettingsSection("Settings")
-                TubeSettingsNavRow(
-                    title = "Playback & quality",
-                    body = "Quality ${TubeSettingsStore.preferredQuality}, " +
-                        "speed ${TubeSettingsStore.speedLabel(TubeSettingsStore.playbackSpeed)}, " +
-                        "autoplay ${if (TubeSettingsStore.autoplayNext) "on" else "off"}, " +
-                        "crossfade ${TubeSettingsStore.crossfade.lowercase()}, " +
-                        "background play, picture in picture, equalizer.",
-                    onTap = { pageName = TubeSettingsPage.PLAYBACK.name },
+                if (settingsQuery.isBlank()) {
+                    TubeSettingsTasteCard(onTap = onOpenTopics)
+                }
+                TubeSettingsIndexGroup(
+                    header = "MH Tube Engine",
+                    query = settingsQuery,
+                    footer = "Long-press the MH Tube logo or name on Home to switch Deep Flow",
+                    rows = listOf(
+                        TubeSettingsIndexRow("deep flow mode pause learning search history privacy") { shape ->
+                            TubeSettingsCardSwitchRow(
+                                title = "Deep Flow Mode",
+                                body = TubeSettingsStore.deepFlowStatusLine()
+                                    ?: "Pause learning and search history",
+                                icon = Icons.Outlined.VisibilityOff,
+                                shape = shape,
+                                checked = TubeSettingsStore.deepFlowActive,
+                                onChange = { TubeSettingsStore.setDeepFlow(it) },
+                            )
+                        },
+                        TubeSettingsIndexRow("auto-disable after duration pause timer hours") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Auto-disable after",
+                                body = TubeDeepFlow.durationLabel(
+                                    TubeSettingsStore.deepFlowExpireHours,
+                                ),
+                                icon = Icons.Outlined.Timer,
+                                shape = shape,
+                                onTap = { deepFlowDurationOpen = true },
+                            )
+                        },
+                        TubeSettingsIndexRow("save to watch history deep flow") { shape ->
+                            TubeSettingsCardSwitchRow(
+                                title = "Save to watch history",
+                                body = "Keep watch history without teaching recommendations",
+                                icon = Icons.Outlined.WorkHistory,
+                                shape = shape,
+                                checked = TubeSettingsStore.deepFlowSaveHistory,
+                                onChange = { TubeSettingsStore.setDeepFlowSaveHistory(it) },
+                            )
+                        },
+                        TubeSettingsIndexRow("scrobble during deep flow last.fm libre.fm listenbrainz") { shape ->
+                            TubeSettingsCardSwitchRow(
+                                title = "Scrobble during Deep Flow",
+                                body = "Keep sending listens to Last.fm, Libre.fm and ListenBrainz",
+                                icon = Icons.Outlined.CloudUpload,
+                                shape = shape,
+                                checked = TubeSettingsStore.deepFlowScrobble,
+                                onChange = { TubeSettingsStore.setDeepFlowScrobble(it) },
+                            )
+                        },
+                        TubeSettingsIndexRow("show on search deep flow switch recent searches") { shape ->
+                            TubeSettingsCardSwitchRow(
+                                title = "Show on search",
+                                body = "A Deep Flow switch above recent searches",
+                                icon = Icons.AutoMirrored.Outlined.ManageSearch,
+                                shape = shape,
+                                checked = TubeSettingsStore.deepFlowOnSearch,
+                                onChange = { TubeSettingsStore.setDeepFlowOnSearch(it) },
+                            )
+                        },
+                        TubeSettingsIndexRow("interests blocked topics you follow hide your topics") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Interests & blocked topics",
+                                body = "Topics you follow and topics you hide",
+                                icon = Icons.Outlined.FilterAlt,
+                                shape = shape,
+                                onTap = onOpenTopics,
+                            )
+                        },
+                    ),
                 )
-                TubeSettingsNavRow(
-                    title = "Appearance & navigation",
-                    body = "Bottom-bar labels ${TubeSettingsStore.navLabels.lowercase()}, " +
-                        "Shorts tab ${if (TubeSettingsStore.effectiveShortsTab) "shown" else "hidden"}, " +
-                        "Music tab ${if (TubeSettingsStore.showMusicTab) "shown" else "hidden"}.",
-                    onTap = { pageName = TubeSettingsPage.APPEARANCE.name },
+                TubeSettingsIndexGroup(
+                    header = "Look & feel",
+                    query = settingsQuery,
+                    rows = listOf(
+                        TubeSettingsIndexRow("appearance navigation theme app icon layout navigation bar labels tabs") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Appearance & navigation",
+                                body = "Theme, app icon, layout and navigation bar",
+                                icon = Icons.Outlined.Palette,
+                                shape = shape,
+                                onTap = { pageName = TubeSettingsPage.APPEARANCE.name },
+                            )
+                        },
+                        TubeSettingsIndexRow("language region app language content language country translate") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Language & region",
+                                body = "App language, content language and country",
+                                icon = Icons.Outlined.Language,
+                                shape = shape,
+                                onTap = { pageName = TubeSettingsPage.LANGUAGE_REGION.name },
+                            )
+                        },
+                        TubeSettingsIndexRow("font subtitles caption text size weight") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Font & subtitles",
+                                body = "Subtitle text ${TubeSettingsStore.captionTextSize.lowercase()}, " +
+                                    "${TubeSettingsStore.captionWeight.lowercase()} weight, " +
+                                    "dark band ${if (TubeSettingsStore.captionBackground) "on" else "off"}.",
+                                icon = Icons.Outlined.TextFields,
+                                shape = shape,
+                                onTap = { pageName = TubeSettingsPage.FONT.name },
+                            )
+                        },
+                        TubeSettingsIndexRow("player appearance controls hide fullscreen landscape buttons") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Player appearance",
+                                body = "Controls hide after " +
+                                    "${TubeSettingsStore.controlsAutoHide.lowercase()}, " +
+                                    "fullscreen landscape " +
+                                    "${if (TubeSettingsStore.fullscreenLandscape) "on" else "off"}.",
+                                icon = Icons.Outlined.Tune,
+                                shape = shape,
+                                onTap = { pageName = TubeSettingsPage.PLAYER_APPEARANCE.name },
+                            )
+                        },
+                    ),
                 )
-                TubeSettingsNavRow(
-                    title = "Font & subtitles",
-                    body = "Subtitle text ${TubeSettingsStore.captionTextSize.lowercase()}, " +
-                        "${TubeSettingsStore.captionWeight.lowercase()} weight, " +
-                        "dark band ${if (TubeSettingsStore.captionBackground) "on" else "off"}.",
-                    onTap = { pageName = TubeSettingsPage.FONT.name },
+                TubeSettingsIndexGroup(
+                    header = "Watching",
+                    query = settingsQuery,
+                    rows = listOf(
+                        TubeSettingsIndexRow("playback quality autoplay gestures captions player buttons sponsorblock dearrow dislike scrobbling equalizer speed background picture in picture") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Playback & quality",
+                                body = "Autoplay, gestures, captions and player buttons",
+                                icon = Icons.Outlined.PlayCircle,
+                                shape = shape,
+                                onTap = { pageName = TubeSettingsPage.PLAYBACK.name },
+                            )
+                        },
+                        TubeSettingsIndexRow("content home subscriptions shorts notes hide feed watched") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Content",
+                                body = "Home, subscriptions, Shorts and notes",
+                                icon = Icons.Outlined.ViewAgenda,
+                                shape = shape,
+                                onTap = { pageName = TubeSettingsPage.CONTENT.name },
+                            )
+                        },
+                    ),
                 )
-                TubeSettingsNavRow(
-                    title = "Player appearance",
-                    body = "Controls hide after " +
-                        "${TubeSettingsStore.controlsAutoHide.lowercase()}, " +
-                        "fullscreen landscape " +
-                        "${if (TubeSettingsStore.fullscreenLandscape) "on" else "off"}.",
-                    onTap = { pageName = TubeSettingsPage.PLAYER_APPEARANCE.name },
+                TubeSettingsIndexGroup(
+                    header = "Your data",
+                    query = settingsQuery,
+                    rows = listOf(
+                        TubeSettingsIndexRow("history privacy search history suggestions clear likes follows recap") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "History & privacy",
+                                body = "Search history and suggestions",
+                                icon = Icons.Outlined.History,
+                                shape = shape,
+                                onTap = { pageName = TubeSettingsPage.HISTORY.name },
+                            )
+                        },
+                        TubeSettingsIndexRow("downloads download locations defaults media cache folder") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Downloads",
+                                body = "Download locations, defaults and media cache",
+                                icon = Icons.Outlined.Download,
+                                shape = shape,
+                                onTap = { pageName = TubeSettingsPage.DOWNLOADS.name },
+                            )
+                        },
+                        TubeSettingsIndexRow("sync devices library history profile another device") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Sync",
+                                body = "Keep library, history & profile in sync across your devices, end-to-end encrypted",
+                                icon = Icons.Outlined.Devices,
+                                shape = shape,
+                                onTap = onOpenSync,
+                            )
+                        },
+                    ),
                 )
-                TubeSettingsNavRow(
-                    title = "Content",
-                    body = contentSummary(),
-                    onTap = { pageName = TubeSettingsPage.CONTENT.name },
+                TubeSettingsIndexGroup(
+                    header = "System",
+                    query = settingsQuery,
+                    rows = listOf(
+                        TubeSettingsIndexRow("notifications new upload notices control which notifications") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Notifications",
+                                body = "Control which notifications MH Tube can send",
+                                icon = Icons.Outlined.NotificationsNone,
+                                shape = shape,
+                                onTap = { pageName = TubeSettingsPage.NOTIFICATIONS.name },
+                            )
+                        },
+                    ),
                 )
-                TubeSettingsNavRow(
-                    title = "Language & region",
-                    body = "Content language " +
-                        "${tubeContentLanguageLabel(TubeSettingsStore.contentLanguage).lowercase()}, " +
-                        "content country " +
-                        "${tubeRegionName(TubeSettingsStore.trendingRegion)}, " +
-                        "original titles " +
-                        "${if (TubeSettingsStore.originalTitles) "on" else "off"}.",
-                    onTap = { pageName = TubeSettingsPage.LANGUAGE_REGION.name },
+                TubeSettingsIndexGroup(
+                    header = "About",
+                    query = settingsQuery,
+                    rows = listOf(
+                        TubeSettingsIndexRow("about mh tube version licence links") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "About MH Tube",
+                                body = "Version, licence and links",
+                                icon = Icons.Outlined.Info,
+                                shape = shape,
+                                onTap = { pageName = TubeSettingsPage.ABOUT.name },
+                            )
+                        },
+                        TubeSettingsIndexRow("crash report diagnostics error logs") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Crash report",
+                                body = "View error logs and crash reports",
+                                icon = Icons.Outlined.BugReport,
+                                shape = shape,
+                                onTap = { pageName = TubeSettingsPage.CRASH.name },
+                            )
+                        },
+                    ),
                 )
-                TubeSettingsNavRow(
-                    title = "Downloads",
-                    body = "Video download location: " +
-                        "${TubeDownloadLocation.label(context)}.",
-                    onTap = { pageName = TubeSettingsPage.DOWNLOADS.name },
-                )
-                TubeSettingsNavRow(
-                    title = "History & privacy",
-                    body = "Watch history ${if (TubeSettingsStore.saveHistory) "saved" else "not saved"} " +
-                        "(${TubeHistoryStore.history.size} videos), likes, follows, recap stats.",
-                    onTap = { pageName = TubeSettingsPage.HISTORY.name },
-                )
-                TubeSettingsNavRow(
-                    title = "Notifications",
-                    body = "New upload notices ${if (TubeSettingsStore.notifyUploads) "on" else "off"} " +
-                        "(${TubeNotificationStore.notifications.size} notifications).",
-                    onTap = { pageName = TubeSettingsPage.NOTIFICATIONS.name },
-                )
-                TubeSettingsNavRow(
-                    title = "Sync",
-                    body = "Copy your follows, history, playlists, notes and more to another device.",
-                    onTap = onOpenSync,
-                )
-                TubeSettingsNavRow(
-                    title = "About MH Tube",
-                    body = "What MH Tube is, and where its lists are kept.",
-                    onTap = { pageName = TubeSettingsPage.ABOUT.name },
-                )
-                TubeSettingsNavRow(
-                    title = "Crash report",
-                    body = if (CrashTrap.lastCrash(context) != null) {
-                        "The newest crash on this device — read it, copy it or share it."
-                    } else {
-                        "No crash report on this device."
-                    },
-                    onTap = { pageName = TubeSettingsPage.CRASH.name },
-                )
+                if (deepFlowDurationOpen) {
+                    AlertDialog(
+                        onDismissRequest = { deepFlowDurationOpen = false },
+                        containerColor = MhCard,
+                        title = {
+                            Text(
+                                "Pause Duration",
+                                color = MhTextPrimary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        },
+                        text = {
+                            Column {
+                                Text(
+                                    "How long should learning stay paused?",
+                                    color = MhTextSecondary,
+                                    fontSize = 14.sp,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                TubeDeepFlow.DURATIONS.forEach { hours ->
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                TubeSettingsStore.setDeepFlowExpireHours(hours)
+                                                deepFlowDurationOpen = false
+                                            }
+                                            .padding(vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            TubeDeepFlow.durationLabel(hours),
+                                            color = MhTextPrimary,
+                                            fontSize = 15.sp,
+                                        )
+                                        Spacer(Modifier.weight(1f))
+                                        if (hours == TubeSettingsStore.deepFlowExpireHours) {
+                                            Icon(
+                                                Icons.Filled.Check,
+                                                contentDescription = null,
+                                                tint = MhTubeAccent,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { deepFlowDurationOpen = false }) {
+                                Text("Close", color = MhTubeAccent)
+                            }
+                        },
+                    )
+                }
             }
 
             TubeSettingsPage.PLAYBACK -> {
@@ -1565,45 +1775,6 @@ fun TubeSettingsScreen(
             }
 
             TubeSettingsPage.HISTORY -> {
-                TubeSettingsSwitchRow(
-                    title = "Deep Flow Mode",
-                    body = TubeSettingsStore.deepFlowStatusLine()
-                        ?: "Pause learning and search history",
-                    checked = TubeSettingsStore.deepFlowActive,
-                    onChange = { TubeSettingsStore.setDeepFlow(it) },
-                )
-                TubeSettingsChoiceRow(
-                    title = "Auto-disable after",
-                    body = "Learning resumes automatically after " +
-                        TubeDeepFlow.durationLabel(
-                            TubeSettingsStore.deepFlowExpireHours,
-                        ).lowercase() + ".",
-                    options = TubeDeepFlow.DURATIONS
-                        .map { TubeDeepFlow.durationLabel(it) },
-                    selected = TubeDeepFlow.durationLabel(
-                        TubeSettingsStore.deepFlowExpireHours,
-                    ),
-                    onPick = { label ->
-                        TubeDeepFlow.DURATIONS
-                            .firstOrNull {
-                                TubeDeepFlow
-                                    .durationLabel(it) == label
-                            }
-                            ?.let { TubeSettingsStore.setDeepFlowExpireHours(it) }
-                    },
-                )
-                TubeSettingsSwitchRow(
-                    title = "Save to watch history",
-                    body = "Keep watch history without teaching recommendations.",
-                    checked = TubeSettingsStore.deepFlowSaveHistory,
-                    onChange = { TubeSettingsStore.setDeepFlowSaveHistory(it) },
-                )
-                TubeSettingsSwitchRow(
-                    title = "Show on search",
-                    body = "A Deep Flow switch above recent searches.",
-                    checked = TubeSettingsStore.deepFlowOnSearch,
-                    onChange = { TubeSettingsStore.setDeepFlowOnSearch(it) },
-                )
                 TubeSettingsSwitchRow(
                     title = "Save watch history",
                     body = "Videos and songs you open appear in the Library tab, " +
@@ -3142,6 +3313,289 @@ private fun TubeSpeedPresetEditor() {
                 Icon(Icons.Filled.Add, contentDescription = "Add preset")
             }
         }
+    }
+}
+
+/** One index row: its search words, and the card row in its group shape. */
+private class TubeSettingsIndexRow(
+    val keywords: String,
+    val content: @Composable (Shape) -> Unit,
+)
+
+/** Flow's segmented group shape: outer rows carry the big corners. */
+private fun tubeSettingsGroupShape(index: Int, count: Int): Shape {
+    val outer = 24.dp
+    val inner = 4.dp
+    return RoundedCornerShape(
+        topStart = if (index == 0) outer else inner,
+        topEnd = if (index == 0) outer else inner,
+        bottomStart = if (index == count - 1) outer else inner,
+        bottomEnd = if (index == count - 1) outer else inner,
+    )
+}
+
+/**
+ * One settings-home group like Flow's: red header, card rows with a
+ * small gap, an optional footnote. Rows the search words leave out
+ * take the header with them when none are left.
+ */
+@Composable
+private fun TubeSettingsIndexGroup(
+    header: String,
+    query: String,
+    rows: List<TubeSettingsIndexRow>,
+    footer: String? = null,
+) {
+    val words = query.trim().lowercase()
+    val shown = if (words.isBlank()) {
+        rows
+    } else {
+        rows.filter { row ->
+            words.split(" ").all { it.isBlank() || it in row.keywords }
+        }
+    }
+    if (shown.isEmpty()) return
+    Text(
+        text = header,
+        color = MhTubeAccent,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 32.dp, end = 16.dp, top = 26.dp, bottom = 4.dp),
+    )
+    Column(
+        Modifier.padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        shown.forEachIndexed { index, row ->
+            row.content(tubeSettingsGroupShape(index, shown.size))
+        }
+    }
+    if (footer != null && words.isBlank()) {
+        Text(
+            text = footer,
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+            modifier = Modifier.padding(start = 32.dp, end = 16.dp, top = 8.dp),
+        )
+    }
+}
+
+/** A card row that opens a page: icon, title, one line, chevron. */
+@Composable
+private fun TubeSettingsCardNavRow(
+    title: String,
+    body: String,
+    icon: ImageVector,
+    shape: Shape,
+    onTap: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MhCard)
+            .clickable { onTap() }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = MhTextSecondary, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(text = title, color = MhTextPrimary, fontSize = 16.sp)
+            Text(
+                text = body,
+                color = MhTextSecondary,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = MhTextSecondary,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/** A card row whose whole width toggles its switch, like Flow's. */
+@Composable
+private fun TubeSettingsCardSwitchRow(
+    title: String,
+    body: String,
+    icon: ImageVector,
+    shape: Shape,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MhCard)
+            .clickable { onChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = MhTextSecondary, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(text = title, color = MhTextPrimary, fontSize = 16.sp)
+            Text(
+                text = body,
+                color = MhTextSecondary,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = MhTubeAccent,
+                checkedThumbColor = Color.White,
+            ),
+            thumbContent = {
+                Icon(
+                    imageVector = if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                )
+            },
+        )
+    }
+}
+
+/** Flow's search pill over the settings index, filtering its rows. */
+@Composable
+private fun TubeSettingsSearchPill(
+    query: String,
+    onQueryChange: (String) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 8.dp)
+            .height(56.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(MhCard)
+            .padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Outlined.Search,
+            contentDescription = null,
+            tint = MhTextSecondary,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) {
+                Text(
+                    text = "Search settings...",
+                    color = MhTextSecondary,
+                    fontSize = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(
+                    color = MhTextPrimary,
+                    fontSize = 16.sp,
+                ),
+                cursorBrush = SolidColor(MhTubeAccent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = "Clear",
+                    tint = MhTextSecondary,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The Your taste card, Flow's shape: emblem, red label, a title and
+ * one honest line. MH Tube has no persona engine, so the card says
+ * what the viewer picked and opens the topics picker.
+ */
+@Composable
+private fun TubeSettingsTasteCard(onTap: () -> Unit) {
+    val topics = TubeTopics.inOrder(TubeOnboardingStore.topics)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(MhCard)
+            .clickable { onTap() }
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Box(
+            Modifier
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(MhTubeAccent.copy(alpha = 0.25f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.Spa,
+                contentDescription = null,
+                tint = MhTubeAccent,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "Your taste",
+                color = MhTubeAccent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = if (topics.isEmpty()) {
+                    "Just getting started"
+                } else {
+                    topics.take(2).joinToString(" & ") { it.label }
+                },
+                color = MhTextPrimary,
+                fontSize = 22.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (topics.isEmpty()) {
+                    "No topics picked yet. Your profile is still forming."
+                } else {
+                    "Picked topics sit as chips on your Home feed."
+                },
+                color = MhTextSecondary,
+                fontSize = 14.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = MhTextSecondary,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 

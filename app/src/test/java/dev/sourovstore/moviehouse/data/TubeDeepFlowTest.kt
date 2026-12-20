@@ -55,6 +55,9 @@ class TubeDeepFlowTest {
         assertFalse(
             TubeDeepFlow.allowsWatchHistory(false, deepFlowActive = false, saveDuringDeepFlow = true),
         )
+        assertFalse(TubeDeepFlow.allowsScrobble(deepFlowActive = true, scrobbleDuringDeepFlow = false))
+        assertTrue(TubeDeepFlow.allowsScrobble(deepFlowActive = true, scrobbleDuringDeepFlow = true))
+        assertTrue(TubeDeepFlow.allowsScrobble(deepFlowActive = false, scrobbleDuringDeepFlow = false))
     }
 
     @Test

@@ -19,6 +19,8 @@ import androidx.compose.material3.Icon
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -154,6 +156,7 @@ private fun TubeTab.emptyBody(): String = when (this) {
     TubeTab.LIBRARY -> "History, playlists and downloads will live here once the video feed connects."
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MhTubeShellScreen(
     topInset: Dp,
@@ -323,14 +326,32 @@ fun MhTubeShellScreen(
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(30.dp)) { MhTubeLogoMark(modifier = Modifier.fillMaxSize()) }
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "MH Tube",
-                    color = MhTextPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+                // Flow's hint in Settings: long-press the logo or
+                // name on Home to switch Deep Flow.
+                Row(
+                    Modifier.combinedClickable(
+                        onClick = {},
+                        onLongClick = {
+                            val next = !TubeSettingsStore.deepFlowActive
+                            TubeSettingsStore.setDeepFlow(next)
+                            android.widget.Toast.makeText(
+                                shellContext,
+                                if (next) "Deep Flow on" else "Deep Flow off",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(30.dp)) { MhTubeLogoMark(modifier = Modifier.fillMaxSize()) }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "MH Tube",
+                        color = MhTextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { searchOpen = true }) {
                     Icon(Icons.Filled.Search, contentDescription = "Search", tint = MhTextPrimary, modifier = Modifier.size(22.dp))

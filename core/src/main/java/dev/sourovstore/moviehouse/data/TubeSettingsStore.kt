@@ -214,6 +214,7 @@ object TubeSettingsStore {
     private val _deepFlowActivatedAt = mutableStateOf(0L)
     private val _deepFlowExpireHours = mutableStateOf(4)
     private val _deepFlowSaveHistory = mutableStateOf(false)
+    private val _deepFlowScrobble = mutableStateOf(false)
     private val _deepFlowOnSearch = mutableStateOf(false)
 
     /** The video quality a watch page opens with ("Auto" = best available). */
@@ -589,6 +590,9 @@ object TubeSettingsStore {
     /** Watch history is kept during Deep Flow too (Flow's default: off). */
     val deepFlowSaveHistory: Boolean get() = _deepFlowSaveHistory.value
 
+    /** Listens still scrobble during Deep Flow (Flow's default: off). */
+    val deepFlowScrobble: Boolean get() = _deepFlowScrobble.value
+
     /** A Deep Flow switch leads the Search panel (Flow's default: off). */
     val deepFlowOnSearch: Boolean get() = _deepFlowOnSearch.value
 
@@ -606,6 +610,10 @@ object TubeSettingsStore {
     fun allowsWatchHistory(): Boolean = TubeDeepFlow.allowsWatchHistory(
         saveHistory, deepFlowActive, _deepFlowSaveHistory.value,
     )
+
+    /** A listen may scrobble right now. */
+    fun allowsScrobble(): Boolean =
+        TubeDeepFlow.allowsScrobble(deepFlowActive, _deepFlowScrobble.value)
 
     /** Played seconds may teach the recap ledger right now. */
     fun allowsLearning(): Boolean =
@@ -1060,6 +1068,7 @@ object TubeSettingsStore {
         _deepFlowExpireHours.value = sp.getInt(K_DEEP_FLOW_EXPIRE_HOURS, 4)
             .takeIf { it in TubeDeepFlow.DURATIONS } ?: 4
         _deepFlowSaveHistory.value = sp.getBoolean(K_DEEP_FLOW_SAVE_HISTORY, false)
+        _deepFlowScrobble.value = sp.getBoolean(K_DEEP_FLOW_SCROBBLE, false)
         _deepFlowOnSearch.value = sp.getBoolean(K_DEEP_FLOW_ON_SEARCH, false)
     }
 
@@ -1862,6 +1871,11 @@ object TubeSettingsStore {
         if (::sp.isInitialized) sp.edit().putBoolean(K_DEEP_FLOW_SAVE_HISTORY, on).apply()
     }
 
+    fun setDeepFlowScrobble(on: Boolean) {
+        _deepFlowScrobble.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_DEEP_FLOW_SCROBBLE, on).apply()
+    }
+
     fun setDeepFlowOnSearch(on: Boolean) {
         _deepFlowOnSearch.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_DEEP_FLOW_ON_SEARCH, on).apply()
@@ -2538,6 +2552,7 @@ object TubeSettingsStore {
     private const val K_DEEP_FLOW_ACTIVATED_AT = "deep_flow_activated_at"
     private const val K_DEEP_FLOW_EXPIRE_HOURS = "deep_flow_expire_hours"
     private const val K_DEEP_FLOW_SAVE_HISTORY = "deep_flow_save_history"
+    private const val K_DEEP_FLOW_SCROBBLE = "deep_flow_scrobble"
     private const val K_DEEP_FLOW_ON_SEARCH = "deep_flow_on_search"
     private const val K_PLAYBACK_SPEED = "playback_speed"
     private const val K_BACKGROUND_PLAY = "background_play"

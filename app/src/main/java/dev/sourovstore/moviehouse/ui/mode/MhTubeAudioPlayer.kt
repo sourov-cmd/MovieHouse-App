@@ -881,6 +881,9 @@ fun TubeAudioMiniPlayer(
         scrobbleStartedAt = System.currentTimeMillis()
         scrobbleSent = false
         TubeScrobble.flushAsync()
+        if (!TubeSettingsStore.allowsScrobble()) {
+            return@LaunchedEffect
+        }
         if (!TubeSettingsStore.scrobbleNowPlaying) {
             return@LaunchedEffect
         }
@@ -934,6 +937,9 @@ fun TubeAudioMiniPlayer(
             return@LaunchedEffect
         }
         scrobbleSent = true
+        if (!TubeSettingsStore.allowsScrobble()) {
+            return@LaunchedEffect
+        }
         val artist = s.artist.removeSuffix(" - Topic").trim()
         if (artist.isBlank() || s.title.isBlank()) {
             return@LaunchedEffect

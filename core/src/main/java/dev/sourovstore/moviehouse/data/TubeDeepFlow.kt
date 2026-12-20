@@ -62,6 +62,10 @@ object TubeDeepFlow {
         saveDuringDeepFlow: Boolean,
     ): Boolean = saveHistory && (!deepFlowActive || saveDuringDeepFlow)
 
+    /** Listens scrobble during Deep Flow only when asked for separately. */
+    fun allowsScrobble(deepFlowActive: Boolean, scrobbleDuringDeepFlow: Boolean): Boolean =
+        !deepFlowActive || scrobbleDuringDeepFlow
+
     /** The recap ledger learns nothing while Deep Flow runs. */
     fun allowsLearning(saveHistory: Boolean, deepFlowActive: Boolean): Boolean =
         saveHistory && !deepFlowActive
