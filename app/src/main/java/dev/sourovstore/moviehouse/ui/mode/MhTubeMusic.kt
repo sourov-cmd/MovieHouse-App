@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.AddToQueue
@@ -1543,7 +1544,11 @@ internal fun TubeMusicSongRow(
                 Triple(song.album, "album", song.albumBrowseId?.takeIf { onOpenAlbum != null }),
                 Triple(song.durationText, null, null),
             ).mapNotNull { (text, tag, id) -> text?.let { Triple(it, tag, id) } }
-            if (segments.isNotEmpty()) {
+            val downloaded = remember(song.videoId) {
+                TubeDownloads.completedFor(context, song.videoId) != null
+            }
+            if (segments.isNotEmpty() || downloaded) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                 val annotated = buildAnnotatedString {
                     segments.forEachIndexed { i, (text, tag, id) ->
                         if (i > 0) append(" • ")
@@ -1578,6 +1583,19 @@ internal fun TubeMusicSongRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+                if (downloaded) {
+                    // Flow's downloaded badge: OfflinePin, 18dp,
+                    // accent, 8dp after the subtitle.
+                    Icon(
+                        Icons.Rounded.OfflinePin,
+                        contentDescription = "Downloaded",
+                        tint = highlight?.accent ?: MhTubeAccent,
+                        modifier = Modifier
+                            .padding(start = 8.dp)
+                            .size(18.dp),
+                    )
+                }
                 }
             }
         }
@@ -2490,4 +2508,5 @@ internal fun fmtMusicTime(ms: Long): String {
     val sec = s % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
+
 
