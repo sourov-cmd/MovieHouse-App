@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Button
@@ -38,6 +40,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -115,6 +118,7 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf("All") }
+    var playing by remember { mutableStateOf<TubeLocalFile?>(null) }
     var query by remember { mutableStateOf("") }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -254,17 +258,7 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                val intent = Intent(Intent.ACTION_VIEW)
-                                    .setDataAndType(
-                                        file.uri,
-                                        if (file.isVideo) "video/*" else "audio/*",
-                                    )
-                                    .addFlags(
-                                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                                    )
-                                runCatching { context.startActivity(intent) }
-                            }
+                            .clickable { playing = file }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -314,6 +308,71 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                 }
                 }
             }
+        }
+    }
+    playing?.let { file ->
+        TubeLocalPlayer(file = file, onClose = { playing = null })
+    }
+}
+
+/** In-app local playback (Flow): the file plays here, not outside. */
+@androidx.annotation.OptIn(
+    androidx.media3.common.util.UnstableApi::class,
+)
+@Composable
+private fun TubeLocalPlayer(file: TubeLocalFile, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val player = remember(file.uri) {
+        androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
+            .apply {
+                setMediaItem(
+                    androidx.media3.common.MediaItem.fromUri(file.uri),
+                )
+                prepare()
+                playWhenReady = true
+            }
+    }
+    DisposableEffect(player) {
+        onDispose { player.release() }
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MhBg)
+                .padding(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = file.title,
+                    color = MhTextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onClose) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = "Close",
+                        tint = MhTextPrimary,
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = { ctx ->
+                    androidx.media3.ui.PlayerView(ctx).apply {
+                        this.player = player
+                        useController = true
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(if (file.isVideo) 16f / 9f else 16f / 4f),
+            )
         }
     }
 }
@@ -413,3 +472,4 @@ private fun formatLocalDuration(ms: Long): String {
         "%d:%02d".format(minutes, seconds)
     }
 }
+
