@@ -126,8 +126,9 @@ import kotlinx.coroutines.launch
  *
  * - [TubeDownloadSheet]: the watch page's Download action, arranged as
  *   Flow's download sheet is (header card with folder and free space,
- *   Video tiles, codec row, Subtitles dropdown, Audio Only tiles, one
- *   red Download button). Every quality is offered with its estimated
+ *   Video tiles, codec row, Audio Track and Subtitles dropdowns,
+ *   Audio Only tiles, one red Download button). Every quality is
+ *   offered with its estimated
  *   size — muxed files, the taller adaptive pictures (saved with their
  *   companion sound), and the audio-only tracks. One copy per video: a
  *   new download replaces the saved copy.
@@ -144,10 +145,15 @@ import kotlinx.coroutines.launch
  * video and the folder its file goes to with the space left there, the
  * Video qualities as tiles three across (quality, approximate size,
  * HD/2K/4K badge), a codec row when the chosen height comes in more
- * than one codec, a Subtitles dropdown (Off or one of the video's
- * tracks; the language chosen last time opens selected, Flow's rule),
- * the Audio Only tracks as tiles two across, and one full-width red
- * Download button naming the choice.
+ * than one codec, an Audio Track dropdown when the video carries
+ * more than one track (it opens on the Preferred Audio Language's
+ * track, else the original, and the companion sound an adaptive
+ * picture downloads with is that track's), a Subtitles dropdown
+ * (Off or one of the video's tracks; the language chosen last time
+ * opens selected, Flow's rule), the Audio Only tracks as tiles two
+ * across (the original and the preferred track first, the rest
+ * behind Flow's All languages), and one full-width red Download
+ * button naming the choice.
  *
  * Every height the answer offers is listed, Flow's way: a muxed file
  * stands alone, a taller adaptive picture is saved with its companion
@@ -202,17 +208,51 @@ fun TubeDownloadSheet(
     }
     fun playsSmoothly(stream: TubeStream): Boolean =
         smoothItags == null || stream.itag in smoothItags!!
-    val companionBytes = remember(playback.videoId) {
-        TubeDownloads.companionStream(playback)?.let {
-            TubeDownloadRules.estimateBytes(it.bitrate, playback.lengthSeconds)
-        } ?: 0L
+    // The tracks a video download can pair with, Flow's order: the
+    // original first, then the dubs by their printed name. The row
+    // opens on the Preferred Audio Language's track when the video
+    // carries it, else the original — the same pick the engine
+    // makes when no sheet stands in front of it.
+    val audioTracks = remember(playback.videoId) {
+        playback.audioTracks(stable = false)
+            .sortedWith(
+                compareByDescending<dev.sourovstore.moviehouse.data.TubeAudioTrack> {
+                    it.isOriginal
+                }.thenBy { it.label.orEmpty().lowercase() },
+            )
     }
+    // The track the sheet opens on — also the one whose Audio Only
+    // tiles stand before All languages, as Flow keeps them.
+    val openingAudioTrackKey = remember(playback.videoId) {
+        playback.preferredAudioTrack(
+            stable = false,
+            preferredLanguage = TubeSettingsStore.preferredAudioLanguage,
+        )?.key ?: audioTracks.firstOrNull { it.isOriginal }?.key
+            ?: audioTracks.firstOrNull()?.key
+    }
+    var videoAudioTrackKey by remember(playback.videoId) {
+        mutableStateOf(openingAudioTrackKey)
+    }
+    val companion = remember(playback.videoId, videoAudioTrackKey) {
+        TubeDownloads.companionStream(playback, videoAudioTrackKey)
+    }
+    val companionBytes = companion?.let {
+        TubeDownloadRules.estimateBytes(it.bitrate, playback.lengthSeconds)
+    } ?: 0L
     fun tileBytes(stream: TubeStream): Long? =
         TubeDownloadRules.estimateBytes(stream.bitrate, playback.lengthSeconds)
             ?.plus(if (stream.isMuxed) 0L else companionBytes)
+    // Flow's audio ladder: the original track first, then the dubs
+    // by language, each highest bitrate first — a bitrate-first
+    // list would open on whichever dub sorted first.
     val audioStreams = remember(playback.videoId) {
-        playback.audioStreams.sortedByDescending { it.bitrate }
+        playback.audioStreams.sortedWith(
+            compareByDescending<TubeStream> { it.isOriginalAudio }
+                .thenBy { it.audioTrackLanguage.orEmpty().lowercase() }
+                .thenByDescending { it.bitrate },
+        )
     }
+    var allLanguages by remember(playback.videoId) { mutableStateOf(false) }
     // Opens on the tallest height up to the Download quality setting
     // (Flow's preselect; 720p until changed) — taller heights are one
     // tap away, not a surprise download.
@@ -482,6 +522,22 @@ fun TubeDownloadSheet(
                             }
                         }
                     }
+                    if (audioOnly == null && audioTracks.size > 1) {
+                        TubeDownloadDropdown(
+                            label = "Audio Track",
+                            value = audioTracks
+                                .firstOrNull { it.key == videoAudioTrackKey }
+                                ?.let { tubeDownloadTrackLabel(it) }.orEmpty(),
+                            options = audioTracks.map { track ->
+                                tubeDownloadTrackLabel(track) to {
+                                    videoAudioTrackKey = track.key
+                                }
+                            },
+                            modifier = Modifier.padding(
+                                start = 16.dp, end = 16.dp, top = 12.dp,
+                            ),
+                        )
+                    }
                     if (audioOnly == null && playback.captions.isNotEmpty()) {
                         TubeDownloadDropdown(
                             label = "Subtitles",
@@ -499,7 +555,19 @@ fun TubeDownloadSheet(
 
                 if (audioStreams.isNotEmpty()) {
                     TubeDownloadSectionHeader("Audio Only")
-                    TubeDownloadTileGrid(audioStreams, columns = 2) { stream, modifier ->
+                    // Before All languages, Flow shows the original
+                    // track's tiles and the preferred track's; a
+                    // tile picked from the full list stays shown.
+                    val primaryAudio = audioStreams.filter {
+                        it.isOriginalAudio ||
+                            it.audioTrackKey == openingAudioTrackKey
+                    }.ifEmpty { audioStreams }
+                    val shownAudio = if (allLanguages) {
+                        audioStreams
+                    } else {
+                        (primaryAudio + listOfNotNull(chosenAudio)).distinct()
+                    }
+                    TubeDownloadTileGrid(shownAudio, columns = 2) { stream, modifier ->
                         val size = sizeText(
                             TubeDownloadRules.estimateBytes(
                                 stream.bitrate, playback.lengthSeconds,
@@ -507,12 +575,24 @@ fun TubeDownloadSheet(
                         )
                         TubeDownloadTile(
                             title = tubeAudioTitle(stream),
-                            detail = size?.let { "~$it" },
+                            detail = listOfNotNull(
+                                size?.let { "~$it" },
+                                stream.audioTrackLanguage,
+                                "Dubbed".takeUnless { stream.isOriginalAudio },
+                            ).joinToString(" \u00b7 ").ifEmpty { null },
                             badge = null,
                             checked = stream == audioOnly,
                             onClick = { chosenAudio = stream },
                             modifier = modifier,
                         )
+                    }
+                    if (shownAudio.size < audioStreams.size) {
+                        TextButton(
+                            onClick = { allLanguages = true },
+                            modifier = Modifier.padding(start = 4.dp),
+                        ) {
+                            Text("All languages", color = MhTubeAccent)
+                        }
                     }
                 }
 
@@ -528,7 +608,10 @@ fun TubeDownloadSheet(
                     onClick = {
                         val stream = chosen
                         if (stream != null &&
-                            TubeDownloads.start(context, playback, stream) != null
+                            TubeDownloads.start(
+                                context, playback, stream,
+                                companionPick = companion,
+                            ) != null
                         ) {
                             if (stream.isAudioOnly || subtitleChoice == null) {
                                 TubeDownloads.clearSubtitle(context, playback.videoId)
@@ -744,6 +827,27 @@ private fun tubeCodecLabelFromMime(mimeType: String): String {
 }
 
 /** An audio tile's title: format and bitrate, as Flow prints them. */
+/**
+ * The Audio Track row's words, as Flow prints them: YouTube's own
+ * track name (which already says original on the original), else
+ * the language with the original named, else the original word
+ * alone when nothing names the track.
+ */
+private fun tubeDownloadTrackLabel(
+    track: dev.sourovstore.moviehouse.data.TubeAudioTrack,
+): String {
+    val label = track.label?.takeIf { it.isNotBlank() }
+        ?: track.language?.takeIf { it.isNotBlank() }
+        ?: return if (track.isOriginal) "Original" else "Audio Track"
+    return if (track.isOriginal &&
+        !label.contains("original", ignoreCase = true)
+    ) {
+        "$label \u00b7 original"
+    } else {
+        label
+    }
+}
+
 private fun tubeAudioTitle(stream: TubeStream): String {
     val mime = stream.mimeType.lowercase()
     val format = when {

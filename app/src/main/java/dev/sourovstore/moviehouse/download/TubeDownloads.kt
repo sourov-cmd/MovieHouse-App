@@ -16,6 +16,7 @@ import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import dev.sourovstore.moviehouse.data.TubeCaptionTrack
 import dev.sourovstore.moviehouse.data.TubeDownloadRules
 import dev.sourovstore.moviehouse.data.TubePlayback
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeStream
 import java.io.File
 import java.net.URL
@@ -68,11 +69,16 @@ object TubeDownloads {
         playback: TubePlayback,
         stream: TubeStream,
         collection: TubeCollectionRef? = null,
+        // The sound the download sheet picked for this picture
+        // (its Audio Track row); null takes the standing pick —
+        // the Preferred Audio Language's track, else the original.
+        companionPick: TubeStream? = null,
     ): String? {
         if (!stream.playable) return null
         val url = stream.url ?: return null
         val companion = if (!stream.isMuxed && !stream.isAudioOnly) {
-            companionStream(playback) ?: return null
+            companionPick?.takeIf { it.playable }
+                ?: companionStream(playback) ?: return null
         } else {
             null
         }
@@ -138,18 +144,35 @@ object TubeDownloads {
     }
 
     /**
-     * The companion sound for an adaptive picture: the best AAC track,
-     * because the pair is joined into one MP4 for the picked folder and
-     * Opus does not belong in MP4 (Flow picks AAC for its downloads the
-     * same way); the best track of any codec only when no AAC stands.
-     * The download sheet sizes its adaptive tiles with this same pick,
-     * so the size it prints is the size that downloads.
+     * The companion sound for an adaptive picture, as Flow picks it:
+     * the track the Preferred Audio Language names when the video
+     * carries it, else the original — a dub never wins by bitrate
+     * alone — and inside that track the best AAC copy, because the
+     * pair is joined into one MP4 for the picked folder and Opus
+     * does not belong in MP4; the track's best copy of any codec
+     * only when it has no AAC, so the language is never traded for
+     * the container. With [trackKey], that track (the download
+     * sheet's Audio Track row) instead of the standing pick. The
+     * sheet sizes its adaptive tiles with this same pick, so the
+     * size it prints is the size that downloads.
      */
-    fun companionStream(playback: TubePlayback): TubeStream? =
-        playback.audioStreams.filter { it.playable }
-            .filter { it.mimeType.contains("mp4a") }
+    fun companionStream(
+        playback: TubePlayback,
+        trackKey: String? = null,
+    ): TubeStream? {
+        val pool = if (trackKey != null) {
+            playback.audioStreams.filter { it.audioTrackKey == trackKey }
+                .ifEmpty { playback.audioStreams }
+        } else {
+            playback.preferredAudioPool(
+                stable = false,
+                preferredLanguage = TubeSettingsStore.preferredAudioLanguage,
+            )
+        }.filter { it.playable }
+        return pool.filter { it.mimeType.contains("mp4a") }
             .maxByOrNull { it.bitrate }
-            ?: playback.bestAudio?.takeIf { it.playable }
+            ?: pool.maxByOrNull { it.bitrate }
+    }
 
     /**
      * The active profile's Tube downloads, newest first — the Library
