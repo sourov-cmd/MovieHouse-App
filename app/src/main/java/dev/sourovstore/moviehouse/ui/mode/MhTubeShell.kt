@@ -9,11 +9,11 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.filled.Home
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.Icon
 
 import android.app.Activity
@@ -162,7 +162,7 @@ private fun TubeTab.emptyBody(): String = when (this) {
 internal fun TubeNotificationsButton(onClick: () -> Unit) {
     Box {
         IconButton(onClick = onClick) {
-            Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+            Icon(Icons.Outlined.Notifications, contentDescription = "Notifications", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
         }
         val unread = TubeNotificationStore.unreadCount
         if (unread > 0) {
@@ -463,9 +463,9 @@ fun MhTubeShellScreen(
                             imageVector = if (
                                 TubeSettingsStore.subsFullWidthView
                             ) {
-                                Icons.Filled.ViewList
+                                Icons.Rounded.ViewList
                             } else {
-                                Icons.Filled.GridView
+                                Icons.Rounded.GridView
                             },
                             contentDescription = "Toggle view mode",
                             tint = MhTextPrimary,
@@ -475,7 +475,7 @@ fun MhTubeShellScreen(
                 }
                 if (tab != TubeTab.LIBRARY) {
                     IconButton(onClick = { searchOpen = true }) {
-                        Icon(Icons.Filled.Search, contentDescription = "Search", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Outlined.Search, contentDescription = "Search", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
                     }
                 }
                 // The bell opens Notifications (queue step 5, fifteenth screen):
@@ -485,7 +485,7 @@ fun MhTubeShellScreen(
                 // ever the uploads found since the viewer last looked.
                 Box {
                     IconButton(onClick = onOpenNotifications) {
-                        Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Outlined.Notifications, contentDescription = "Notifications", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
                     }
                     val unread = TubeNotificationStore.unreadCount
                     if (unread > 0) {
@@ -514,7 +514,7 @@ fun MhTubeShellScreen(
                 // avatar menu holds Settings instead (Flow's rule).
                 if (tab != TubeTab.SUBSCRIPTIONS) {
                     IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
                     }
                 }
                 // Flow's arrangement ends the bar with the viewer's avatar;
