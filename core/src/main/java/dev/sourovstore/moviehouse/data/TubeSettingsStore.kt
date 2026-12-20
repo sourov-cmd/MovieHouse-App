@@ -70,6 +70,11 @@ object TubeSettingsStore {
     private val _aiListBlock = mutableStateOf(false)
     private val _aiListWarn = mutableStateOf(false)
     private val _aiMusicBlock = mutableStateOf(false)
+    private val _scrobbleNowPlaying = mutableStateOf(true)
+    private val _listenBrainzToken = mutableStateOf("")
+    private val _lastFmApiKey = mutableStateOf("")
+    private val _lastFmSecret = mutableStateOf("")
+    private val _lastFmSession = mutableStateOf("")
     private val _deArrowBadge = mutableStateOf(false)
     private val _deArrowRandomFrame = mutableStateOf(true)
     private val _deArrowThumbnailsOnly = mutableStateOf(false)
@@ -258,6 +263,15 @@ object TubeSettingsStore {
 
     /** Hide AiSList AI music artists (Flow's switch, off). */
     val aiMusicBlock: Boolean get() = _aiMusicBlock.value
+
+    /** Services see the song while it plays (Flow's, on). */
+    val scrobbleNowPlaying: Boolean
+        get() = _scrobbleNowPlaying.value
+
+    val listenBrainzToken: String get() = _listenBrainzToken.value
+    val lastFmApiKey: String get() = _lastFmApiKey.value
+    val lastFmSecret: String get() = _lastFmSecret.value
+    val lastFmSession: String get() = _lastFmSession.value
 
     /** A DeArrow badge on corrected thumbnails (Flow's, off). */
     val deArrowBadge: Boolean get() = _deArrowBadge.value
@@ -732,6 +746,16 @@ object TubeSettingsStore {
             sp.getBoolean(K_AI_LIST_WARN, false)
         _aiMusicBlock.value =
             sp.getBoolean(K_AI_MUSIC_BLOCK, false)
+        _scrobbleNowPlaying.value =
+            sp.getBoolean(K_SCROBBLE_NOW_PLAYING, true)
+        _listenBrainzToken.value =
+            sp.getString(K_LISTENBRAINZ_TOKEN, "") ?: ""
+        _lastFmApiKey.value =
+            sp.getString(K_LASTFM_API_KEY, "") ?: ""
+        _lastFmSecret.value =
+            sp.getString(K_LASTFM_SECRET, "") ?: ""
+        _lastFmSession.value =
+            sp.getString(K_LASTFM_SESSION, "") ?: ""
         _deArrowBadge.value =
             sp.getBoolean(K_DEARROW_BADGE, false)
         _deArrowRandomFrame.value =
@@ -1063,6 +1087,41 @@ object TubeSettingsStore {
             sp.edit()
                 .putString(K_PREFERRED_AUDIO_LANGUAGE, language)
                 .apply()
+        }
+    }
+
+    fun setScrobbleNowPlaying(on: Boolean) {
+        _scrobbleNowPlaying.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_SCROBBLE_NOW_PLAYING, on).apply()
+        }
+    }
+
+    fun setListenBrainzToken(value: String) {
+        _listenBrainzToken.value = value.trim()
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_LISTENBRAINZ_TOKEN, value.trim())
+                .apply()
+        }
+    }
+
+    fun setLastFmKeys(apiKey: String, secret: String) {
+        _lastFmApiKey.value = apiKey.trim()
+        _lastFmSecret.value = secret.trim()
+        _lastFmSession.value = ""
+        if (::sp.isInitialized) {
+            sp.edit()
+                .putString(K_LASTFM_API_KEY, apiKey.trim())
+                .putString(K_LASTFM_SECRET, secret.trim())
+                .putString(K_LASTFM_SESSION, "")
+                .apply()
+        }
+    }
+
+    fun setLastFmSession(value: String) {
+        _lastFmSession.value = value
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_LASTFM_SESSION, value).apply()
         }
     }
 
@@ -2209,6 +2268,11 @@ object TubeSettingsStore {
     private const val K_AI_LIST_BLOCK = "ai_list_block"
     private const val K_AI_LIST_WARN = "ai_list_warn"
     private const val K_AI_MUSIC_BLOCK = "ai_music_block"
+    private const val K_SCROBBLE_NOW_PLAYING = "scrobble_now_playing"
+    private const val K_LISTENBRAINZ_TOKEN = "listenbrainz_token"
+    private const val K_LASTFM_API_KEY = "lastfm_api_key"
+    private const val K_LASTFM_SECRET = "lastfm_secret"
+    private const val K_LASTFM_SESSION = "lastfm_session"
     private const val K_DEARROW_BADGE = "dearrow_badge"
     private const val K_DEARROW_RANDOM_FRAME = "dearrow_random_frame"
     private const val K_DEARROW_THUMBNAILS_ONLY =

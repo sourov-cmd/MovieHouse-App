@@ -227,6 +227,8 @@ fun TubeSettingsScreen(
         mutableStateOf(false)
     }
     var miniButtonsOpen by rememberSaveable { mutableStateOf(false) }
+    var listenBrainzOpen by rememberSaveable { mutableStateOf(false) }
+    var lastFmKeysOpen by rememberSaveable { mutableStateOf(false) }
     val page = TubeSettingsPage.entries.firstOrNull { it.name == pageName }
         ?: TubeSettingsPage.INDEX
 
@@ -558,6 +560,40 @@ fun TubeSettingsScreen(
                         },
                     )
                 }
+                TubeSettingsSwitchRow(
+                    title = "Show now playing",
+                    body = "Services see the song while it plays",
+                    checked = TubeSettingsStore.scrobbleNowPlaying,
+                    onChange = {
+                        TubeSettingsStore.setScrobbleNowPlaying(it)
+                    },
+                )
+                TubeSettingsNavRow(
+                    title = "ListenBrainz",
+                    body = if (
+                        TubeSettingsStore.listenBrainzToken.isBlank()
+                    ) {
+                        "Not signed in"
+                    } else {
+                        "Signed in"
+                    },
+                    onTap = { listenBrainzOpen = true },
+                )
+                TubeSettingsNavRow(
+                    title = "Last.fm",
+                    body = if (
+                        TubeSettingsStore.lastFmApiKey.isBlank()
+                    ) {
+                        "Add your own API key below to sign in"
+                    } else if (
+                        TubeSettingsStore.lastFmSession.isBlank()
+                    ) {
+                        "Not signed in"
+                    } else {
+                        "Signed in"
+                    },
+                    onTap = { lastFmKeysOpen = true },
+                )
                 TubeSettingsSwitchRow(
                     title = "Hide AI channels",
                     body = "Uses the community list AiSList",
@@ -1757,6 +1793,126 @@ fun TubeSettingsScreen(
             dismissButton = {
                 TextButton(
                     onClick = { sponsorUserIdOpen = false },
+                ) {
+                    Text("Cancel", color = MhTextPrimary)
+                }
+            },
+        )
+    }
+    if (listenBrainzOpen) {
+        var input by rememberSaveable {
+            mutableStateOf(TubeSettingsStore.listenBrainzToken)
+        }
+        AlertDialog(
+            onDismissRequest = { listenBrainzOpen = false },
+            containerColor = MhCard,
+            title = {
+                Text(
+                    "Sign in to ListenBrainz",
+                    color = MhTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement =
+                        Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        "Copy it from " +
+                            "listenbrainz.org/settings.",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                    )
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        label = { Text("User token") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        TubeSettingsStore
+                            .setListenBrainzToken(input)
+                        listenBrainzOpen = false
+                    },
+                ) {
+                    Text("Save", color = MhTextPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { listenBrainzOpen = false },
+                ) {
+                    Text("Cancel", color = MhTextPrimary)
+                }
+            },
+        )
+    }
+    if (lastFmKeysOpen) {
+        var keyInput by rememberSaveable {
+            mutableStateOf(TubeSettingsStore.lastFmApiKey)
+        }
+        var secretInput by rememberSaveable {
+            mutableStateOf(TubeSettingsStore.lastFmSecret)
+        }
+        AlertDialog(
+            onDismissRequest = { lastFmKeysOpen = false },
+            containerColor = MhCard,
+            title = {
+                Text(
+                    "Your Last.fm API key",
+                    color = MhTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement =
+                        Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        "Create one for free at " +
+                            "last.fm/api/account/create. " +
+                            "Changing it signs you out of Last.fm.",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                    )
+                    OutlinedTextField(
+                        value = keyInput,
+                        onValueChange = { keyInput = it },
+                        label = { Text("API key") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = secretInput,
+                        onValueChange = { secretInput = it },
+                        label = { Text("Shared secret") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        TubeSettingsStore.setLastFmKeys(
+                            keyInput, secretInput,
+                        )
+                        lastFmKeysOpen = false
+                    },
+                ) {
+                    Text("Save", color = MhTextPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { lastFmKeysOpen = false },
                 ) {
                     Text("Cancel", color = MhTextPrimary)
                 }
