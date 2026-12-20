@@ -59,6 +59,8 @@ object TubeSettingsStore {
     private val _videoNormalizeVolume = mutableStateOf(true)
     private val _stableVolume = mutableStateOf(false)
     private val _skipSilence = mutableStateOf(false)
+    private val _sponsorBlockEnabled = mutableStateOf(false)
+    private val _sponsorBlockSkipNotice = mutableStateOf(true)
     private val _musicNormalizeVolume = mutableStateOf(true)
     private val _musicAudioOffload = mutableStateOf(false)
     private val _animatedArtwork = mutableStateOf(false)
@@ -201,6 +203,13 @@ object TubeSettingsStore {
 
     /** Parts with no audio are skipped (Flow's Skip Silence, off). */
     val skipSilence: Boolean get() = _skipSilence.value
+
+    /** SponsorBlock segments are skipped (Flow's switch, off). */
+    val sponsorBlockEnabled: Boolean get() = _sponsorBlockEnabled.value
+
+    /** A message shows when a segment is skipped (Flow's, on). */
+    val sponsorBlockSkipNotice: Boolean
+        get() = _sponsorBlockSkipNotice.value
 
     /** Songs level to the loudness target (Flow's switch, on). */
     val musicNormalizeVolume: Boolean get() = _musicNormalizeVolume.value
@@ -588,6 +597,10 @@ object TubeSettingsStore {
             sp.getBoolean(K_VIDEO_NORMALIZE_VOLUME, true)
         _stableVolume.value = sp.getBoolean(K_STABLE_VOLUME, false)
         _skipSilence.value = sp.getBoolean(K_SKIP_SILENCE, false)
+        _sponsorBlockEnabled.value =
+            sp.getBoolean(K_SPONSOR_BLOCK, false)
+        _sponsorBlockSkipNotice.value =
+            sp.getBoolean(K_SPONSOR_BLOCK_NOTICE, true)
         _musicNormalizeVolume.value =
             sp.getBoolean(K_MUSIC_NORMALIZE_VOLUME, true)
         _musicAudioOffload.value =
@@ -835,6 +848,20 @@ object TubeSettingsStore {
         _skipSilence.value = on
         if (::sp.isInitialized) {
             sp.edit().putBoolean(K_SKIP_SILENCE, on).apply()
+        }
+    }
+
+    fun setSponsorBlockEnabled(on: Boolean) {
+        _sponsorBlockEnabled.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_SPONSOR_BLOCK, on).apply()
+        }
+    }
+
+    fun setSponsorBlockSkipNotice(on: Boolean) {
+        _sponsorBlockSkipNotice.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_SPONSOR_BLOCK_NOTICE, on).apply()
         }
     }
 
@@ -1740,6 +1767,9 @@ object TubeSettingsStore {
     private const val K_VIDEO_NORMALIZE_VOLUME = "video_normalize_volume"
     private const val K_STABLE_VOLUME = "stable_volume"
     private const val K_SKIP_SILENCE = "skip_silence"
+    private const val K_SPONSOR_BLOCK = "sponsor_block_enabled"
+    private const val K_SPONSOR_BLOCK_NOTICE =
+        "sb_skip_notice_enabled"
     private const val K_MUSIC_NORMALIZE_VOLUME = "music_normalize_volume"
     private const val K_MUSIC_AUDIO_OFFLOAD = "music_audio_offload"
     private const val K_ANIMATED_ARTWORK = "animated_artwork"

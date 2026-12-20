@@ -101,6 +101,7 @@ import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.SkipNext
@@ -196,6 +197,8 @@ import dev.sourovstore.moviehouse.data.TubeRelatedCollection
 import dev.sourovstore.moviehouse.data.tubePlaylistBadgeText
 import dev.sourovstore.moviehouse.data.TubeReactionStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.TubeSponsorBlock
+import dev.sourovstore.moviehouse.data.TubeSponsorSegment
 import dev.sourovstore.moviehouse.data.TubeShortsVisibility
 import dev.sourovstore.moviehouse.data.TubeTranslation
 import dev.sourovstore.moviehouse.data.TubeTranslationResult
@@ -1016,6 +1019,123 @@ fun TubeWatchScreen(
         }
     }
 
+    // SponsorBlock (Flow, off until switched on in Settings): the
+    // segments of this video, a per-video off switch from the
+    // settings panel, and the ones already acted on — reaching a
+    // segment skips it, rewinding before it arms it again, and
+    // turning it back on mid-segment leaves that segment alone.
+    var sponsorSegments by remember(videoId) {
+        mutableStateOf<List<TubeSponsorSegment>>(emptyList())
+    }
+    var sponsorOffForVideo by remember(videoId) { mutableStateOf(false) }
+    var sponsorMuted by remember(videoId) { mutableStateOf(false) }
+    val sponsorHandled = remember(videoId) { mutableSetOf<String>() }
+    LaunchedEffect(videoId, TubeSettingsStore.sponsorBlockEnabled) {
+        sponsorSegments = if (TubeSettingsStore.sponsorBlockEnabled) {
+            TubeSponsorBlock.segments(videoId)
+        } else {
+            emptyList()
+        }
+        if (!TubeSettingsStore.sponsorBlockEnabled) sponsorMuted = false
+    }
+    fun sponsorChainEnd(atSeconds: Float): Pair<Float, TubeSponsorSegment>? {
+        val auto = sponsorSegments.filter {
+            TubeSponsorBlock.skipsByItself(it) &&
+                it.uuid !in sponsorHandled
+        }
+        val hit = auto.firstOrNull {
+            atSeconds >= it.startSeconds && atSeconds < it.endSeconds
+        } ?: return null
+        var end = hit.endSeconds
+        var grew = true
+        while (grew) {
+            grew = false
+            for (seg in auto) {
+                if (seg.startSeconds <= end + 0.05f &&
+                    seg.endSeconds > end
+                ) {
+                    end = seg.endSeconds
+                    grew = true
+                }
+            }
+        }
+        return end to hit
+    }
+    fun sponsorSkipNotice(segment: TubeSponsorSegment) {
+        if (TubeSettingsStore.sponsorBlockSkipNotice) {
+            android.widget.Toast.makeText(
+                context,
+                "Skipped " + TubeSponsorBlock.label(segment.category),
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+    fun seekWithSponsor(targetMs: Long) {
+        if (TubeSettingsStore.sponsorBlockEnabled &&
+            !sponsorOffForVideo
+        ) {
+            val jump = sponsorChainEnd(targetMs / 1000f)
+            if (jump != null) {
+                sponsorSegments
+                    .filter {
+                        it.isRange &&
+                            it.startSeconds < jump.first &&
+                            it.endSeconds > targetMs / 1000f
+                    }
+                    .forEach { sponsorHandled += it.uuid }
+                player.seekTo((jump.first * 1000).toLong())
+                sponsorSkipNotice(jump.second)
+                return
+            }
+        }
+        player.seekTo(targetMs)
+    }
+    LaunchedEffect(
+        player, sponsorSegments, sponsorOffForVideo,
+        TubeSettingsStore.sponsorBlockEnabled,
+    ) {
+        if (!TubeSettingsStore.sponsorBlockEnabled ||
+            sponsorOffForVideo || sponsorSegments.isEmpty()
+        ) {
+            sponsorMuted = false
+            return@LaunchedEffect
+        }
+        while (true) {
+            if (player.isPlaying) {
+                val posSec = player.currentPosition / 1000f
+                sponsorSegments
+                    .filter { it.uuid in sponsorHandled }
+                    .filter {
+                        posSec < it.startSeconds - 1f ||
+                            (it.startSeconds < 1f &&
+                                posSec < it.startSeconds + 1f &&
+                                posSec < it.endSeconds - 3f)
+                    }
+                    .forEach { sponsorHandled -= it.uuid }
+                val jump = sponsorChainEnd(posSec)
+                if (jump != null) {
+                    sponsorSegments
+                        .filter {
+                            it.isRange &&
+                                it.startSeconds < jump.first &&
+                                it.endSeconds > posSec
+                        }
+                        .forEach { sponsorHandled += it.uuid }
+                    sponsorMuted = false
+                    player.seekTo((jump.first * 1000).toLong())
+                    sponsorSkipNotice(jump.second)
+                } else {
+                    sponsorMuted = sponsorSegments.any {
+                        TubeSponsorBlock.mutesByItself(it) &&
+                            posSec >= it.startSeconds &&
+                            posSec < it.endSeconds
+                    }
+                }
+            }
+            delay(250)
+        }
+    }
+
     // The clock under the picture: position and length, refreshed twice a second.
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -1150,9 +1270,12 @@ fun TubeWatchScreen(
         playback, chosenQuality, chosenAudioTrackKey,
         TubeSettingsStore.videoNormalizeVolume,
         TubeSettingsStore.stableVolume,
+        sponsorMuted,
     ) {
         val pb = playback
-        player.volume = if (pb == null ||
+        player.volume = if (sponsorMuted) {
+            0f
+        } else if (pb == null ||
             !TubeSettingsStore.videoNormalizeVolume
         ) {
             1f
@@ -2303,6 +2426,31 @@ fun TubeWatchScreen(
                             onAutoplay = {
                                 TubeSettingsStore.setAutoplayNext(it)
                             },
+                            sponsorSegmentCount =
+                                if (TubeSettingsStore.sponsorBlockEnabled) {
+                                    sponsorSegments.count { it.isRange }
+                                } else {
+                                    0
+                                },
+                            sponsorOffForVideo = sponsorOffForVideo,
+                            onSponsorToggle = { on ->
+                                sponsorOffForVideo = !on
+                                if (on) {
+                                    val posSec =
+                                        player.currentPosition / 1000f
+                                    sponsorSegments
+                                        .filter {
+                                            it.isRange &&
+                                                posSec >= it.startSeconds &&
+                                                posSec < it.endSeconds
+                                        }
+                                        .forEach {
+                                            sponsorHandled += it.uuid
+                                        }
+                                } else {
+                                    sponsorMuted = false
+                                }
+                            },
                             captionLabels = listOf("Off") +
                                 playback?.captions.orEmpty().map { it.label },
                             captionIndex = playback?.captions.orEmpty()
@@ -2504,10 +2652,11 @@ fun TubeWatchScreen(
                             .coerceIn(0f, durationMs.toFloat().coerceAtLeast(1f)),
                         onValueChange = { fsSeeking = true; fsSeekTo = it.toLong() },
                         onValueChangeFinished = {
-                            player.seekTo(fsSeekTo)
+                            seekWithSponsor(fsSeekTo)
                             fsSeeking = false
                         },
                         valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
+                        sponsorSegments = sponsorSegments,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 48.dp)
@@ -2564,6 +2713,7 @@ fun TubeWatchScreen(
                             onValueChangeFinished = {},
                             valueRange = 0f..durationMs.toFloat()
                                 .coerceAtLeast(1f),
+                            sponsorSegments = sponsorSegments,
                             modifier = Modifier.fillMaxWidth().height(24.dp),
                         )
                     }
@@ -2720,6 +2870,31 @@ fun TubeWatchScreen(
                             autoplayNext = TubeSettingsStore.autoplayNext,
                             onAutoplay = {
                                 TubeSettingsStore.setAutoplayNext(it)
+                            },
+                            sponsorSegmentCount =
+                                if (TubeSettingsStore.sponsorBlockEnabled) {
+                                    sponsorSegments.count { it.isRange }
+                                } else {
+                                    0
+                                },
+                            sponsorOffForVideo = sponsorOffForVideo,
+                            onSponsorToggle = { on ->
+                                sponsorOffForVideo = !on
+                                if (on) {
+                                    val posSec =
+                                        player.currentPosition / 1000f
+                                    sponsorSegments
+                                        .filter {
+                                            it.isRange &&
+                                                posSec >= it.startSeconds &&
+                                                posSec < it.endSeconds
+                                        }
+                                        .forEach {
+                                            sponsorHandled += it.uuid
+                                        }
+                                } else {
+                                    sponsorMuted = false
+                                }
                             },
                             captionLabels = listOf("Off") +
                                 playback?.captions.orEmpty().map { it.label },
@@ -2881,10 +3056,11 @@ fun TubeWatchScreen(
                             smallSeekTo = it.toLong()
                         },
                         onValueChangeFinished = {
-                            player.seekTo(smallSeekTo)
+                            seekWithSponsor(smallSeekTo)
                             smallSeeking = false
                         },
                         valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
+                        sponsorSegments = sponsorSegments,
                         modifier = Modifier.fillMaxWidth().height(24.dp),
                     )
                 }
@@ -3772,6 +3948,7 @@ private fun TubeThinSeekSlider(
     onValueChangeFinished: () -> Unit,
     valueRange: ClosedFloatingPointRange<Float>,
     modifier: Modifier = Modifier,
+    sponsorSegments: List<TubeSponsorSegment> = emptyList(),
 ) {
     val colors = SliderDefaults.colors(
         thumbColor = MhTubeAccent,
@@ -3799,7 +3976,7 @@ private fun TubeThinSeekSlider(
             } else {
                 0f
             }
-            Box(
+            BoxWithConstraints(
                 Modifier
                     .fillMaxWidth()
                     .height(3.dp)
@@ -3812,6 +3989,34 @@ private fun TubeThinSeekSlider(
                         .height(3.dp)
                         .background(MhTubeAccent),
                 )
+                // SponsorBlock segments stand on the line in their
+                // standing colours, readable over the track.
+                if (span > 0f) {
+                    sponsorSegments.filter { it.isRange }
+                        .forEach { segment ->
+                            val startFrac = (
+                                segment.startSeconds * 1000f / span
+                                ).coerceIn(0f, 1f)
+                            val endFrac = (
+                                segment.endSeconds * 1000f / span
+                                ).coerceIn(0f, 1f)
+                            if (endFrac > startFrac) {
+                                Box(
+                                    Modifier
+                                        .padding(start = maxWidth * startFrac)
+                                        .width(
+                                            maxWidth * (endFrac - startFrac),
+                                        )
+                                        .height(3.dp)
+                                        .background(
+                                            tubeSponsorColor(
+                                                segment.category,
+                                            ).copy(alpha = 0.78f),
+                                        ),
+                                )
+                            }
+                        }
+                }
             }
         },
         modifier = modifier,
@@ -3838,6 +4043,19 @@ private fun TubePlayerSettingsSheet(
     }
 }
 
+
+/** SponsorBlock's standing segment colours, as Flow paints them. */
+private fun tubeSponsorColor(category: String): Color = when (category) {
+    "selfpromo" -> Color(0xFFFFFF00)
+    "interaction" -> Color(0xFFFF00FF)
+    "intro", "outro" -> Color(0xFF00FFFF)
+    "music_offtopic" -> Color(0xFFFF8000)
+    "filler" -> Color(0xFF7300FF)
+    "preview" -> Color(0xFF008FD6)
+    "hook" -> Color(0xFF395699)
+    "poi_highlight" -> Color(0xFFFF1684)
+    else -> Color(0xFF00D100)
+}
 
 /** Flow's track rows: the printed name, else "Audio Track N". */
 private fun tubeAudioTrackLabels(
@@ -3896,6 +4114,9 @@ private fun TubeFullscreenSettingsPanel(
     onLoop: (Boolean) -> Unit,
     autoplayNext: Boolean,
     onAutoplay: (Boolean) -> Unit,
+    sponsorSegmentCount: Int = 0,
+    sponsorOffForVideo: Boolean = false,
+    onSponsorToggle: (Boolean) -> Unit = {},
     captionLabels: List<String>,
     captionIndex: Int,
     onCaptionPick: (Int) -> Unit,
@@ -4083,6 +4304,18 @@ private fun TubeFullscreenSettingsPanel(
                     autoplayNext && !loopVideo, onAutoplay,
                     enabled = !loopVideo,
                 )
+                if (sponsorSegmentCount > 0) {
+                    TubeSettingsSwitchRow(
+                        Icons.Rounded.Block,
+                        "SponsorBlock for this video",
+                        !sponsorOffForVideo, onSponsorToggle,
+                        supporting = if (sponsorSegmentCount == 1) {
+                            "1 segment in this video"
+                        } else {
+                            "$sponsorSegmentCount segments in this video"
+                        },
+                    )
+                }
                 TubeSettingsSection("Audio Settings")
                 TubeSettingsNavRow(
                     Icons.Filled.AudioFile, "Audio Track",

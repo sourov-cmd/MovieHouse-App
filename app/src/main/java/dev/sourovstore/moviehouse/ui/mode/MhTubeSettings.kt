@@ -462,6 +462,25 @@ fun TubeSettingsScreen(
                     onChange = { TubeSettingsStore.setSkipSilence(it) },
                 )
                 TubeSettingsSwitchRow(
+                    title = "SponsorBlock",
+                    body = "Skip sponsored segments",
+                    checked = TubeSettingsStore.sponsorBlockEnabled,
+                    onChange = {
+                        TubeSettingsStore.setSponsorBlockEnabled(it)
+                    },
+                )
+                if (TubeSettingsStore.sponsorBlockEnabled) {
+                    TubeSettingsSwitchRow(
+                        title = "Show skip message",
+                        body = "Shows a message when a segment is skipped",
+                        checked =
+                            TubeSettingsStore.sponsorBlockSkipNotice,
+                        onChange = {
+                            TubeSettingsStore.setSponsorBlockSkipNotice(it)
+                        },
+                    )
+                }
+                TubeSettingsSwitchRow(
                     title = "Loop Shorts",
                     body = "Play each Short again until you swipe on.",
                     checked = TubeSettingsStore.loopShorts,
