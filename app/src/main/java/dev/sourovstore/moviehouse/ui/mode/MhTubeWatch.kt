@@ -3212,31 +3212,68 @@ fun TubeWatchScreen(
                                 )
                             }
                             .padding(
-                                horizontal = 16.dp, vertical = 9.dp,
+                                if (
+                                    TubeSettingsStore
+                                        .sponsorSkipButtonStyle ==
+                                        "icon_only"
+                                ) {
+                                    androidx.compose.foundation
+                                        .layout.PaddingValues(10.dp)
+                                } else {
+                                    androidx.compose.foundation
+                                        .layout.PaddingValues(
+                                            horizontal = 16.dp,
+                                            vertical = 9.dp,
+                                        )
+                                },
                             ),
                         verticalAlignment =
                             Alignment.CenterVertically,
                         horizontalArrangement =
                             Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(
-                            text = if (manual.isRange) {
-                                "Skip " + TubeSponsorBlock.label(
-                                    manual.category,
-                                )
+                        // Full names the segment, Compact just
+                        // Skip/Jump, Icon only stands alone; the
+                        // spoken name stays the full one.
+                        val fullLabel = if (manual.isRange) {
+                            "Skip " + TubeSponsorBlock.label(
+                                manual.category,
+                            )
+                        } else {
+                            "Jump to highlight"
+                        }
+                        val shownLabel = when (
+                            TubeSettingsStore
+                                .sponsorSkipButtonStyle
+                        ) {
+                            "compact" -> if (manual.isRange) {
+                                "Skip"
                             } else {
-                                "Jump to highlight"
-                            },
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                        )
+                                "Jump"
+                            }
+                            "icon_only" -> null
+                            else -> fullLabel
+                        }
+                        if (shownLabel != null) {
+                            Text(
+                                text = shownLabel,
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
                         Icon(
                             imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = null,
+                            contentDescription = fullLabel,
                             tint = Color.White,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(
+                                if (shownLabel == null) {
+                                    20.dp
+                                } else {
+                                    16.dp
+                                },
+                            ),
                         )
                     }
                 }
@@ -4205,6 +4242,8 @@ private fun TubeThinSeekSlider(
                                         .background(
                                             tubeSponsorColor(
                                                 segment.category,
+                                                TubeSettingsStore
+                                                    .sponsorCategoryColors,
                                             ).copy(alpha = 0.78f),
                                         ),
                                 )
@@ -4238,18 +4277,15 @@ private fun TubePlayerSettingsSheet(
 }
 
 
-/** SponsorBlock's standing segment colours, as Flow paints them. */
-private fun tubeSponsorColor(category: String): Color = when (category) {
-    "selfpromo" -> Color(0xFFFFFF00)
-    "interaction" -> Color(0xFFFF00FF)
-    "intro", "outro" -> Color(0xFF00FFFF)
-    "music_offtopic" -> Color(0xFFFF8000)
-    "filler" -> Color(0xFF7300FF)
-    "preview" -> Color(0xFF008FD6)
-    "hook" -> Color(0xFF395699)
-    "poi_highlight" -> Color(0xFFFF1684)
-    else -> Color(0xFF00D100)
-}
+/** A segment's seek-bar colour: the viewer's pick for its
+ * category, else the standing colour Flow paints. */
+private fun tubeSponsorColor(
+    category: String,
+    picks: Map<String, Int>,
+): Color = Color(
+    picks[category]
+        ?: TubeSponsorBlock.defaultColorArgb(category),
+)
 
 /** Flow's track rows: the printed name, else "Audio Track N". */
 private fun tubeAudioTrackLabels(

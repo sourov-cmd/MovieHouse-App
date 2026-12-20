@@ -171,6 +171,48 @@ object TubeSponsorBlock {
         }
     }
 
+    /**
+     * The standing seek-bar colour of a category, as an ARGB int,
+     * until the viewer picks their own (Flow's palette; a category
+     * with no colour of its own stands sponsor green).
+     */
+    fun defaultColorArgb(category: String): Int = when (category) {
+        "selfpromo" -> 0xFFFFFF00.toInt()
+        "interaction" -> 0xFFFF00FF.toInt()
+        "intro", "outro" -> 0xFF00FFFF.toInt()
+        "music_offtopic" -> 0xFFFF8000.toInt()
+        "filler" -> 0xFF7300FF.toInt()
+        "preview" -> 0xFF008FD6.toInt()
+        "hook" -> 0xFF395699.toInt()
+        "poi_highlight" -> 0xFFFF1684.toInt()
+        else -> 0xFF00D100.toInt()
+    }
+
+    /** The colours offered when a category colour is picked. */
+    val colorPresets: List<Int> = listOf(
+        0xFF00D400, 0xFFFFFF00, 0xFF0000FF, 0xFFFF0000,
+        0xFFFF7700, 0xFFFF69B4, 0xFF7700FF, 0xFF00FFFF,
+        0xFFFFFFFF, 0xFF008080, 0xFF3F51B5, 0xFFFFC107,
+        0xFFCDDC39, 0xFF673AB7, 0xFFFF5722, 0xFFE91E63,
+        0xFF006400, 0xFF8B4513, 0xFF808080, 0xFFC0C0C0,
+        0xFFFFD700, 0xFF40E0D0, 0xFF4B0082,
+    ).map { it.toInt() }
+
+    /** How the manual Skip button stands over the picture. */
+    val skipButtonStyles = listOf("full", "compact", "icon_only")
+
+    fun skipButtonStyleLabel(style: String): String = when (style) {
+        "compact" -> "Compact"
+        "icon_only" -> "Icon only"
+        else -> "Full"
+    }
+
+    fun skipButtonStyleDetail(style: String): String = when (style) {
+        "compact" -> "Just Skip and an icon"
+        "icon_only" -> "Takes the least space"
+        else -> "Names the segment"
+    }
+
     /** Flow's words for an action, for the settings rows. */
     fun actionLabel(action: String, category: String): String =
         when {

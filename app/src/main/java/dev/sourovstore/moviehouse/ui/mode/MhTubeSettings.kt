@@ -4,7 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalIconButton
@@ -38,12 +41,14 @@ import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -179,6 +185,12 @@ fun TubeSettingsScreen(
     }
     var sponsorCategoryPicker by rememberSaveable {
         mutableStateOf<String?>(null)
+    }
+    var sponsorColourPicker by rememberSaveable {
+        mutableStateOf<String?>(null)
+    }
+    var sponsorSkipStylePicker by rememberSaveable {
+        mutableStateOf(false)
     }
     val page = TubeSettingsPage.entries.firstOrNull { it.name == pageName }
         ?: TubeSettingsPage.INDEX
@@ -486,6 +498,15 @@ fun TubeSettingsScreen(
                             TubeSettingsStore.setSponsorBlockSkipNotice(it)
                         },
                     )
+                    TubeSettingsNavRow(
+                        title = "Skip button style",
+                        body = TubeSponsorBlock
+                            .skipButtonStyleLabel(
+                                TubeSettingsStore
+                                    .sponsorSkipButtonStyle,
+                            ),
+                        onTap = { sponsorSkipStylePicker = true },
+                    )
                     Text(
                         text = "SponsorBlock Segment Actions",
                         color = MhTextPrimary,
@@ -508,6 +529,36 @@ fun TubeSettingsScreen(
                             ),
                             onTap = {
                                 sponsorCategoryPicker = category
+                            },
+                            leading = {
+                                // The category's seek-bar colour;
+                                // tapping it picks another, as in
+                                // Flow, without opening the action
+                                // choice the row itself opens.
+                                Box(
+                                    Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Color(
+                                                TubeSettingsStore
+                                                    .sponsorCategoryColors[
+                                                    category,
+                                                ] ?: TubeSponsorBlock
+                                                    .defaultColorArgb(
+                                                        category,
+                                                    ),
+                                            ),
+                                        )
+                                        .border(
+                                            1.dp, MhTextDim,
+                                            CircleShape,
+                                        )
+                                        .clickable {
+                                            sponsorColourPicker =
+                                                category
+                                        },
+                                )
                             },
                         )
                     }
@@ -1439,6 +1490,52 @@ fun TubeSettingsScreen(
             },
         )
     }
+    if (sponsorSkipStylePicker) {
+        AlertDialog(
+            onDismissRequest = { sponsorSkipStylePicker = false },
+            containerColor = MhCard,
+            title = {
+                Text(
+                    "Skip button style",
+                    color = MhTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column {
+                    TubeSponsorBlock.skipButtonStyles
+                        .forEach { style ->
+                            TubePickerRow(
+                                label = TubeSponsorBlock
+                                    .skipButtonStyleLabel(style),
+                                detail = TubeSponsorBlock
+                                    .skipButtonStyleDetail(style),
+                                checked = style ==
+                                    TubeSettingsStore
+                                        .sponsorSkipButtonStyle,
+                            ) {
+                                TubeSettingsStore
+                                    .setSponsorSkipButtonStyle(style)
+                                sponsorSkipStylePicker = false
+                            }
+                        }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { sponsorSkipStylePicker = false },
+                ) {
+                    Text("Cancel", color = MhTextPrimary)
+                }
+            },
+        )
+    }
+    sponsorColourPicker?.let { category ->
+        TubeSponsorColourDialog(
+            category = category,
+            onDismiss = { sponsorColourPicker = null },
+        )
+    }
     if (audioLanguagePickerOpen) {
         TubeContentLanguageDialog(
             selected = TubeSettingsStore.preferredAudioLanguage,
@@ -1993,6 +2090,7 @@ private fun TubeSettingsNavRow(
     body: String,
     onTap: () -> Unit,
     enabled: Boolean = true,
+    leading: (@Composable () -> Unit)? = null,
 ) {
     Row(
         Modifier
@@ -2001,6 +2099,10 @@ private fun TubeSettingsNavRow(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(16.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -2017,4 +2119,324 @@ private fun TubeSettingsNavRow(
         Spacer(Modifier.width(12.dp))
         Text(text = ">", color = MhTextDim, fontSize = 18.sp)
     }
+}
+
+/**
+ * Picking a SponsorBlock category colour, as Flow stands it: the
+ * preset circles, a custom colour by hex or hue/saturation/
+ * brightness, and Reset to default. Own code.
+ */
+@Composable
+private fun TubeSponsorColourDialog(
+    category: String,
+    onDismiss: () -> Unit,
+) {
+    val current = TubeSettingsStore.sponsorCategoryColors[category]
+    var pickingCustom by rememberSaveable(category) {
+        mutableStateOf(false)
+    }
+    if (pickingCustom) {
+        TubeCustomColourDialog(
+            title = TubeSponsorBlock.label(category),
+            initialArgb = current
+                ?: TubeSponsorBlock.defaultColorArgb(category),
+            onDismiss = { pickingCustom = false },
+            onApply = { argb ->
+                TubeSettingsStore.setSponsorCategoryColor(
+                    category, argb,
+                )
+                onDismiss()
+            },
+        )
+        return
+    }
+    val custom = current?.takeIf {
+        it !in TubeSponsorBlock.colorPresets
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MhCard,
+        title = {
+            Text(
+                "Segment Highlight Color",
+                color = MhTextPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TubeSponsorBlock.colorPresets.forEach { preset ->
+                        val colour = Color(preset)
+                        Box(
+                            Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    TubeSettingsStore
+                                        .setSponsorCategoryColor(
+                                            category, preset,
+                                        )
+                                    onDismiss()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(colour)
+                                    .border(
+                                        1.dp, MhTextDim, CircleShape,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (preset == current) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = if (
+                                            colour.luminance() > 0.5f
+                                        ) {
+                                            Color.Black
+                                        } else {
+                                            Color.White
+                                        },
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { pickingCustom = true }
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (custom != null) {
+                        Box(
+                            Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(Color(custom))
+                                .border(1.dp, MhTextDim, CircleShape),
+                        )
+                    } else {
+                        Icon(
+                            Icons.Filled.Palette,
+                            contentDescription = null,
+                            tint = MhTextPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = if (custom != null) {
+                            "Custom color: " +
+                                "#%06X".format(custom and 0xFFFFFF)
+                        } else {
+                            "Custom color"
+                        },
+                        color = MhTextPrimary,
+                        fontSize = 15.sp,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    TubeSettingsStore.setSponsorCategoryColor(
+                        category, null,
+                    )
+                    onDismiss()
+                },
+            ) {
+                Text("Reset to default", color = MhTextPrimary)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = MhTextPrimary)
+            }
+        },
+    )
+}
+
+/** A colour dialled in by hex, hue, saturation and brightness. */
+@Composable
+private fun TubeCustomColourDialog(
+    title: String,
+    initialArgb: Int,
+    onDismiss: () -> Unit,
+    onApply: (Int) -> Unit,
+) {
+    val initialHsv = remember(initialArgb) {
+        FloatArray(3).also {
+            android.graphics.Color.colorToHSV(initialArgb, it)
+        }
+    }
+    var hue by remember(initialArgb) {
+        mutableFloatStateOf(initialHsv[0])
+    }
+    var saturation by remember(initialArgb) {
+        mutableFloatStateOf(initialHsv[1])
+    }
+    var brightness by remember(initialArgb) {
+        mutableFloatStateOf(initialHsv[2])
+    }
+    val argb = android.graphics.Color.HSVToColor(
+        floatArrayOf(
+            hue.coerceIn(0f, 360f),
+            saturation.coerceIn(0f, 1f),
+            brightness.coerceIn(0f, 1f),
+        ),
+    )
+    var hexInput by remember(initialArgb) {
+        mutableStateOf("#%06X".format(initialArgb and 0xFFFFFF))
+    }
+    val hexValid = tubeParseHexColour(hexInput) != null
+    fun syncHex() {
+        hexInput = "#%06X".format(
+            android.graphics.Color.HSVToColor(
+                floatArrayOf(
+                    hue.coerceIn(0f, 360f),
+                    saturation.coerceIn(0f, 1f),
+                    brightness.coerceIn(0f, 1f),
+                ),
+            ) and 0xFFFFFF,
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MhCard,
+        title = {
+            Text(
+                title,
+                color = MhTextPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val preview = Color(argb)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(preview)
+                        .border(
+                            1.dp, MhTextDim, RoundedCornerShape(12.dp),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "#%06X".format(argb and 0xFFFFFF),
+                        color = if (preview.luminance() > 0.5f) {
+                            Color.Black
+                        } else {
+                            Color.White
+                        },
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                OutlinedTextField(
+                    value = hexInput,
+                    onValueChange = { raw ->
+                        val kept = raw.filter {
+                            it == '#' || it in '0'..'9' ||
+                                it in 'a'..'f' || it in 'A'..'F'
+                        }.take(9)
+                        hexInput = kept
+                        tubeParseHexColour(kept)?.let { parsed ->
+                            val hsv = FloatArray(3).also {
+                                android.graphics.Color
+                                    .colorToHSV(parsed, it)
+                            }
+                            hue = hsv[0]
+                            saturation = hsv[1]
+                            brightness = hsv[2]
+                        }
+                    },
+                    label = { Text("Hex colour") },
+                    supportingText = {
+                        Text("Hex format: #RRGGBB")
+                    },
+                    isError = !hexValid,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Ascii,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "Hue", color = MhTextSecondary, fontSize = 12.sp,
+                )
+                Slider(
+                    value = hue,
+                    onValueChange = { hue = it; syncHex() },
+                    valueRange = 0f..360f,
+                )
+                Text(
+                    "Saturation",
+                    color = MhTextSecondary,
+                    fontSize = 12.sp,
+                )
+                Slider(
+                    value = saturation,
+                    onValueChange = { saturation = it; syncHex() },
+                    valueRange = 0f..1f,
+                )
+                Text(
+                    "Brightness",
+                    color = MhTextSecondary,
+                    fontSize = 12.sp,
+                )
+                Slider(
+                    value = brightness,
+                    onValueChange = { brightness = it; syncHex() },
+                    valueRange = 0f..1f,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onApply(argb) },
+                enabled = hexValid,
+            ) {
+                Text("Apply", color = MhTextPrimary)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = MhTextPrimary)
+            }
+        },
+    )
+}
+
+/** #RRGGBB (or #AARRGGBB read opaque) to an ARGB int, else null. */
+private fun tubeParseHexColour(input: String): Int? {
+    val body = input.trim().removePrefix("#")
+    val full = when (body.length) {
+        6 -> "FF" + body
+        8 -> body
+        else -> return null
+    }
+    val value = full.toLongOrNull(16) ?: return null
+    return (value or 0xFF000000L).toInt()
 }

@@ -64,6 +64,9 @@ object TubeSettingsStore {
     private val _sponsorBlockSkipNotice = mutableStateOf(true)
     private val _sponsorCategoryActions =
         mutableStateOf<Map<String, String>>(emptyMap())
+    private val _sponsorCategoryColors =
+        mutableStateOf<Map<String, Int>>(emptyMap())
+    private val _sponsorSkipButtonStyle = mutableStateOf("full")
     private val _musicNormalizeVolume = mutableStateOf(true)
     private val _musicAudioOffload = mutableStateOf(false)
     private val _animatedArtwork = mutableStateOf(false)
@@ -226,6 +229,15 @@ object TubeSettingsStore {
     /** The viewer's action per SponsorBlock category, Flow's rows. */
     val sponsorCategoryActions: Map<String, String>
         get() = _sponsorCategoryActions.value
+
+    /** The viewer's seek-bar colour per category, ARGB; absent is
+     * the standing colour. */
+    val sponsorCategoryColors: Map<String, Int>
+        get() = _sponsorCategoryColors.value
+
+    /** Full, Compact or Icon only (Flow's row, Full standing). */
+    val sponsorSkipButtonStyle: String
+        get() = _sponsorSkipButtonStyle.value
 
     /** Songs level to the loudness target (Flow's switch, on). */
     val musicNormalizeVolume: Boolean get() = _musicNormalizeVolume.value
@@ -643,6 +655,27 @@ object TubeSettingsStore {
                     }
                 }
                 ?.toMap()
+        _sponsorCategoryColors.value =
+            sp.getString(K_SPONSOR_CATEGORY_COLORS, null)
+                ?.split(",")
+                ?.mapNotNull { pair ->
+                    val parts = pair.split("=", limit = 2)
+                    val argb = parts.getOrNull(1)?.toIntOrNull()
+                    if (parts.size == 2 &&
+                        parts[0] in TubeSponsorBlock.categories &&
+                        argb != null
+                    ) {
+                        parts[0] to argb
+                    } else {
+                        null
+                    }
+                }
+                ?.toMap()
+                ?: emptyMap()
+        _sponsorSkipButtonStyle.value =
+            sp.getString(K_SPONSOR_SKIP_BUTTON_STYLE, "full")
+                ?.takeIf { it in TubeSponsorBlock.skipButtonStyles }
+                ?: "full"
                 ?: emptyMap()
         _musicNormalizeVolume.value =
             sp.getBoolean(K_MUSIC_NORMALIZE_VOLUME, true)
@@ -939,6 +972,35 @@ object TubeSettingsStore {
                     "${it.key}=${it.value}"
                 },
             ).apply()
+        }
+    }
+
+    /** A null colour goes back to the category's standing one. */
+    fun setSponsorCategoryColor(category: String, argb: Int?) {
+        if (category !in TubeSponsorBlock.categories) return
+        val next = if (argb == null) {
+            _sponsorCategoryColors.value - category
+        } else {
+            _sponsorCategoryColors.value + (category to argb)
+        }
+        _sponsorCategoryColors.value = next
+        if (::sp.isInitialized) {
+            sp.edit().putString(
+                K_SPONSOR_CATEGORY_COLORS,
+                next.entries.joinToString(",") {
+                    "${it.key}=${it.value}"
+                },
+            ).apply()
+        }
+    }
+
+    fun setSponsorSkipButtonStyle(style: String) {
+        if (style !in TubeSponsorBlock.skipButtonStyles) return
+        _sponsorSkipButtonStyle.value = style
+        if (::sp.isInitialized) {
+            sp.edit()
+                .putString(K_SPONSOR_SKIP_BUTTON_STYLE, style)
+                .apply()
         }
     }
 
@@ -1865,6 +1927,10 @@ object TubeSettingsStore {
         "sb_skip_notice_enabled"
     private const val K_SPONSOR_CATEGORY_ACTIONS =
         "sb_category_actions"
+    private const val K_SPONSOR_CATEGORY_COLORS =
+        "sb_category_colors"
+    private const val K_SPONSOR_SKIP_BUTTON_STYLE =
+        "sb_skip_button_style"
     private const val K_MUSIC_NORMALIZE_VOLUME = "music_normalize_volume"
     private const val K_MUSIC_AUDIO_OFFLOAD = "music_audio_offload"
     private const val K_ANIMATED_ARTWORK = "animated_artwork"
