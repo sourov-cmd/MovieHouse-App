@@ -507,6 +507,8 @@ fun TubeMusicBrowseScreen(
             control = audioControl,
             queueSongs = queueSongs,
             onSongChange = { currentSong = it },
+            onOpenArtist = { id -> onOpenArtist(id, currentSong?.artist.orEmpty()) },
+            onOpenAlbum = { id -> onOpenAlbum(id, currentSong?.album.orEmpty()) },
         )
     }
 }
@@ -566,3 +568,4 @@ private fun TubeMusicPlainEmpty(title: String, body: String) {
         )
     }
 }
+

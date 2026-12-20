@@ -487,6 +487,8 @@ fun TubeMusicArtistScreen(
             control = audioControl,
             queueSongs = queueSongs,
             onSongChange = { currentSong = it },
+            onOpenArtist = { id -> onOpenArtist(id, currentSong?.artist.orEmpty()) },
+            onOpenAlbum = { id -> onOpenAlbum(id, currentSong?.album.orEmpty()) },
         )
     }
 }
@@ -1174,6 +1176,8 @@ fun TubeMusicAlbumScreen(
             control = audioControl,
             queueSongs = queueSongs,
             onSongChange = { currentSong = it },
+            onOpenArtist = { id -> onOpenArtist(id, currentSong?.artist.orEmpty()) },
+            onOpenAlbum = { id -> onOpenAlbum(id, currentSong?.album.orEmpty()) },
         )
     }
     savePicked?.let { picked ->
@@ -1282,3 +1286,4 @@ private fun TubeMusicPageError(title: String, onRetry: () -> Unit) {
         }
     }
 }
+

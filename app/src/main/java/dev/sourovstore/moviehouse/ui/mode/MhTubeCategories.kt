@@ -1235,6 +1235,8 @@ fun TubeCategoriesScreen(
                 control = audioControl,
                 queueSongs = queueSongs,
                 onSongChange = { currentSong = it },
+                onOpenArtist = { id -> onOpenMusicArtist(id, currentSong?.artist.orEmpty()) },
+                onOpenAlbum = { id -> onOpenMusicAlbum(id, currentSong?.album.orEmpty()) },
             )
         }
     }
@@ -2121,3 +2123,4 @@ private fun TubeRegionDialog(
         },
     )
 }
+

@@ -252,6 +252,8 @@ fun TubeAudioMiniPlayer(
     control: TubeAudioControl? = null,
     queueSongs: List<TubeSong> = emptyList(),
     onSongChange: (TubeSong) -> Unit = {},
+    onOpenArtist: ((String) -> Unit)? = null,
+    onOpenAlbum: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
 
@@ -1680,6 +1682,8 @@ fun TubeAudioMiniPlayer(
             song = s,
             onOpen = { fullOpen = true },
             onDismiss = { optionsOpen = false },
+            onOpenArtist = onOpenArtist,
+            onOpenAlbum = onOpenAlbum,
             onPlayNext = { picked ->
                 val at = baseQueue.indexOfFirst {
                     it.videoId == s.videoId

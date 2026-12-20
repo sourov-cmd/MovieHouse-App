@@ -78,6 +78,7 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.ModalBottomSheet
@@ -1376,6 +1377,8 @@ fun TubeMusicScreen(
             control = audioControl,
             queueSongs = queueSongs,
             onSongChange = { currentSong = it },
+            onOpenArtist = { id -> onOpenArtist(id, currentSong?.artist.orEmpty()) },
+            onOpenAlbum = { id -> onOpenAlbum(id, currentSong?.album.orEmpty()) },
         )
     }
     saveLikedPicked?.let { picked ->
@@ -1952,13 +1955,19 @@ internal fun TubeMusicDetailsPage(
             loading = false
         }
     }
+    // Flow's sheet header measures: start/end 16dp, bottom 6dp,
+    // back button with 4dp end padding, titleLarge bold title,
+    // 40dp close button, divider at 0.2 alpha under it.
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+            .padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier.padding(end = 4.dp),
+        ) {
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "Back",
@@ -1968,11 +1977,14 @@ internal fun TubeMusicDetailsPage(
         Text(
             text = "Details",
             color = MhTextPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onClose) {
+        IconButton(
+            onClick = onClose,
+            modifier = Modifier.size(40.dp),
+        ) {
             Icon(
                 Icons.Filled.Close,
                 contentDescription = "Close",
@@ -1980,6 +1992,9 @@ internal fun TubeMusicDetailsPage(
             )
         }
     }
+    HorizontalDivider(
+        color = MhTextSecondary.copy(alpha = 0.2f),
+    )
     val numbers = java.text.NumberFormat.getIntegerInstance()
     val info = details
     val duration = info?.durationSeconds?.let { total ->
@@ -2017,44 +2032,67 @@ internal fun TubeMusicDetailsPage(
             android.text.format.Formatter.formatShortFileSize(context, it)
         },
     )
-    lines.forEach { (label, value) ->
-        if (value.isNullOrBlank()) return@forEach
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable {
-                    val cm = context.getSystemService(
-                        android.content.Context.CLIPBOARD_SERVICE,
-                    ) as android.content.ClipboardManager
-                    cm.setPrimaryClip(
-                        android.content.ClipData.newPlainText(label, value),
+    // Flow's segmented group: 12dp side padding, 2dp gap, outer
+    // corners 16dp and inner corners 4dp (Material's segmented
+    // list measures), row padding 16dp by 14dp, value over label.
+    val shown = lines.filter { !it.second.isNullOrBlank() }
+    Column(
+        Modifier.padding(horizontal = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        shown.forEachIndexed { index, (label, value) ->
+            val top = if (index == 0) 16.dp else 4.dp
+            val bottom = if (index == shown.lastIndex) 16.dp else 4.dp
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(
+                        RoundedCornerShape(
+                            topStart = top, topEnd = top,
+                            bottomStart = bottom, bottomEnd = bottom,
+                        ),
                     )
-                    if (android.os.Build.VERSION.SDK_INT <
-                        android.os.Build.VERSION_CODES.TIRAMISU
-                    ) {
-                        Toast.makeText(
-                            context, "Copied " + label,
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                    .background(MhCard)
+                    .clickable {
+                        val cm = context.getSystemService(
+                            android.content.Context.CLIPBOARD_SERVICE,
+                        ) as android.content.ClipboardManager
+                        cm.setPrimaryClip(
+                            android.content.ClipData.newPlainText(
+                                label, value,
+                            ),
+                        )
+                        if (android.os.Build.VERSION.SDK_INT <
+                            android.os.Build.VERSION_CODES.TIRAMISU
+                        ) {
+                            Toast.makeText(
+                                context, "Copied " + label,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
                     }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = value!!,
+                        color = MhTextPrimary,
+                        fontSize = 16.sp,
+                    )
+                    Text(
+                        text = label,
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                    )
                 }
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = value, color = MhTextPrimary, fontSize = 16.sp,
-                )
-                Text(
-                    text = label, color = MhTextSecondary, fontSize = 12.sp,
+                Spacer(Modifier.width(16.dp))
+                Icon(
+                    Icons.Outlined.ContentCopy,
+                    contentDescription = null,
+                    tint = MhTextSecondary,
                 )
             }
-            Spacer(Modifier.width(16.dp))
-            Icon(
-                Icons.Outlined.ContentCopy,
-                contentDescription = null,
-                tint = MhTextSecondary,
-            )
         }
     }
     if (loading) {

@@ -548,6 +548,8 @@ fun TubeLibraryScreen(
             control = audioControl,
             queueSongs = queueSongs,
             onSongChange = { currentSong = it },
+            onOpenArtist = { id -> onOpenMusicArtist(id, currentSong?.artist.orEmpty()) },
+            onOpenAlbum = { id -> onOpenMusicAlbum(id, currentSong?.album.orEmpty()) },
         )
     }
 }
@@ -1198,3 +1200,4 @@ private fun formatWatchedAt(watchedAt: Long): String {
         else -> "Watched ${minutes / (60 * 24)}d ago"
     }
 }
+
