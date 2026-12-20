@@ -603,6 +603,14 @@ fun TubeSettingsScreen(
                     },
                 )
                 TubeSettingsSwitchRow(
+                    title = "Hide AI music",
+                    body = "Songs and albums by AI artists",
+                    checked = TubeSettingsStore.aiMusicBlock,
+                    onChange = {
+                        TubeSettingsStore.setAiMusicBlock(it)
+                    },
+                )
+                TubeSettingsSwitchRow(
                     title = "Label suspected AI channels",
                     body = "Marks their videos instead of " +
                         "hiding them",

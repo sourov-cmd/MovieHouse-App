@@ -112,6 +112,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeAiList
 import dev.sourovstore.moviehouse.data.TubeMediaDetails
 import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeMusicQueueEdit
@@ -1422,6 +1423,12 @@ internal fun TubeMusicSongRow(
     // this row stands picked or not, checkbox leading, tap toggles.
     selected: Boolean? = null,
 ) {
+    // Hide AI music (Flow): listed artists' songs do not stand.
+    if (TubeSettingsStore.aiMusicBlock &&
+        TubeAiList.musicBlocked(song.artistBrowseId)
+    ) {
+        return
+    }
     var showMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

@@ -26,6 +26,7 @@ object TubeAiList {
 
     private const val BASE = "https://ailist.flow-tube.org/"
     private const val LIST_ID = "aislist"
+    private const val MUSIC_LIST_ID = "aimusic"
     private const val DAY_MS = 24 * 60 * 60 * 1000L
 
     // The key the list may be signed with, by key_id (Flow's).
@@ -52,6 +53,14 @@ object TubeAiList {
         private set
 
     @Volatile
+    var musicBlockIds: Set<String> = emptySet()
+        private set
+
+    @Volatile
+    var musicBlockHandles: Set<String> = emptySet()
+        private set
+
+    @Volatile
     var channelCount: Int = 0
         private set
 
@@ -72,6 +81,8 @@ object TubeAiList {
                 ?.split('\n')?.filter { it.isNotBlank() }
                 ?.toSet().orEmpty()
         blockIds = set("block_ids")
+        musicBlockIds = set("music_block_ids")
+        musicBlockHandles = set("music_block_handles")
         warnIds = set("warn_ids")
         blockHandles = set("block_handles")
         warnHandles = set("warn_handles")
@@ -94,6 +105,10 @@ object TubeAiList {
         }
         return 0
     }
+
+    /** Whether this artist is on the AI music list. */
+    fun musicBlocked(artistId: String?): Boolean =
+        artistId != null && artistId in musicBlockIds
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -121,6 +136,67 @@ object TubeAiList {
             return
         }
         refresh()
+        refreshMusic()
+    }
+
+    suspend fun refreshMusic() {
+        if (!::sp.isInitialized) return
+        withContext(Dispatchers.IO) {
+            val manifest = openManifest(
+                get("v1/$MUSIC_LIST_ID/manifest.json")
+                    ?: return@withContext,
+                MUSIC_LIST_ID,
+            ) ?: return@withContext
+            val snapshotRef = manifest["snapshot"] as? JsonObject
+                ?: return@withContext
+            val path = (snapshotRef["path"] as? JsonPrimitive)
+                ?.content ?: return@withContext
+            val sha = (snapshotRef["sha256"] as? JsonPrimitive)
+                ?.content ?: return@withContext
+            val bytes = get("v1/$MUSIC_LIST_ID/$path")
+                ?: return@withContext
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+            if (!digest.equals(sha, ignoreCase = true)) {
+                return@withContext
+            }
+            val root = runCatching {
+                Json.parseToJsonElement(bytes.decodeToString())
+                    as? JsonObject
+            }.getOrNull() ?: return@withContext
+            if ((root["list"] as? JsonPrimitive)?.content !=
+                MUSIC_LIST_ID
+            ) {
+                return@withContext
+            }
+            fun entries(name: String): Set<String> {
+                val sideObj = root["block"] as? JsonObject
+                    ?: return emptySet()
+                val handle = name == "handles"
+                return (sideObj[name] as? JsonArray)
+                    ?.mapNotNull {
+                        var value = (it as? JsonPrimitive)
+                            ?.content?.trim()
+                        if (handle) {
+                            value = value?.lowercase()
+                                ?.removePrefix("@")
+                        }
+                        value?.takeIf { v -> v.isNotBlank() }
+                    }?.toSet().orEmpty()
+            }
+            sp.edit()
+                .putString(
+                    "music_block_ids",
+                    entries("ids").joinToString("\n"),
+                )
+                .putString(
+                    "music_block_handles",
+                    entries("handles").joinToString("\n"),
+                )
+                .apply()
+            load()
+        }
     }
 
     suspend fun refresh() {
@@ -193,7 +269,10 @@ object TubeAiList {
     }
 
     /** Verify the signed envelope; only then parse its payload. */
-    private fun openManifest(bytes: ByteArray): JsonObject? {
+    private fun openManifest(
+        bytes: ByteArray,
+        listId: String = LIST_ID,
+    ): JsonObject? {
         val envelope = runCatching {
             Json.parseToJsonElement(bytes.decodeToString())
                 as? JsonObject
@@ -229,7 +308,7 @@ object TubeAiList {
             ?.content?.toIntOrNull() ?: return null
         if (schema > 1) return null
         if ((manifest["list"] as? JsonPrimitive)?.content !=
-            LIST_ID
+            listId
         ) {
             return null
         }
