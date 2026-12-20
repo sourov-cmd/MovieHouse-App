@@ -1434,7 +1434,7 @@ private fun TubeShortPage(
                 }
                 TubeShortRailAction(
                     icon = Icons.Rounded.MoreVert,
-                    label = if (simpleMode) "" else "More",
+                    label = if (simpleMode) "" else "More Options",
                 ) {
                     if (isCurrent) sheetPage = "main"
                 }

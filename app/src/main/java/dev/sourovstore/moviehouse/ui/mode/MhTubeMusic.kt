@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -218,6 +219,10 @@ fun TubeMusicScreen(
     onOpenAlbum: (browseId: String, title: String) -> Unit = { _, _ -> },
     onOpenRecognition: () -> Unit = {},
     onOpenMoods: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onOpenCategories: () -> Unit = {},
+    onSwitchMode: () -> Unit = {},
     onOpenPlaylist: (playlistId: String, title: String) -> Unit = { _, _ -> },
     onOpenSeeAll: (browseId: String, params: String?, title: String) -> Unit =
         { _, _, _ -> },
@@ -602,10 +607,12 @@ fun TubeMusicScreen(
                     .padding(start = 16.dp, end = 8.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // Flow's Music root bar: MUSIC title, then search
+                // and the global bell, gear and avatar.
                 Text(
-                    text = "Music",
+                    text = "MUSIC",
                     color = MhTextPrimary,
-                    fontSize = 20.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
@@ -617,8 +624,20 @@ fun TubeMusicScreen(
                         Icons.Outlined.Search,
                         contentDescription = "Search music",
                         tint = MhTextPrimary,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
+                TubeNotificationsButton(onOpenNotifications)
+                IconButton(onClick = onOpenSettings) {
+                    Icon(
+                        Icons.Filled.Settings,
+                        contentDescription = "Settings",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                TubeProfileAvatar(onOpenCategories, onSwitchMode)
+                Spacer(Modifier.width(8.dp))
             }
         }
         if (!searchOpen && !likedMusicOpen) {

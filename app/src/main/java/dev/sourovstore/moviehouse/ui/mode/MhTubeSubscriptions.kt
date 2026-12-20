@@ -873,28 +873,8 @@ private fun TubeSubsFeedHeader(
                 modifier = Modifier.size(18.dp),
             )
         }
-        // Flow's view toggle (its title bar stands in the shell here):
-        // full-width cards, or thumbnail-left rows — rows are the
-        // default, as Flow opens the tab.
-        IconButton(
-            onClick = {
-                TubeSettingsStore.setSubsFullWidthView(
-                    !TubeSettingsStore.subsFullWidthView,
-                )
-            },
-            modifier = Modifier.size(32.dp),
-        ) {
-            Icon(
-                imageVector = if (TubeSettingsStore.subsFullWidthView) {
-                    Icons.Filled.ViewList
-                } else {
-                    Icons.Filled.GridView
-                },
-                contentDescription = "Toggle view mode",
-                tint = MhTextSecondary,
-                modifier = Modifier.size(18.dp),
-            )
-        }
+        // Flow's view toggle stands in the Subscriptions title bar
+        // (the shell bar), not in this chip row.
     }
 }
 

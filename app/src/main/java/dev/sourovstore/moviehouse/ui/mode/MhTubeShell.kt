@@ -14,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material3.Icon
 
 import android.app.Activity
@@ -154,6 +156,88 @@ private fun TubeTab.emptyBody(): String = when (this) {
     TubeTab.MUSIC -> "Songs, artists and albums will live here once the music feed connects."
     TubeTab.SUBSCRIPTIONS -> "Channels you follow will appear here once the video feed signs in."
     TubeTab.LIBRARY -> "History, playlists and downloads will live here once the video feed connects."
+}
+
+
+/** The bell with its unread count, as the root bars carry it. */
+@Composable
+internal fun TubeNotificationsButton(onClick: () -> Unit) {
+    Box {
+        IconButton(onClick = onClick) {
+            Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+        }
+        val unread = TubeNotificationStore.unreadCount
+        if (unread > 0) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 5.dp, end = 5.dp)
+                    .clip(CircleShape)
+                    .background(MhRed)
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (unread > 9) "9+" else unread.toString(),
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The viewer's avatar ending a root bar; its menu carries the doors
+ * Flow does not need here — Categories and the way back to
+ * MovieHouse.
+ */
+@Composable
+internal fun TubeProfileAvatar(
+    onOpenCategories: () -> Unit,
+    onSwitchMode: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF7A1620))
+                .clickable { menuOpen = true }
+                .semantics { contentDescription = "Profile menu" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "M",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            modifier = Modifier.background(MhSurface),
+        ) {
+            DropdownMenuItem(
+                text = { Text("Categories", color = MhTextPrimary, fontSize = 14.sp) },
+                onClick = {
+                    menuOpen = false
+                    onOpenCategories()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Switch to MovieHouse", color = MhTextPrimary, fontSize = 14.sp) },
+                onClick = {
+                    menuOpen = false
+                    onSwitchMode()
+                },
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -326,9 +410,25 @@ fun MhTubeShellScreen(
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // Flow's root bars: Home carries the logo and
+                // wordmark, Subscriptions and Library carry their
+                // own title (titleLarge bold in Flow).
+                if (tab != TubeTab.HOME) {
+                    Text(
+                        text = if (tab == TubeTab.SUBSCRIPTIONS) {
+                            "Subscriptions"
+                        } else {
+                            "Library"
+                        },
+                        color = MhTextPrimary,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
                 // Flow's hint in Settings: long-press the logo or
                 // name on Home to switch Deep Flow.
-                Row(
+                if (tab == TubeTab.HOME) Row(
                     Modifier.combinedClickable(
                         onClick = {},
                         onLongClick = {
@@ -353,8 +453,32 @@ fun MhTubeShellScreen(
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = { searchOpen = true }) {
-                    Icon(Icons.Filled.Search, contentDescription = "Search", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                if (tab == TubeTab.SUBSCRIPTIONS) {
+                    // Flow's view toggle: full-width cards, or
+                    // thumbnail-left rows (rows are the default).
+                    IconButton(onClick = {
+                        TubeSettingsStore.setSubsFullWidthView(
+                            !TubeSettingsStore.subsFullWidthView,
+                        )
+                    }) {
+                        Icon(
+                            imageVector = if (
+                                TubeSettingsStore.subsFullWidthView
+                            ) {
+                                Icons.Filled.ViewList
+                            } else {
+                                Icons.Filled.GridView
+                            },
+                            contentDescription = "Toggle view mode",
+                            tint = MhTextPrimary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                if (tab != TubeTab.LIBRARY) {
+                    IconButton(onClick = { searchOpen = true }) {
+                        Icon(Icons.Filled.Search, contentDescription = "Search", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                    }
                 }
                 // The bell opens Notifications (queue step 5, fifteenth screen):
                 // new uploads from the followed channels, grouped by channel.
@@ -388,8 +512,12 @@ fun MhTubeShellScreen(
                 }
                 // The gear opens the mode's own settings (queue step 5,
                 // settings screen); the switch steps out to the picker.
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                // The crowded Subscriptions bar drops the gear and its
+                // avatar menu holds Settings instead (Flow's rule).
+                if (tab != TubeTab.SUBSCRIPTIONS) {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                    }
                 }
                 // Flow's arrangement ends the bar with the viewer's avatar;
                 // ours carries the two doors Flow does not need here —
@@ -416,6 +544,15 @@ fun MhTubeShellScreen(
                         onDismissRequest = { profileMenuOpen = false },
                         modifier = Modifier.background(MhSurface),
                     ) {
+                        if (tab == TubeTab.SUBSCRIPTIONS) {
+                            DropdownMenuItem(
+                                text = { Text("Settings", color = MhTextPrimary, fontSize = 14.sp) },
+                                onClick = {
+                                    profileMenuOpen = false
+                                    onOpenSettings()
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("Categories", color = MhTextPrimary, fontSize = 14.sp) },
                             onClick = {
@@ -503,6 +640,10 @@ fun MhTubeShellScreen(
                     onOpenAlbum = { id, title -> onOpenMusicAlbum(id, title) },
                     onOpenRecognition = onOpenRecognition,
                     onOpenMoods = onOpenMusicMoods,
+                    onOpenNotifications = onOpenNotifications,
+                    onOpenSettings = onOpenSettings,
+                    onOpenCategories = onOpenCategories,
+                    onSwitchMode = onSwitchMode,
                     onOpenPlaylist = { id, title -> onOpenPlaylist(id, title) },
                     onOpenSeeAll = onOpenMusicSeeAll,
                     onOpenVideo = { videoId, title ->
