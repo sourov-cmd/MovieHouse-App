@@ -20,7 +20,15 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -234,6 +242,7 @@ fun TubeAudioMiniPlayer(
     // is never named while the previous song is what would be heard.
     var loadedSong by remember { mutableStateOf<TubeSong?>(null) }
     var fullOpen by remember { mutableStateOf(false) }
+    var fullOpenQueue by remember { mutableStateOf(false) }
     var saveOpen by remember { mutableStateOf(false) }
     var audioSettingsOpen by remember { mutableStateOf(false) }
     var sleepOpen by remember { mutableStateOf(false) }
@@ -1153,46 +1162,137 @@ fun TubeAudioMiniPlayer(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(
-                onClick = { togglePlayPause() },
-                enabled = !songLoading && !songError,
-            ) {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = MhTextPrimary,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
-            if (queue != null && (queue.hasNext || repeat == TubeRepeatMode.ALL || radioHasMore)) {
-                        IconButton(onClick = { advance(auto = false) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.SkipNext,
-                                contentDescription = "Next song",
-                                tint = MhTextPrimary,
-                                modifier = Modifier.size(26.dp),
-                            )
-                        }
+            // The bar's buttons are the viewer's pick, in their
+            // order (Flow: up to three of thirteen, Play/Pause and
+            // Next until picked; the sleep timer opens the same
+            // shared sheet the full player and video use).
+            TubeSettingsStore.miniBarButtons.forEach { button ->
+                val liked = TubeMusicSaveStore.isLiked(s.videoId)
+                val icon = when (button) {
+                    "PREVIOUS" -> Icons.Rounded.SkipPrevious
+                    "NEXT" -> Icons.Rounded.SkipNext
+                    "LIKE" -> if (liked) {
+                        Icons.Rounded.Favorite
+                    } else {
+                        Icons.Rounded.FavoriteBorder
                     }
-                    IconButton(onClick = {
-                        discardCrossfade()
-                        player.stop()
-                        TubeBackgroundPlay.unregister(context, player)
-                        TubeBackgroundPlay.unregister(context, standbyPlayer)
-                        fullOpen = false
-                        videoMode = false
-                        videoSongId = null
-                        videoNote = null
-                        videoLoading = false
-                        stopRadio()
-                        onClose()
-                    }) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Stop",
-                    tint = MhTextSecondary,
-                    modifier = Modifier.size(20.dp),
-                )
+                    "ADD_TO_PLAYLIST" ->
+                        Icons.AutoMirrored.Rounded.PlaylistAdd
+                    "SHUFFLE" -> Icons.Rounded.Shuffle
+                    "REPEAT" -> if (repeat == TubeRepeatMode.ONE) {
+                        Icons.Rounded.RepeatOne
+                    } else {
+                        Icons.Rounded.Repeat
+                    }
+                    "QUEUE" -> Icons.AutoMirrored.Rounded.QueueMusic
+                    "LYRICS" -> Icons.Rounded.Lyrics
+                    "SLEEP_TIMER" -> Icons.Rounded.Bedtime
+                    "BACK_10" -> Icons.Rounded.Replay10
+                    "FORWARD_10" -> Icons.Rounded.Forward10
+                    "CLOSE" -> Icons.Rounded.Close
+                    else -> if (isPlaying) {
+                        Icons.Rounded.Pause
+                    } else {
+                        Icons.Rounded.PlayArrow
+                    }
+                }
+                val label = when (button) {
+                    "PREVIOUS" -> "Previous song"
+                    "NEXT" -> "Next song"
+                    "LIKE" -> "Like"
+                    "ADD_TO_PLAYLIST" -> "Add to playlist"
+                    "SHUFFLE" -> "Shuffle"
+                    "REPEAT" -> "Repeat"
+                    "QUEUE" -> "Queue"
+                    "LYRICS" -> "Lyrics"
+                    "SLEEP_TIMER" -> "Sleep timer"
+                    "BACK_10" -> "Back 10 seconds"
+                    "FORWARD_10" -> "Forward 10 seconds"
+                    "CLOSE" -> "Stop"
+                    else -> if (isPlaying) "Pause" else "Play"
+                }
+                val tint = when {
+                    button == "LIKE" && liked -> MhTubeAccent
+                    button == "SHUFFLE" && shuffle -> MhTubeAccent
+                    button == "REPEAT" &&
+                        repeat != TubeRepeatMode.OFF -> MhTubeAccent
+                    button == "SLEEP_TIMER" &&
+                        TubeSleepTimer.isActive -> MhTubeAccent
+                    button == "CLOSE" -> MhTextSecondary
+                    else -> MhTextPrimary
+                }
+                IconButton(
+                    onClick = {
+                        when (button) {
+                            "PREVIOUS" -> goPrevious()
+                            "NEXT" -> advance(auto = false)
+                            "LIKE" -> TubeMusicSaveStore.toggleLiked(s)
+                            "ADD_TO_PLAYLIST" -> saveOpen = true
+                            "SHUFFLE" -> {
+                                if (shuffle) {
+                                    shuffle = false
+                                    shuffledSongs = null
+                                } else {
+                                    shuffledSongs =
+                                        TubeMusicQueue.shuffledOrder(
+                                            queueSongs, s,
+                                        )
+                                    shuffle = true
+                                }
+                            }
+                            "REPEAT" -> repeat = when (repeat) {
+                                TubeRepeatMode.OFF -> TubeRepeatMode.ALL
+                                TubeRepeatMode.ALL -> TubeRepeatMode.ONE
+                                TubeRepeatMode.ONE -> TubeRepeatMode.OFF
+                            }
+                            "QUEUE" -> {
+                                fullOpenQueue = true
+                                fullOpen = true
+                            }
+                            "LYRICS" -> {
+                                fullOpenQueue = false
+                                fullOpen = true
+                            }
+                            "SLEEP_TIMER" -> sleepOpen = true
+                            "BACK_10" -> player.seekTo(
+                                (player.currentPosition - 10_000L)
+                                    .coerceAtLeast(0L),
+                            )
+                            "FORWARD_10" -> player.seekTo(
+                                player.currentPosition + 10_000L,
+                            )
+                            "CLOSE" -> {
+                                discardCrossfade()
+                                player.stop()
+                                TubeBackgroundPlay.unregister(
+                                    context, player,
+                                )
+                                TubeBackgroundPlay.unregister(
+                                    context, standbyPlayer,
+                                )
+                                fullOpen = false
+                                videoMode = false
+                                videoSongId = null
+                                videoNote = null
+                                videoLoading = false
+                                stopRadio()
+                                onClose()
+                            }
+                            else -> togglePlayPause()
+                        }
+                    },
+                    enabled = button != "PLAY_PAUSE" ||
+                        (!songLoading && !songError),
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = tint,
+                        modifier = Modifier.size(
+                            if (button == "PLAY_PAUSE") 28.dp else 24.dp,
+                        ),
+                    )
+                }
             }
         }
     }
@@ -1225,7 +1325,11 @@ fun TubeAudioMiniPlayer(
             onSaveSong = { saveOpen = true },
             onAudioEffects = { audioSettingsOpen = true },
             onSleepTimer = { sleepOpen = true },
-            onDismiss = { fullOpen = false },
+            initialShowQueue = fullOpenQueue,
+            onDismiss = {
+                fullOpen = false
+                fullOpenQueue = false
+            },
             onTogglePlay = { togglePlayPause() },
             onSeek = {
                 if (fadeRun.fading) discardCrossfade()
@@ -1349,8 +1453,9 @@ private fun TubeFullPlayerDialog(
     onCycleRepeat: () -> Unit,
     onToggleShuffle: () -> Unit,
     onJumpTo: (Int) -> Unit,
+    initialShowQueue: Boolean = false,
 ) {
-    var showQueue by remember { mutableStateOf(false) }
+    var showQueue by remember { mutableStateOf(initialShowQueue) }
     // While the finger drags the seek line, the line follows the finger,
     // not the clock; the seek lands when the finger lifts.
     var seekDrag by remember { mutableStateOf<Float?>(null) }

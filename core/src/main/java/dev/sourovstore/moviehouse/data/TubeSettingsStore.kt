@@ -165,6 +165,8 @@ object TubeSettingsStore {
     private val _overlayCommentsButton = mutableStateOf(true)
     private val _musicSleepTimerButton = mutableStateOf(false)
     private val _transcriptLanguage = mutableStateOf("")
+    private val _miniBarButtons =
+        mutableStateOf(DEFAULT_MINI_BAR_BUTTONS)
     private val _showHistoryShelf = mutableStateOf(true)
     private val _showPlaylistsShelf = mutableStateOf(true)
     private val _showWatchLaterShelf = mutableStateOf(true)
@@ -427,6 +429,13 @@ object TubeSettingsStore {
      */
     val transcriptLanguage: String
         get() = _transcriptLanguage.value
+
+    /**
+     * The music mini player's buttons, in the viewer's order (Flow:
+     * up to three of its thirteen, Play/Pause and Next until picked).
+     */
+    val miniBarButtons: List<String>
+        get() = _miniBarButtons.value
 
     /** Library shelves shown or hidden (Flow's library settings). */
     val showHistoryShelf: Boolean get() = _showHistoryShelf.value
@@ -866,6 +875,9 @@ object TubeSettingsStore {
             sp.getBoolean(K_MUSIC_SLEEP_TIMER_BUTTON, false)
         _transcriptLanguage.value =
             sp.getString(K_TRANSCRIPT_LANGUAGE, "") ?: ""
+        _miniBarButtons.value = parseMiniBarButtons(
+            sp.getString(K_MINI_BAR_BUTTONS, null),
+        )
         _showHistoryShelf.value = sp.getBoolean(K_SHELF_HISTORY, true)
         _showPlaylistsShelf.value = sp.getBoolean(K_SHELF_PLAYLISTS, true)
         _showWatchLaterShelf.value = sp.getBoolean(K_SHELF_WATCH_LATER, true)
@@ -1364,6 +1376,17 @@ object TubeSettingsStore {
         _musicSleepTimerButton.value = on
         if (::sp.isInitialized) {
             sp.edit().putBoolean(K_MUSIC_SLEEP_TIMER_BUTTON, on).apply()
+        }
+    }
+
+    fun setMiniBarButtons(buttons: List<String>) {
+        val kept = buttons.filter { it in MINI_BAR_BUTTONS }
+            .distinct().take(MAX_MINI_BAR_BUTTONS)
+        _miniBarButtons.value = kept
+        if (::sp.isInitialized) {
+            sp.edit().putString(
+                K_MINI_BAR_BUTTONS, kept.joinToString(","),
+            ).apply()
         }
     }
 
@@ -2078,6 +2101,23 @@ object TubeSettingsStore {
     private const val K_MUSIC_SLEEP_TIMER_BUTTON =
         "music_sleep_timer_button"
     private const val K_TRANSCRIPT_LANGUAGE = "transcript_language"
+    private const val K_MINI_BAR_BUTTONS = "mini_bar_buttons"
+
+    /** Flow's thirteen mini-bar buttons, in its list order. */
+    val MINI_BAR_BUTTONS = listOf(
+        "PREVIOUS", "PLAY_PAUSE", "NEXT", "LIKE", "ADD_TO_PLAYLIST",
+        "SHUFFLE", "REPEAT", "QUEUE", "LYRICS", "SLEEP_TIMER",
+        "BACK_10", "FORWARD_10", "CLOSE",
+    )
+    const val MAX_MINI_BAR_BUTTONS = 3
+    val DEFAULT_MINI_BAR_BUTTONS = listOf("PLAY_PAUSE", "NEXT")
+
+    /** Stored names back as buttons; nothing stored means defaults. */
+    fun parseMiniBarButtons(stored: String?): List<String> =
+        stored?.split(',')
+            ?.filter { it in MINI_BAR_BUTTONS }
+            ?.distinct()?.take(MAX_MINI_BAR_BUTTONS)
+            ?: DEFAULT_MINI_BAR_BUTTONS
     private const val K_SHELF_HISTORY = "shelf_history"
     private const val K_SHELF_PLAYLISTS = "shelf_playlists"
     private const val K_SHELF_WATCH_LATER = "shelf_watch_later"

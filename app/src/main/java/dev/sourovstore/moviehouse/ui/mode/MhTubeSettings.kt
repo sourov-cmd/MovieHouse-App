@@ -33,7 +33,22 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalIconButton
@@ -195,6 +210,7 @@ fun TubeSettingsScreen(
     var sponsorUserIdOpen by rememberSaveable {
         mutableStateOf(false)
     }
+    var miniButtonsOpen by rememberSaveable { mutableStateOf(false) }
     val page = TubeSettingsPage.entries.firstOrNull { it.name == pageName }
         ?: TubeSettingsPage.INDEX
 
@@ -897,6 +913,22 @@ fun TubeSettingsScreen(
                         TubeSettingsStore.setMusicSleepTimerButton(it)
                     },
                 )
+                TubeSettingsNavRow(
+                    title = "Music mini player buttons",
+                    body = TubeSettingsStore.miniBarButtons
+                        .joinToString(", ") { tubeMiniBarButtonLabel(it) }
+                        .ifEmpty { "No buttons" },
+                    onTap = { miniButtonsOpen = true },
+                )
+                if (miniButtonsOpen) {
+                    TubeMiniButtonsDialog(
+                        chosen = TubeSettingsStore.miniBarButtons,
+                        onChange = {
+                            TubeSettingsStore.setMiniBarButtons(it)
+                        },
+                        onDismiss = { miniButtonsOpen = false },
+                    )
+                }
                 TubeSettingsSwitchRow(
                     title = "Mini player skip controls",
                     body = "Skip back and forward 10 seconds along the foot " +
@@ -2173,6 +2205,230 @@ private fun TubeSettingsClearRow(
  * opening another screen (Equalizer, Sync, Your topics).
  */
 @Composable
+/** Flow's name for one music mini-bar button. */
+private fun tubeMiniBarButtonLabel(button: String): String =
+    when (button) {
+        "PREVIOUS" -> "Previous"
+        "PLAY_PAUSE" -> "Play/Pause"
+        "NEXT" -> "Next"
+        "LIKE" -> "Like"
+        "ADD_TO_PLAYLIST" -> "Add to playlist"
+        "SHUFFLE" -> "Shuffle"
+        "REPEAT" -> "Repeat"
+        "QUEUE" -> "Queue"
+        "LYRICS" -> "Lyrics"
+        "SLEEP_TIMER" -> "Sleep timer"
+        "BACK_10" -> "Back 10 seconds"
+        "FORWARD_10" -> "Forward 10 seconds"
+        "CLOSE" -> "Close"
+        else -> button
+    }
+
+private fun tubeMiniBarButtonIcon(button: String) =
+    when (button) {
+        "PREVIOUS" -> Icons.Rounded.SkipPrevious
+        "NEXT" -> Icons.Rounded.SkipNext
+        "LIKE" -> Icons.Rounded.FavoriteBorder
+        "ADD_TO_PLAYLIST" -> Icons.AutoMirrored.Rounded.PlaylistAdd
+        "SHUFFLE" -> Icons.Rounded.Shuffle
+        "REPEAT" -> Icons.Rounded.Repeat
+        "QUEUE" -> Icons.AutoMirrored.Rounded.QueueMusic
+        "LYRICS" -> Icons.Rounded.Lyrics
+        "SLEEP_TIMER" -> Icons.Rounded.Bedtime
+        "BACK_10" -> Icons.Rounded.Replay10
+        "FORWARD_10" -> Icons.Rounded.Forward10
+        "CLOSE" -> Icons.Rounded.Close
+        else -> Icons.Rounded.Pause
+    }
+
+/**
+ * The music mini player's buttons, as Flow stands the sheet: a
+ * preview bar at the top, the ones in use first in their order,
+ * the rest switched on below, up to three. Own code; order moves
+ * by the arrows here (Flow drags — named gap).
+ */
+@Composable
+private fun TubeMiniButtonsDialog(
+    chosen: List<String>,
+    onChange: (List<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val unused = TubeSettingsStore.MINI_BAR_BUTTONS
+        .filter { it !in chosen }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MhCard,
+        title = {
+            Column {
+                Text(
+                    "Buttons",
+                    color = MhTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "Up to three, in the order you set; " +
+                        "wide screens add Previous",
+                    color = MhTextSecondary,
+                    fontSize = 13.sp,
+                )
+            }
+        },
+        text = {
+            Column {
+                // The bar as it will look.
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MhBg)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(MhTubeAccent),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (chosen.isEmpty()) {
+                        Text(
+                            "No buttons",
+                            color = MhTextSecondary,
+                            fontSize = 14.sp,
+                        )
+                    }
+                    chosen.forEach { button ->
+                        Box(
+                            Modifier.size(40.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                tubeMiniBarButtonIcon(button),
+                                contentDescription =
+                                    tubeMiniBarButtonLabel(button),
+                                tint = MhTextPrimary,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                LazyColumn(
+                    Modifier.heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    items(chosen) { button ->
+                        val index = chosen.indexOf(button)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MhBg)
+                                .padding(
+                                    horizontal = 12.dp, vertical = 6.dp,
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                tubeMiniBarButtonIcon(button),
+                                contentDescription = null,
+                                tint = MhTextSecondary,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                tubeMiniBarButtonLabel(button),
+                                color = MhTextPrimary,
+                                fontSize = 16.sp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = {
+                                    val moved = chosen.toMutableList()
+                                    moved.removeAt(index)
+                                    moved.add(index - 1, button)
+                                    onChange(moved)
+                                },
+                                enabled = index > 0,
+                            ) {
+                                Icon(
+                                    Icons.Filled.KeyboardArrowUp,
+                                    contentDescription = "Move up",
+                                    tint = MhTextSecondary,
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    val moved = chosen.toMutableList()
+                                    moved.removeAt(index)
+                                    moved.add(index + 1, button)
+                                    onChange(moved)
+                                },
+                                enabled = index < chosen.lastIndex,
+                            ) {
+                                Icon(
+                                    Icons.Filled.KeyboardArrowDown,
+                                    contentDescription = "Move down",
+                                    tint = MhTextSecondary,
+                                )
+                            }
+                            Switch(
+                                checked = true,
+                                onCheckedChange = {
+                                    onChange(chosen - button)
+                                },
+                            )
+                        }
+                    }
+                    items(unused) { button ->
+                        val enabled = chosen.size <
+                            TubeSettingsStore.MAX_MINI_BAR_BUTTONS
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MhBg)
+                                .padding(
+                                    horizontal = 12.dp, vertical = 6.dp,
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                tubeMiniBarButtonIcon(button),
+                                contentDescription = null,
+                                tint = MhTextSecondary,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                tubeMiniBarButtonLabel(button),
+                                color = if (enabled) {
+                                    MhTextPrimary
+                                } else {
+                                    MhTextSecondary
+                                },
+                                fontSize = 16.sp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(
+                                checked = false,
+                                onCheckedChange = {
+                                    onChange(chosen + button)
+                                },
+                                enabled = enabled,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = MhTubeAccent)
+            }
+        },
+    )
+}
+
 private fun TubeSettingsNavRow(
     title: String,
     body: String,
