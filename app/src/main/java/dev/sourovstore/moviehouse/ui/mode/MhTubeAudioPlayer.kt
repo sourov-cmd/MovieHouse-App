@@ -1,5 +1,6 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import android.view.SurfaceView
@@ -235,6 +236,7 @@ fun TubeAudioMiniPlayer(
     var fullOpen by remember { mutableStateOf(false) }
     var saveOpen by remember { mutableStateOf(false) }
     var audioSettingsOpen by remember { mutableStateOf(false) }
+    var sleepOpen by remember { mutableStateOf(false) }
     var repeat by remember { mutableStateOf(TubeRepeatMode.OFF) }
     var shuffle by remember { mutableStateOf(false) }
     var shuffledSongs by remember { mutableStateOf<List<TubeSong>?>(null) }
@@ -717,7 +719,15 @@ fun TubeAudioMiniPlayer(
                 // handover; otherwise the queue decides what is next
                 // (or that playback stops at the end of the list).
                 if (state == Player.STATE_ENDED) {
-                    if (fadeRun.fading) completeCrossfade() else advance(auto = true)
+                    // Sleep timer, end of this song (Flow): stop here
+                    // instead of moving on, crossfade or not.
+                    if (TubeSleepTimer.endOfMedia) {
+                        TubeSleepTimer.fireEndOfMedia()
+                    } else if (fadeRun.fading) {
+                        completeCrossfade()
+                    } else {
+                        advance(auto = true)
+                    }
                 }
                 if (state == Player.STATE_READY) {
                     songError = false
@@ -738,12 +748,22 @@ fun TubeAudioMiniPlayer(
         }
         player.addListener(listener)
         control?.togglePlay = { togglePlayPause() }
+        // The shared sleep timer acts on the music players while
+        // this bar stands (Flow attaches its front player likewise).
+        val sleepToken = TubeSleepTimer.attach(
+            pause = {
+                playerA.pause()
+                playerB.pause()
+            },
+            exit = { (context as? Activity)?.finish() },
+        )
         onDispose {
             // Only the listener goes: this player may merely be handing
             // over to the standby at a crossfade, and both players are
             // released by the bar's own dispose below.
             player.removeListener(listener)
             control?.togglePlay = null
+            TubeSleepTimer.detach(sleepToken)
         }
     }
 
@@ -1204,6 +1224,7 @@ fun TubeAudioMiniPlayer(
             onToggleRadio = { toggleRadio(s) },
             onSaveSong = { saveOpen = true },
             onAudioEffects = { audioSettingsOpen = true },
+            onSleepTimer = { sleepOpen = true },
             onDismiss = { fullOpen = false },
             onTogglePlay = { togglePlayPause() },
             onSeek = {
@@ -1243,6 +1264,27 @@ fun TubeAudioMiniPlayer(
     // lands back on the player, still playing.
     if (audioSettingsOpen) {
         TubeAudioSettingsSheet(onDismiss = { audioSettingsOpen = false })
+    }
+
+    // The sleep timer sheet, the video player's own (Flow shares
+    // one sheet and one timer between music and video).
+    if (sleepOpen) {
+        TubeSleepTimerSheet(
+            active = TubeSleepTimer.isActive,
+            endOfMedia = TubeSleepTimer.endOfMedia,
+            triggerMs = TubeSleepTimer.triggerMs,
+            closeAppActive = TubeSleepTimer.closeAppActive,
+            inPane = false,
+            endOfMediaLabel = "End of current song",
+            onStart = { minutes, closeApp ->
+                TubeSleepTimer.start(minutes, closeApp)
+            },
+            onEndOfMedia = { closeApp ->
+                TubeSleepTimer.startEndOfMedia(closeApp)
+            },
+            onCancelTimer = { TubeSleepTimer.cancel() },
+            onDismiss = { sleepOpen = false },
+        )
     }
 
     if (saveOpen) {
@@ -1298,6 +1340,7 @@ private fun TubeFullPlayerDialog(
     onToggleRadio: () -> Unit,
     onSaveSong: () -> Unit,
     onAudioEffects: () -> Unit,
+    onSleepTimer: () -> Unit,
     onDismiss: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
@@ -1582,6 +1625,25 @@ private fun TubeFullPlayerDialog(
                             .clickable { onAudioEffects() }
                             .padding(vertical = 8.dp),
                     )
+                    // Sleep timer (Flow's music player button, off
+                    // until its settings switch is turned on): the
+                    // same shared timer the video player sets.
+                    if (TubeSettingsStore.musicSleepTimerButton) {
+                        Text(
+                            text = "Sleep Timer",
+                            color = if (TubeSleepTimer.isActive) {
+                                MhTubeAccent
+                            } else {
+                                MhTextSecondary
+                            },
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onSleepTimer() }
+                                .padding(vertical = 8.dp),
+                        )
+                    }
                 }
                 // Start radio / autoplay similar: one plain row saying
                 // exactly which state the radio is in.

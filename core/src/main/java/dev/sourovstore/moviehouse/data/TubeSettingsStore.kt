@@ -163,6 +163,7 @@ object TubeSettingsStore {
     private val _overlayPipButton = mutableStateOf(true)
     private val _overlayLockButton = mutableStateOf(true)
     private val _overlayCommentsButton = mutableStateOf(true)
+    private val _musicSleepTimerButton = mutableStateOf(false)
     private val _showHistoryShelf = mutableStateOf(true)
     private val _showPlaylistsShelf = mutableStateOf(true)
     private val _showWatchLaterShelf = mutableStateOf(true)
@@ -414,6 +415,10 @@ object TubeSettingsStore {
 
     /** A comments button stands in the fullscreen foot row (Flow: on). */
     val overlayCommentsButton: Boolean get() = _overlayCommentsButton.value
+
+    /** A sleep timer button stands in the music player (Flow: off). */
+    val musicSleepTimerButton: Boolean
+        get() = _musicSleepTimerButton.value
 
     /** Library shelves shown or hidden (Flow's library settings). */
     val showHistoryShelf: Boolean get() = _showHistoryShelf.value
@@ -849,6 +854,8 @@ object TubeSettingsStore {
         _overlayLockButton.value = sp.getBoolean(K_OVERLAY_LOCK_BUTTON, true)
         _overlayCommentsButton.value =
             sp.getBoolean(K_OVERLAY_COMMENTS_BUTTON, true)
+        _musicSleepTimerButton.value =
+            sp.getBoolean(K_MUSIC_SLEEP_TIMER_BUTTON, false)
         _showHistoryShelf.value = sp.getBoolean(K_SHELF_HISTORY, true)
         _showPlaylistsShelf.value = sp.getBoolean(K_SHELF_PLAYLISTS, true)
         _showWatchLaterShelf.value = sp.getBoolean(K_SHELF_WATCH_LATER, true)
@@ -1340,6 +1347,13 @@ object TubeSettingsStore {
         _overlayCommentsButton.value = on
         if (::sp.isInitialized) {
             sp.edit().putBoolean(K_OVERLAY_COMMENTS_BUTTON, on).apply()
+        }
+    }
+
+    fun setMusicSleepTimerButton(on: Boolean) {
+        _musicSleepTimerButton.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_MUSIC_SLEEP_TIMER_BUTTON, on).apply()
         }
     }
 
@@ -2042,6 +2056,8 @@ object TubeSettingsStore {
     private const val K_OVERLAY_PIP_BUTTON = "overlay_pip_button"
     private const val K_OVERLAY_LOCK_BUTTON = "overlay_lock_button"
     private const val K_OVERLAY_COMMENTS_BUTTON = "overlay_comments_button"
+    private const val K_MUSIC_SLEEP_TIMER_BUTTON =
+        "music_sleep_timer_button"
     private const val K_SHELF_HISTORY = "shelf_history"
     private const val K_SHELF_PLAYLISTS = "shelf_playlists"
     private const val K_SHELF_WATCH_LATER = "shelf_watch_later"

@@ -492,12 +492,13 @@ fun TubeWatchScreen(
     var statsOpen by remember(videoId) { mutableStateOf(false) }
     // Sleep timer like Flow: the sheet picks minutes (slider,
     // presets or custom), end of this video, or close the app when
-    // it fires. It stands across videos on this page, not per video.
+    // it fires. One timer is shared with the music player and the
+    // mini window (TubeSleepTimer), so it stands across pages.
     var sleepOpen by remember { mutableStateOf(false) }
-    var sleepMinutes by remember { mutableStateOf(0) }
-    var sleepTriggerMs by remember { mutableLongStateOf(0L) }
-    var sleepEndOfMedia by remember { mutableStateOf(false) }
-    var sleepCloseAppActive by remember { mutableStateOf(false) }
+    val sleepMinutes = TubeSleepTimer.minutes
+    val sleepTriggerMs = TubeSleepTimer.triggerMs
+    val sleepEndOfMedia = TubeSleepTimer.endOfMedia
+    val sleepCloseAppActive = TubeSleepTimer.closeAppActive
     // Autoplay-next fires once per video, never in a loop at the end.
     var endedFired by remember(videoId) { mutableStateOf(false) }
     // The last related-row hide, for the Undo bar under the list. It
@@ -826,6 +827,15 @@ fun TubeWatchScreen(
 
     // This page's own player: built for this video, released when the page goes.
     val player = remember(videoId) { ExoPlayer.Builder(context).build() }
+    // The shared sleep timer acts on this player while the page
+    // stands (Flow attaches its front player the same way).
+    DisposableEffect(player) {
+        val token = TubeSleepTimer.attach(
+            pause = { player.pause() },
+            exit = { (context as? Activity)?.finish() },
+        )
+        onDispose { TubeSleepTimer.detach(token) }
+    }
     // True once this page's player has been handed to the mini
     // player: leaving then releases nothing and writes no ledger —
     // the session owns both from there (see MhTubeMiniPlayer).
@@ -974,19 +984,13 @@ fun TubeWatchScreen(
                     // viewer turned that on (Flow), autoplay or not.
                     TubeWatchLaterCleanup.onFinished(videoId)
                 }
-                if (state == Player.STATE_ENDED && sleepEndOfMedia) {
+                if (state == Player.STATE_ENDED &&
+                    TubeSleepTimer.endOfMedia
+                ) {
                     // Sleep timer, end of this video (Flow): stop here
                     // instead of moving on; close the app if picked.
-                    sleepEndOfMedia = false
-                    sleepMinutes = 0
                     endedFired = true
-                    val closeApp = sleepCloseAppActive
-                    sleepCloseAppActive = false
-                    if (closeApp) {
-                        (context as? Activity)?.finish()
-                    } else {
-                        player.pause()
-                    }
+                    TubeSleepTimer.fireEndOfMedia()
                 }
                 if (state == Player.STATE_ENDED && !endedFired) {
                     // A playlist queue plays through in order whether
@@ -1319,27 +1323,8 @@ fun TubeWatchScreen(
         }
     }
     LaunchedEffect(speed, playback) { player.setPlaybackSpeed(speed) }
-    // Sleep timer: when the picked minutes run out, pause (or close
-    // the app, when picked) and switch itself off. Starting again
-    // moves the trigger, so the wait restarts from the new length.
-    LaunchedEffect(sleepTriggerMs) {
-        val trigger = sleepTriggerMs
-        if (trigger > 0L) {
-            val wait = trigger - System.currentTimeMillis()
-            if (wait > 0L) delay(wait)
-            if (sleepTriggerMs == trigger) {
-                val closeApp = sleepCloseAppActive
-                sleepTriggerMs = 0L
-                sleepMinutes = 0
-                sleepCloseAppActive = false
-                if (closeApp) {
-                    (context as? Activity)?.finish()
-                } else {
-                    player.pause()
-                }
-            }
-        }
-    }
+    // The sleep countdown itself lives in TubeSleepTimer, shared
+    // with music and the mini window; this page only attaches.
 
     // A new answer, or a new quality pick, (re)starts the player — from where
     // it had got to when only the quality changed.
@@ -1624,22 +1609,13 @@ fun TubeWatchScreen(
         captionTrack = if (idx + 1 >= tracks.size) null else tracks[idx + 1]
     }
     fun startSleep(minutes: Int, closeApp: Boolean) {
-        sleepEndOfMedia = false
-        sleepMinutes = minutes
-        sleepCloseAppActive = closeApp
-        sleepTriggerMs = System.currentTimeMillis() + minutes * 60_000L
+        TubeSleepTimer.start(minutes, closeApp)
     }
     fun startSleepEndOfMedia(closeApp: Boolean) {
-        sleepTriggerMs = 0L
-        sleepMinutes = 0
-        sleepCloseAppActive = closeApp
-        sleepEndOfMedia = true
+        TubeSleepTimer.startEndOfMedia(closeApp)
     }
     fun cancelSleep() {
-        sleepTriggerMs = 0L
-        sleepMinutes = 0
-        sleepEndOfMedia = false
-        sleepCloseAppActive = false
+        TubeSleepTimer.cancel()
     }
     val sleepActive = sleepEndOfMedia || sleepTriggerMs > 0L
     val sleepLabel = when {
@@ -6065,12 +6041,13 @@ private fun TubeChapterPill(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TubeSleepTimerSheet(
+internal fun TubeSleepTimerSheet(
     active: Boolean,
     endOfMedia: Boolean,
     triggerMs: Long,
     closeAppActive: Boolean,
     inPane: Boolean,
+    endOfMediaLabel: String = "End of current video",
     onStart: (Int, Boolean) -> Unit,
     onEndOfMedia: (Boolean) -> Unit,
     onCancelTimer: () -> Unit,
@@ -6150,7 +6127,7 @@ private fun TubeSleepTimerSheet(
                     )
                     Text(
                         text = if (endOfMedia) {
-                            "End of current video"
+                            endOfMediaLabel
                         } else {
                             tubeSleepCountdown(remainingMs)
                         },

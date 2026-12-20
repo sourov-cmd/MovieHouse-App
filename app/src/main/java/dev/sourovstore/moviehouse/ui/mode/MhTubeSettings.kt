@@ -888,6 +888,16 @@ fun TubeSettingsScreen(
                     onChange = { TubeSettingsStore.setOverlayCommentsButton(it) },
                 )
                 TubeSettingsSwitchRow(
+                    title = "Sleep timer button in music player",
+                    body = "A sleep timer button in the music player. " +
+                        "The timer is the same one the video player " +
+                        "uses, so it keeps standing across both.",
+                    checked = TubeSettingsStore.musicSleepTimerButton,
+                    onChange = {
+                        TubeSettingsStore.setMusicSleepTimerButton(it)
+                    },
+                )
+                TubeSettingsSwitchRow(
                     title = "Mini player skip controls",
                     body = "Skip back and forward 10 seconds along the foot " +
                         "of the small floating video window.",
@@ -910,7 +920,7 @@ fun TubeSettingsScreen(
                     onChange = { TubeSettingsStore.setFullscreenLandscape(it) },
                 )
                 Text(
-                    text = "These shape the MH Tube watch player only. " +
+                    text = "These shape the MH Tube players only. " +
                         "The MovieHouse player is unchanged.",
                     color = MhTextSecondary,
                     fontSize = 14.sp,

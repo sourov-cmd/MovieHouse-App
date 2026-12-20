@@ -218,9 +218,18 @@ fun TubeVideoMiniPlayer(
             }
         }
         Pip.Frontmost.tube = controls
+        // The shared sleep timer follows the picture into the mini
+        // window, so a timer set on the watch page still fires.
+        val sleepToken = TubeSleepTimer.attach(
+            pause = { player.pause() },
+            exit = {
+                (context as? android.app.Activity)?.finish()
+            },
+        )
         onDispose {
             player.removeListener(listener)
             if (Pip.Frontmost.tube === controls) Pip.Frontmost.tube = null
+            TubeSleepTimer.detach(sleepToken)
         }
     }
     // The recap ledger keeps counting while the mini plays.
@@ -324,7 +333,10 @@ fun TubeVideoMiniPlayer(
         }
     }
     LaunchedEffect(ended, session) {
-        if (ended && (session.inPlaylistQueue ||
+        if (ended && TubeSleepTimer.endOfMedia) {
+            // Sleep timer, end of this video: stop in the mini too.
+            TubeSleepTimer.fireEndOfMedia()
+        } else if (ended && (session.inPlaylistQueue ||
                 TubeSettingsStore.autoplayNext)
         ) {
             goNextInMini()
