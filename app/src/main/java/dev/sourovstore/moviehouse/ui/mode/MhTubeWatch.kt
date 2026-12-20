@@ -2153,6 +2153,7 @@ fun TubeWatchScreen(
                 onOpenChannel(id, name)
             },
             description = playback?.description.orEmpty(),
+            ownVideoId = videoId,
             inFullscreenPanel = fullscreen && !inPane,
             inPane = inPane,
             onSeekMs = { player.seekTo(it) },
@@ -8782,6 +8783,7 @@ private fun TubeDescriptionSheet(
     onOpenSongChannel: (String, String) -> Unit = { _, _ -> },
     onOpenSongPlaylist: (String, String) -> Unit = { _, _ -> },
     description: String,
+    ownVideoId: String = "",
     inFullscreenPanel: Boolean,
     inPane: Boolean = false,
     onSeekMs: (Long) -> Unit,
@@ -8967,8 +8969,11 @@ private fun TubeDescriptionSheet(
                             fontSize = 16.sp,
                         )
                     } else {
-                        val annotated = remember(shownDescription) {
-                            tubeDescriptionText(shownDescription)
+                        // Flow's blocks: a video link ending its line
+                        // lifts out into a card; collapsed shows up
+                        // to the first text block, See more the rest.
+                        val blocks = remember(shownDescription, ownVideoId) {
+                            tubeDescriptionBlocks(shownDescription, ownVideoId)
                         }
                         var bodyExpanded by remember(shownDescription) {
                             mutableStateOf(false)
@@ -8976,44 +8981,121 @@ private fun TubeDescriptionSheet(
                         var bodyOverflowed by remember(shownDescription) {
                             mutableStateOf(false)
                         }
-                        ClickableText(
-                            text = annotated,
-                            style = TextStyle(
-                                color = MhTextPrimary,
-                                fontSize = 16.sp,
-                                lineHeight = 24.sp,
-                            ),
-                            maxLines = if (bodyExpanded) {
-                                Int.MAX_VALUE
-                            } else {
-                                6
-                            },
-                            overflow = TextOverflow.Ellipsis,
-                            onTextLayout = { result ->
-                                if (result.hasVisualOverflow) {
-                                    bodyOverflowed = true
+                        val collapsedCount = blocks.indexOfFirst {
+                            it is TubeDescBlock.Text
+                        } + 1
+                        val shownBlocks = if (bodyExpanded ||
+                            collapsedCount == 0
+                        ) {
+                            blocks
+                        } else {
+                            blocks.take(collapsedCount)
+                        }
+                        shownBlocks.forEach { block ->
+                            when (block) {
+                                is TubeDescBlock.Text -> {
+                                    val annotated = remember(block.text) {
+                                        tubeDescriptionText(block.text)
+                                    }
+                                    ClickableText(
+                                        text = annotated,
+                                        style = TextStyle(
+                                            color = MhTextPrimary,
+                                            fontSize = 16.sp,
+                                            lineHeight = 24.sp,
+                                        ),
+                                        maxLines = if (bodyExpanded) {
+                                            Int.MAX_VALUE
+                                        } else {
+                                            6
+                                        },
+                                        overflow = TextOverflow.Ellipsis,
+                                        onTextLayout = { result ->
+                                            if (result.hasVisualOverflow) {
+                                                bodyOverflowed = true
+                                            }
+                                        },
+                                        onClick = { offset ->
+                                            annotated.getStringAnnotations(
+                                                "seek", offset, offset,
+                                            ).firstOrNull()?.item
+                                                ?.toLongOrNull()
+                                                ?.let { onSeekMs(it * 1_000L) }
+                                            annotated.getStringAnnotations(
+                                                "url", offset, offset,
+                                            ).firstOrNull()?.item
+                                                ?.let { url ->
+                                                    runCatching {
+                                                        context.startActivity(
+                                                            Intent(
+                                                                Intent.ACTION_VIEW,
+                                                                android.net.Uri
+                                                                    .parse(url),
+                                                            ),
+                                                        )
+                                                    }
+                                                }
+                                        },
+                                    )
                                 }
-                            },
-                            onClick = { offset ->
-                                annotated.getStringAnnotations(
-                                    "seek", offset, offset,
-                                ).firstOrNull()?.item?.toLongOrNull()
-                                    ?.let { onSeekMs(it * 1_000L) }
-                                annotated.getStringAnnotations(
-                                    "url", offset, offset,
-                                ).firstOrNull()?.item?.let { url ->
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(
-                                                Intent.ACTION_VIEW,
-                                                android.net.Uri.parse(url),
-                                            ),
+                                is TubeDescBlock.VideoCard -> {
+                                    // Flow's card: 12dp padding and
+                                    // gaps, 96dp thumbnail, title over
+                                    // the source line.
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(MhBg)
+                                            .clickable {
+                                                onOpenSongVideo(
+                                                    block.videoId,
+                                                    block.title,
+                                                )
+                                            }
+                                            .padding(12.dp),
+                                        verticalAlignment =
+                                            Alignment.CenterVertically,
+                                        horizontalArrangement =
+                                            Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        AsyncImage(
+                                            model = "https://i.ytimg.com/vi/" +
+                                                block.videoId +
+                                                "/hqdefault.jpg",
+                                            contentDescription = null,
+                                            contentScale =
+                                                androidx.compose.ui.layout
+                                                    .ContentScale.Crop,
+                                            modifier = Modifier.width(96.dp)
+                                                .aspectRatio(16f / 9f)
+                                                .clip(
+                                                    RoundedCornerShape(8.dp),
+                                                ),
                                         )
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                text = block.title,
+                                                color = MhTextPrimary,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow =
+                                                    TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = "YouTube",
+                                                color = MhTextSecondary,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                            )
+                                        }
                                     }
                                 }
-                            },
-                        )
-                        if (bodyOverflowed || bodyExpanded) {
+                            }
+                        }
+                        if (bodyOverflowed || bodyExpanded ||
+                            shownBlocks.size < blocks.size
+                        ) {
                             androidx.compose.material3.OutlinedButton(
                                 onClick = { bodyExpanded = !bodyExpanded },
                                 modifier = Modifier.fillMaxWidth(),
@@ -9307,11 +9389,16 @@ private fun TubeDescriptionSheet(
                                     )
                                 }
                             }
-                            Text(
-                                text = noteText,
-                                color = MhTextPrimary,
-                                fontSize = 14.sp,
-                                lineHeight = 20.sp,
+                            val noteAnnotated = remember(noteText) {
+                                tubeDescriptionText(noteText)
+                            }
+                            ClickableText(
+                                text = noteAnnotated,
+                                style = TextStyle(
+                                    color = MhTextPrimary,
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
+                                ),
                                 maxLines = if (noteExpanded) {
                                     Int.MAX_VALUE
                                 } else {
@@ -9319,6 +9406,13 @@ private fun TubeDescriptionSheet(
                                 },
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(end = 12.dp),
+                                onClick = { offset ->
+                                    noteAnnotated.getStringAnnotations(
+                                        "seek", offset, offset,
+                                    ).firstOrNull()?.item?.toLongOrNull()
+                                        ?.let { onSeekMs(it * 1_000L) }
+                                        ?: run { noteExpanded = !noteExpanded }
+                                },
                             )
                         }
                     }
@@ -9486,6 +9580,64 @@ private fun TubeDescriptionSheet(
             shape = RoundedCornerShape(0.dp),
         ) { content() }
     }
+}
+
+/** One piece of a description: words, or a lifted video card. */
+private sealed interface TubeDescBlock {
+    data class Text(val text: String) : TubeDescBlock
+    data class VideoCard(val videoId: String, val title: String) :
+        TubeDescBlock
+}
+
+/**
+ * Flow's rule in our words: a link to another video that ends its
+ * line lifts out into a card, the label before it on the line as
+ * its title; a link with words after it stays in the sentence,
+ * and a link back to this video is a position, never a card.
+ */
+private fun tubeDescriptionBlocks(
+    description: String,
+    ownVideoId: String,
+): List<TubeDescBlock> {
+    val link = Regex(
+        "https?://(?:www\\.|m\\.)?(?:youtube\\.com/watch\\?\\S*?" +
+            "v=|youtu\\.be/|youtube\\.com/shorts/)" +
+            "([A-Za-z0-9_-]{6,})\\S*",
+    )
+    val blocks = mutableListOf<TubeDescBlock>()
+    var cursor = 0
+    fun addText(from: Int, to: Int) {
+        val piece = description.substring(from, to).trim()
+        if (piece.isNotEmpty()) blocks += TubeDescBlock.Text(piece)
+    }
+    for (match in link.findAll(description)) {
+        val id = match.groups[1]?.value ?: continue
+        if (id == ownVideoId || match.range.first < cursor) continue
+        val lineEnd = description.indexOf('\n', match.range.last + 1)
+            .let { if (it < 0) description.length else it }
+        if (description.substring(match.range.last + 1, lineEnd)
+                .isNotBlank()
+        ) {
+            continue
+        }
+        val lineStart = description.lastIndexOf('\n', match.range.first)
+            .let { if (it < 0) 0 else it + 1 }
+        val label = description.substring(lineStart, match.range.first)
+            .trim().removePrefix("•").trim()
+            .removeSuffix(":").removeSuffix("-").trim()
+        addText(cursor, lineStart)
+        if (label.isNotEmpty()) {
+            // The label names the card; it does not also stand as
+            // words above it when it is only the label.
+            blocks += TubeDescBlock.VideoCard(id, label)
+        } else {
+            blocks += TubeDescBlock.VideoCard(id, "Watch on YouTube")
+        }
+        cursor = minOf(lineEnd + 1, description.length)
+    }
+    if (blocks.isEmpty()) return listOf(TubeDescBlock.Text(description))
+    addText(cursor, description.length)
+    return blocks
 }
 
 /** Description text with timestamps and links marked for tapping. */
