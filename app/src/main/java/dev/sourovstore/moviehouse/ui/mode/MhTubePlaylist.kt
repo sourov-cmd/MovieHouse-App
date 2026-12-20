@@ -643,6 +643,19 @@ internal object TubePlaylistQueueMemory {
     var continuation: String? = null
         private set
 
+    /** Flow's queue shuffle: while it stands, [queue] holds the mixed
+     * order (the playing video first when it was switched on) and the
+     * list's own order is kept aside so switching it off restores it. */
+    var shuffled: Boolean by mutableStateOf(false)
+        private set
+
+    /** Flow's repeat-all: at the list's true end, play wraps to its
+     * first row instead of stopping (never while more pages wait). */
+    var repeatAll: Boolean by mutableStateOf(false)
+        private set
+
+    private var originalVideos: List<TubeVideo> = emptyList()
+
     fun start(
         queue: TubePlaylistQueue?,
         remotePlaylistId: String?,
@@ -651,12 +664,54 @@ internal object TubePlaylistQueueMemory {
         this.queue = queue
         this.remotePlaylistId = remotePlaylistId
         this.continuation = continuation
+        shuffled = false
+        repeatAll = false
+        originalVideos = queue?.videos ?: emptyList()
+    }
+
+    /** Shuffle on: the playing video stands first, the rest mixed
+     * (Flow's shuffleFromCurrent). Off: the list's own order returns,
+     * rows removed meanwhile staying removed. */
+    fun setShuffle(currentVideoId: String, enabled: Boolean) {
+        val standing = queue ?: return
+        if (shuffled == enabled || standing.videos.isEmpty()) return
+        if (enabled) {
+            originalVideos = standing.videos
+            val current = standing.videos
+                .firstOrNull { it.videoId == currentVideoId }
+            val rest = standing.videos
+                .filterNot { it.videoId == currentVideoId }
+                .shuffled()
+            queue = standing.copy(
+                videos = if (current != null) {
+                    listOf(current) + rest
+                } else {
+                    rest
+                },
+            )
+        } else {
+            val present = standing.videos.map { it.videoId }.toSet()
+            val restored = originalVideos
+                .filter { it.videoId in present }
+            val known = restored.map { it.videoId }.toSet()
+            queue = standing.copy(
+                videos = restored + standing.videos
+                    .filterNot { it.videoId in known },
+            )
+        }
+        shuffled = enabled
+    }
+
+    fun setRepeatAll(enabled: Boolean) {
+        repeatAll = enabled
     }
 
     /** One row leaves the queue (Flow's queue sheet); the playing
      * row is never offered, so the page on screen keeps its place. */
     fun remove(videoId: String) {
         val standing = queue ?: return
+        originalVideos = originalVideos
+            .filterNot { it.videoId == videoId }
         val kept = standing.videos.filterNot { it.videoId == videoId }
         if (kept.size != standing.videos.size) {
             queue = if (kept.isEmpty()) {
@@ -667,9 +722,49 @@ internal object TubePlaylistQueueMemory {
         }
     }
 
-    /** A fetched page joins the queue; the token moves to the next page. */
-    fun extend(more: List<TubeVideo>, continuation: String?) {
-        queue = queue?.extended(more)
+    /**
+     * A fetched page joins the queue; the token moves to the next
+     * page. While shuffled the fresh rows are mixed into what is
+     * still to play, keeping the row right after the playing one in
+     * its place (Flow's mixIn); the list's own order grows behind.
+     */
+    fun extend(
+        more: List<TubeVideo>,
+        continuation: String?,
+        currentVideoId: String? = null,
+    ) {
+        val standing = queue
+        if (standing != null) {
+            val have = standing.videos.map { it.videoId }.toSet()
+            val fresh = more.filterNot { it.videoId in have }
+                .distinctBy { it.videoId }
+            if (fresh.isNotEmpty()) {
+                originalVideos = originalVideos + fresh.filterNot {
+                    original -> originalVideos.any {
+                        it.videoId == original.videoId
+                    }
+                }
+                queue = if (shuffled) {
+                    val mixed = standing.videos.toMutableList()
+                    val currentIndex = mixed.indexOfFirst {
+                        it.videoId == currentVideoId
+                    }
+                    val firstSlot = (currentIndex + 2)
+                        .coerceIn(0, mixed.size)
+                    fresh.forEach { video ->
+                        mixed.add(
+                            kotlin.random.Random.nextInt(
+                                firstSlot, mixed.size + 1,
+                            ),
+                            video,
+                        )
+                    }
+                    standing.copy(videos = mixed)
+                } else {
+                    standing.copy(videos = standing.videos + fresh)
+                }
+            }
+        }
         this.continuation = continuation
     }
 
@@ -677,5 +772,8 @@ internal object TubePlaylistQueueMemory {
         queue = null
         remotePlaylistId = null
         continuation = null
+        shuffled = false
+        repeatAll = false
+        originalVideos = emptyList()
     }
 }

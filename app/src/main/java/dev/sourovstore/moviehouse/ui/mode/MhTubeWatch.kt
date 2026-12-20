@@ -93,6 +93,8 @@ import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Tune
@@ -186,6 +188,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.TubeArtworkMatch
 import dev.sourovstore.moviehouse.data.TubeCaptionTrack
 import dev.sourovstore.moviehouse.data.TubeChapter
 import dev.sourovstore.moviehouse.data.TubeClient
@@ -885,10 +888,19 @@ fun TubeWatchScreen(
     val playlistQueue = TubePlaylistQueueMemory.queue
         ?.takeIf { it.indexOf(videoId) >= 0 }
     val queueIndex = playlistQueue?.indexOf(videoId) ?: -1
-    val queueNext = playlistQueue?.nextAfter(videoId)
     val queuePrevious = playlistQueue?.previousBefore(videoId)
     val queueHasMorePages = playlistQueue != null &&
         TubePlaylistQueueMemory.continuation != null
+    // Repeat-all (Flow): at the list's true end the next row is its
+    // first again — never while further pages still wait, since that
+    // end is not the list's end.
+    val queueWraps = playlistQueue != null &&
+        playlistQueue.nextAfter(videoId) == null &&
+        TubePlaylistQueueMemory.repeatAll && !queueHasMorePages &&
+        playlistQueue.videos.isNotEmpty()
+    val queueNext = playlistQueue?.nextAfter(videoId)
+        ?: if (queueWraps) playlistQueue?.videos?.firstOrNull() else null
+    val queueNextPosition = if (queueWraps) 1 else queueIndex + 2
 
     // The Shorts-player suggestion (Flow's ShortVideoPromptEffect):
     // one second after a short-enough video stands here outside any
@@ -946,7 +958,9 @@ fun TubeWatchScreen(
             pages++
             val more = feed.items.filterIsInstance<TubeFeedItem.Video>()
                 .map { it.video }
-            TubePlaylistQueueMemory.extend(more, feed.continuation)
+            TubePlaylistQueueMemory.extend(
+                more, feed.continuation, videoId,
+            )
             // The playlist screen behind this page keeps the grown list,
             // so going Back there shows every row already fetched.
             val remoteId = TubePlaylistQueueMemory.remotePlaylistId
@@ -961,6 +975,11 @@ fun TubeWatchScreen(
                 )
             }
             next = TubePlaylistQueueMemory.queue?.nextAfter(videoId)
+        }
+        if (next == null && TubePlaylistQueueMemory.repeatAll &&
+            TubePlaylistQueueMemory.continuation == null
+        ) {
+            next = TubePlaylistQueueMemory.queue?.videos?.firstOrNull()
         }
         return next
     }
@@ -2051,6 +2070,24 @@ fun TubeWatchScreen(
                 queue = queue,
                 currentVideoId = videoId,
                 inPane = inPane,
+                shuffled = TubePlaylistQueueMemory.shuffled,
+                repeatAll = TubePlaylistQueueMemory.repeatAll,
+                loopVideo = loopVideo,
+                onShuffleToggle = { enabled ->
+                    TubePlaylistQueueMemory.setShuffle(videoId, enabled)
+                },
+                onCycleRepeat = {
+                    // Flow's cycle: off, the whole queue, this video.
+                    when {
+                        loopVideo -> loopVideo = false
+                        TubePlaylistQueueMemory.repeatAll -> {
+                            TubePlaylistQueueMemory.setRepeatAll(false)
+                            loopVideo = true
+                        }
+                        else ->
+                            TubePlaylistQueueMemory.setRepeatAll(true)
+                    }
+                },
                 onOpen = { video ->
                     queueOpen = false
                     if (video.videoId != videoId) {
@@ -2119,7 +2156,10 @@ fun TubeWatchScreen(
                 )
             },
             loopVideo = loopVideo,
-            onLoop = { loopVideo = it },
+            onLoop = {
+                loopVideo = it
+                if (it) TubePlaylistQueueMemory.setRepeatAll(false)
+            },
             autoplayNext = TubeSettingsStore.autoplayNext,
             onAutoplay = {
                 TubeSettingsStore.setAutoplayNext(it)
@@ -3886,7 +3926,7 @@ fun TubeWatchScreen(
             ) {
                 TubeQueueNextCard(
                     next = queueNext,
-                    nextPosition = queueIndex + 2,
+                    nextPosition = queueNextPosition,
                     queueName = dockQueue.name,
                     queueSize = dockQueue.videos.size,
                     inPane = false,
@@ -4113,7 +4153,7 @@ fun TubeWatchScreen(
                             ) {
                                 TubeQueueNextCard(
                                     next = queueNext,
-                                    nextPosition = queueIndex + 2,
+                                    nextPosition = queueNextPosition,
                                     queueName = paneQueue.name,
                                     queueSize = paneQueue.videos.size,
                                     inPane = true,
@@ -6085,8 +6125,6 @@ private fun TubeChapterPill(
  * Timer. One content, two hosts: bottom sheet on the small screen,
  * the supporting pane itself in the wide layout.
  */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
 /**
  * What plays next (Flow's queue dock on the small screen, its Next
  * up card atop the wide pane): the next video's thumbnail at 72dp,
@@ -6197,6 +6235,34 @@ internal fun TubeQueueNextCard(
 }
 
 /**
+ * One queue mode toggle in the sheet header (Flow's filled tonal
+ * toggle): accent-filled while its mode stands, card-coloured off.
+ */
+@Composable
+internal fun TubeQueueModeToggle(
+    checked: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(if (checked) MhTubeAccent else MhCard)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = description,
+            tint = if (checked) Color.White else MhTextSecondary,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+/**
  * The playlist queue itself (Flow's queue sheet): the playlist name
  * over the playing video's place, then every row in order with the
  * playing one marked; a row tap plays it, and any row but the
@@ -6209,6 +6275,11 @@ internal fun TubeQueueSheet(
     queue: dev.sourovstore.moviehouse.data.TubePlaylistQueue,
     currentVideoId: String,
     inPane: Boolean,
+    shuffled: Boolean,
+    repeatAll: Boolean,
+    loopVideo: Boolean,
+    onShuffleToggle: (Boolean) -> Unit,
+    onCycleRepeat: () -> Unit,
     onOpen: (TubeVideo) -> Unit,
     onRemove: (TubeVideo) -> Unit,
     onDismiss: () -> Unit,
@@ -6234,14 +6305,57 @@ internal fun TubeQueueSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (currentIndex >= 0) {
+                        // Flow's subtitle: the place in the queue,
+                        // then how much stands after this video.
+                        val afterSeconds = queue.videos
+                            .drop(currentIndex + 1)
+                            .sumOf {
+                                TubeArtworkMatch
+                                    .durationSeconds(it.durationText)
+                                    .toLong()
+                            }
+                        val afterLabel = when {
+                            afterSeconds >= 3600 ->
+                                "${afterSeconds / 3600} hr " +
+                                    "${(afterSeconds % 3600) / 60} min"
+                            afterSeconds >= 60 ->
+                                "${afterSeconds / 60} min"
+                            else -> null
+                        }
                         Text(
-                            text = "${currentIndex + 1} of " +
-                                "${queue.videos.size}",
+                            text = "${currentIndex + 1} / " +
+                                "${queue.videos.size}" +
+                                (afterLabel?.let {
+                                    " \u2022 $it after this"
+                                } ?: ""),
                             color = MhTextSecondary,
                             fontSize = 12.sp,
+                            maxLines = 1,
                         )
                     }
                 }
+                TubeQueueModeToggle(
+                    checked = shuffled,
+                    icon = Icons.Rounded.Shuffle,
+                    description = "Shuffle",
+                    onClick = { onShuffleToggle(!shuffled) },
+                )
+                Spacer(Modifier.width(4.dp))
+                TubeQueueModeToggle(
+                    checked = repeatAll || loopVideo,
+                    icon = if (loopVideo) {
+                        Icons.Rounded.RepeatOne
+                    } else {
+                        Icons.Rounded.Repeat
+                    },
+                    description = when {
+                        loopVideo -> "Repeat one"
+                        repeatAll -> "Repeat all"
+                        else -> "Repeat off"
+                    },
+                    onClick = onCycleRepeat,
+                )
+                Spacer(Modifier.width(4.dp))
                 Box(
                     Modifier.size(40.dp).clip(CircleShape)
                         .clickable { onDismiss() },
@@ -6303,6 +6417,8 @@ internal fun TubeQueueSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 internal fun TubeSleepTimerSheet(
     active: Boolean,
     endOfMedia: Boolean,
