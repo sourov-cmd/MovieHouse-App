@@ -300,24 +300,35 @@ fun TubeAudioMiniPlayer(
     // tapped while shuffle stays on owes a fresh shuffle, made by the
     // effect below — until it lands, the host's own order shows, never a
     // stale shuffle of some other shelf.
+    // Play next / Add to queue from the mini Options sheet edit
+    // this bar's own copy of the queue (Flow edits the player's
+    // queue); a fresh host list starts clean.
+    var queueOverride by remember(queueSongs) {
+        mutableStateOf<List<TubeSong>?>(null)
+    }
+    val baseQueue = queueOverride ?: queueSongs
     val effectiveSongs = if (radioOn && radioSongs.isNotEmpty()) {
         radioSongs
     } else if (shuffle) {
-        shuffledSongs?.takeIf { TubeMusicQueue.sameSongs(it, queueSongs) } ?: queueSongs
+        shuffledSongs?.takeIf {
+            TubeMusicQueue.sameSongs(it, baseQueue)
+        } ?: baseQueue
     } else {
-        queueSongs
+        baseQueue
     }
     // A radio page still to fetch is a Next waiting to happen, even at
     // the last loaded song — the mini bar, the full player and the
     // background session all offer it on this.
     val radioHasMore = radioOn && radioContinuation != null
     val queue = song?.let { TubeMusicQueue.of(effectiveSongs, it) }
-    LaunchedEffect(shuffle, queueSongs, song?.videoId) {
+    LaunchedEffect(shuffle, baseQueue, song?.videoId) {
         val s = song
         if (shuffle && s != null &&
-            shuffledSongs?.let { TubeMusicQueue.sameSongs(it, queueSongs) } != true
+            shuffledSongs?.let {
+                TubeMusicQueue.sameSongs(it, baseQueue)
+            } != true
         ) {
-            shuffledSongs = TubeMusicQueue.shuffledOrder(queueSongs, s)
+            shuffledSongs = TubeMusicQueue.shuffledOrder(baseQueue, s)
         }
     }
 
@@ -1503,7 +1514,7 @@ fun TubeAudioMiniPlayer(
                                 } else {
                                     shuffledSongs =
                                         TubeMusicQueue.shuffledOrder(
-                                            queueSongs, s,
+                                            baseQueue, s,
                                         )
                                     shuffle = true
                                 }
@@ -1619,7 +1630,7 @@ fun TubeAudioMiniPlayer(
                 } else {
                     // The playing song stays first; the rest of its list
                     // shuffles behind it (TubeMusicQueue.shuffledOrder).
-                    shuffledSongs = TubeMusicQueue.shuffledOrder(queueSongs, s)
+                    shuffledSongs = TubeMusicQueue.shuffledOrder(baseQueue, s)
                     shuffle = true
                 }
             },
@@ -1669,6 +1680,25 @@ fun TubeAudioMiniPlayer(
             song = s,
             onOpen = { fullOpen = true },
             onDismiss = { optionsOpen = false },
+            onPlayNext = { picked ->
+                val at = baseQueue.indexOfFirst {
+                    it.videoId == s.videoId
+                }
+                queueOverride = if (at >= 0) {
+                    baseQueue.toMutableList().apply {
+                        add(at + 1, picked)
+                    }
+                } else {
+                    listOf(s, picked)
+                }
+            },
+            onAddToQueue = { picked ->
+                queueOverride = if (baseQueue.isEmpty()) {
+                    listOf(s, picked)
+                } else {
+                    baseQueue + picked
+                }
+            },
             onStartRadio = if (radioOn) null
             else ({ seed: TubeSong -> toggleRadio(seed) }),
             onWatchVideo = {
@@ -2168,3 +2198,4 @@ private fun TubeFullPlayerDialog(
         }
     }
 }
+
