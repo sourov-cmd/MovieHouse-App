@@ -52,6 +52,11 @@ object TubeAiList {
     var warnHandles: Set<String> = emptySet()
         private set
 
+    /** Channels shown despite the list (Flow's allowed). */
+    @Volatile
+    var allowedIds: Set<String> = emptySet()
+        private set
+
     @Volatile
     var musicBlockIds: Set<String> = emptySet()
         private set
@@ -82,6 +87,7 @@ object TubeAiList {
                 ?.toSet().orEmpty()
         blockIds = set("block_ids")
         musicBlockIds = set("music_block_ids")
+        allowedIds = set("allowed_ids")
         musicBlockHandles = set("music_block_handles")
         warnIds = set("warn_ids")
         blockHandles = set("block_handles")
@@ -91,7 +97,19 @@ object TubeAiList {
     }
 
     /** Blocked, warned, or neither, for one channel. */
+    fun allow(channelId: String) {
+        allowedIds = allowedIds + channelId
+        if (::sp.isInitialized) {
+            sp.edit().putString(
+                "allowed_ids", allowedIds.joinToString("\n"),
+            ).apply()
+        }
+    }
+
     fun verdict(channelId: String?, handle: String?): Int {
+        if (channelId != null && channelId in allowedIds) {
+            return 0
+        }
         val h = handle?.trim()?.lowercase()?.removePrefix("@")
         if ((channelId != null && channelId in blockIds) ||
             (h != null && h in blockHandles)

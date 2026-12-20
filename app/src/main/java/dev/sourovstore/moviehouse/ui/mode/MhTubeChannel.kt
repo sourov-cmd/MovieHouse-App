@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeChannelPage
+import dev.sourovstore.moviehouse.data.TubeAiList
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeFollowStore
@@ -483,6 +484,52 @@ fun TubeChannelScreen(
                     }) {
                         Icon(Icons.Filled.Search, contentDescription = "Search this channel", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
                     }
+                }
+            }
+        }
+
+        // AiSList banner (Flow): a listed channel says so, and
+        // "Show its videos" allows it from then on.
+        val aiVerdict = TubeAiList.verdict(channelId, null)
+        if (aiVerdict != 0 &&
+            (TubeSettingsStore.aiListBlock ||
+                TubeSettingsStore.aiListWarn)
+        ) {
+            var allowed by remember(channelId) {
+                mutableStateOf(false)
+            }
+            if (!allowed) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MhCard)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (aiVerdict == 2) {
+                            "This channel is on the AiSList " +
+                                "block list"
+                        } else {
+                            "This channel is on the AiSList " +
+                                "warn list"
+                        },
+                        color = MhTextPrimary,
+                        fontSize = 14.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "Show its videos",
+                        color = MhTubeAccent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable {
+                            TubeAiList.allow(channelId)
+                            allowed = true
+                        },
+                    )
                 }
             }
         }
