@@ -1697,8 +1697,7 @@ fun TubeDownloadsPage(
                                     Arrangement.spacedBy(12.dp),
                             ) {
                                 Icon(
-                                    Icons.AutoMirrored.Outlined
-                                        .ManageSearch,
+                                    Icons.Filled.Search,
                                     contentDescription = null,
                                     tint = MhTubeAccent,
                                 )

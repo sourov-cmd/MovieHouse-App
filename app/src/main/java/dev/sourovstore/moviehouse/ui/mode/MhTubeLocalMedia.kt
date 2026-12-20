@@ -362,17 +362,35 @@ private fun TubeLocalPlayer(file: TubeLocalFile, onClose: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            androidx.compose.ui.viewinterop.AndroidView(
-                factory = { ctx ->
-                    androidx.media3.ui.PlayerView(ctx).apply {
-                        this.player = player
-                        useController = true
-                    }
+            if (file.isVideo) {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { ctx ->
+                        android.view.SurfaceView(ctx).also { sv ->
+                            player.setVideoSurfaceView(sv)
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f),
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+            var playingNow by remember { mutableStateOf(true) }
+            Button(
+                onClick = {
+                    playingNow = !playingNow
+                    player.playWhenReady = playingNow
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(if (file.isVideo) 16f / 9f else 16f / 4f),
-            )
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MhTubeAccent,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    if (playingNow) "Pause" else "Play",
+                    color = MhTextPrimary,
+                )
+            }
         }
     }
 }
