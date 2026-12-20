@@ -1882,8 +1882,7 @@ internal fun TubeMusicSongMenuSheet(
             }
         }
     }
-}
-if (showSave) {
+    if (showSave) {
     TubeSaveSheet(
         video = TubeVideo(
             videoId = song.videoId,
@@ -1895,9 +1894,9 @@ if (showSave) {
             viewCountText = null,
             publishedText = null,
         ),
-        onDismiss = { showSave = false },
-    )
-}
+            onDismiss = { showSave = false },
+        )
+    }
 }
 
 /** One row of the song quick-actions sheet. */

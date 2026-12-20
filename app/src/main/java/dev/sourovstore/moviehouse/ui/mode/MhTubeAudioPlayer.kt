@@ -1665,7 +1665,8 @@ fun TubeAudioMiniPlayer(
             song = s,
             onOpen = { fullOpen = true },
             onDismiss = { optionsOpen = false },
-            onStartRadio = if (radioOn) null else { toggleRadio(it) },
+            onStartRadio = if (radioOn) null
+            else ({ seed: TubeSong -> toggleRadio(seed) }),
             onWatchVideo = {
                 selectVideoMode(true)
                 fullOpen = true
