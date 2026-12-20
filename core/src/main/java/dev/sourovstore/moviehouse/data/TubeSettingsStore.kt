@@ -58,6 +58,7 @@ object TubeSettingsStore {
     private val _musicPitchSemitones = mutableStateOf(0f)
     private val _videoNormalizeVolume = mutableStateOf(true)
     private val _stableVolume = mutableStateOf(false)
+    private val _skipSilence = mutableStateOf(false)
     private val _musicNormalizeVolume = mutableStateOf(true)
     private val _musicAudioOffload = mutableStateOf(false)
     private val _animatedArtwork = mutableStateOf(false)
@@ -182,6 +183,9 @@ object TubeSettingsStore {
 
     /** Videos play YouTube's DRC copy (Flow's Stable volume, off). */
     val stableVolume: Boolean get() = _stableVolume.value
+
+    /** Parts with no audio are skipped (Flow's Skip Silence, off). */
+    val skipSilence: Boolean get() = _skipSilence.value
 
     /** Songs level to the loudness target (Flow's switch, on). */
     val musicNormalizeVolume: Boolean get() = _musicNormalizeVolume.value
@@ -554,6 +558,7 @@ object TubeSettingsStore {
         _videoNormalizeVolume.value =
             sp.getBoolean(K_VIDEO_NORMALIZE_VOLUME, true)
         _stableVolume.value = sp.getBoolean(K_STABLE_VOLUME, false)
+        _skipSilence.value = sp.getBoolean(K_SKIP_SILENCE, false)
         _musicNormalizeVolume.value =
             sp.getBoolean(K_MUSIC_NORMALIZE_VOLUME, true)
         _musicAudioOffload.value =
@@ -771,6 +776,13 @@ object TubeSettingsStore {
         _stableVolume.value = on
         if (::sp.isInitialized) {
             sp.edit().putBoolean(K_STABLE_VOLUME, on).apply()
+        }
+    }
+
+    fun setSkipSilence(on: Boolean) {
+        _skipSilence.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_SKIP_SILENCE, on).apply()
         }
     }
 
@@ -1577,6 +1589,7 @@ object TubeSettingsStore {
     private const val K_MUSIC_PITCH = "music_pitch_semitones"
     private const val K_VIDEO_NORMALIZE_VOLUME = "video_normalize_volume"
     private const val K_STABLE_VOLUME = "stable_volume"
+    private const val K_SKIP_SILENCE = "skip_silence"
     private const val K_MUSIC_NORMALIZE_VOLUME = "music_normalize_volume"
     private const val K_MUSIC_AUDIO_OFFLOAD = "music_audio_offload"
     private const val K_ANIMATED_ARTWORK = "animated_artwork"

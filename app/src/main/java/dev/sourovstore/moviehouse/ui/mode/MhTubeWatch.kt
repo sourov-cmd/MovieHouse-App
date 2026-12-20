@@ -96,6 +96,9 @@ import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.WbTwilight
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Compress
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.SkipNext
@@ -1126,6 +1129,11 @@ fun TubeWatchScreen(
     // A new answer, or a new quality pick, (re)starts the player — from where
     // it had got to when only the quality changed.
     var sourceStarted by remember(videoId) { mutableStateOf(false) }
+    // Skip Silence (Flow, off by default): ExoPlayer's own switch,
+    // so picture and sound stay together while silent parts jump.
+    LaunchedEffect(TubeSettingsStore.skipSilence) {
+        player.skipSilenceEnabled = TubeSettingsStore.skipSilence
+    }
     // Normalize volume (Flow, on by default): the playing copy's
     // loudness turns the player down, never up; off, or no level
     // named, is full volume. A muxed pick carries its own level;
@@ -2231,6 +2239,21 @@ fun TubeWatchScreen(
                                 playerSettingsOpen = false
                                 fullscreen = false
                                 onOpenEqualizer()
+                            },
+                            skipSilence = TubeSettingsStore.skipSilence,
+                            onSkipSilence = {
+                                TubeSettingsStore.setSkipSilence(it)
+                            },
+                            normalizeVolume =
+                                TubeSettingsStore.videoNormalizeVolume,
+                            onNormalizeVolume = {
+                                TubeSettingsStore.setVideoNormalizeVolume(it)
+                            },
+                            stableVolume = TubeSettingsStore.stableVolume,
+                            stableAvailable =
+                                playback?.hasStableVariant == true,
+                            onStableVolume = {
+                                TubeSettingsStore.setStableVolume(it)
                             },
                             ambient = TubeSettingsStore.ambientMode,
                             onAmbient = {
@@ -3664,6 +3687,13 @@ private fun TubeFullscreenSettingsPanel(
     onCast: () -> Unit,
     onPip: () -> Unit,
     onEqualizer: () -> Unit,
+    skipSilence: Boolean,
+    onSkipSilence: (Boolean) -> Unit,
+    normalizeVolume: Boolean,
+    onNormalizeVolume: (Boolean) -> Unit,
+    stableVolume: Boolean,
+    stableAvailable: Boolean,
+    onStableVolume: (Boolean) -> Unit,
     ambient: Boolean,
     onAmbient: (Boolean) -> Unit,
     onStats: () -> Unit,
@@ -3837,6 +3867,25 @@ private fun TubeFullscreenSettingsPanel(
                 TubeSettingsNavRow(
                     Icons.Filled.Equalizer, "Equalizer", "",
                 ) { onEqualizer() }
+                TubeSettingsSwitchRow(
+                    Icons.Rounded.GraphicEq, "Skip Silence",
+                    skipSilence, onSkipSilence,
+                )
+                TubeSettingsSwitchRow(
+                    Icons.AutoMirrored.Rounded.VolumeUp,
+                    "Normalize volume", normalizeVolume,
+                    onNormalizeVolume,
+                )
+                TubeSettingsSwitchRow(
+                    Icons.Rounded.Compress, "Stable volume",
+                    stableVolume, onStableVolume,
+                    enabled = stableAvailable,
+                    supporting = if (stableAvailable) {
+                        null
+                    } else {
+                        "Not available for this video"
+                    },
+                )
                 TubeSettingsSection("Display")
                 TubeSettingsSwitchRow(
                     Icons.Filled.WbTwilight, "Ambient mode", ambient, onAmbient,
@@ -3900,6 +3949,7 @@ private fun TubeSettingsSwitchRow(
     checked: Boolean,
     onChecked: (Boolean) -> Unit,
     enabled: Boolean = true,
+    supporting: String? = null,
 ) {
     Row(
         Modifier
@@ -3914,12 +3964,24 @@ private fun TubeSettingsSwitchRow(
             modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.width(14.dp))
-        Text(
-            label,
-            color = if (enabled) Color.White else Color.White.copy(alpha = 0.35f),
-            fontSize = 14.sp,
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                label,
+                color = if (enabled) {
+                    Color.White
+                } else {
+                    Color.White.copy(alpha = 0.35f)
+                },
+                fontSize = 14.sp,
+            )
+            if (supporting != null) {
+                Text(
+                    supporting,
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = 12.sp,
+                )
+            }
+        }
         Switch(
             checked = checked,
             onCheckedChange = onChecked,

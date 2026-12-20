@@ -456,6 +456,12 @@ fun TubeSettingsScreen(
                     onChange = { TubeSettingsStore.setLockScreenPlayer(it) },
                 )
                 TubeSettingsSwitchRow(
+                    title = "Skip Silence",
+                    body = "Skip parts with no audio",
+                    checked = TubeSettingsStore.skipSilence,
+                    onChange = { TubeSettingsStore.setSkipSilence(it) },
+                )
+                TubeSettingsSwitchRow(
                     title = "Loop Shorts",
                     body = "Play each Short again until you swipe on.",
                     checked = TubeSettingsStore.loopShorts,
