@@ -470,6 +470,66 @@ object TubeClient {
         } catch (e: Exception) { null }
     }
 
+    /**
+     * The Details page's facts for one item, gathered the way Flow
+     * gathers its MediaInfo: the watch-next answer for owner, upload
+     * date and subscribers, the player answer for duration and the
+     * best audio format (highest-bitrate adaptive audio, else the
+     * highest-bitrate muxed audio), and Return YouTube Dislike for
+     * views, likes and dislikes. A part that fails leaves its facts
+     * null; the page prints only what stands.
+     */
+    suspend fun mediaDetails(videoId: String): TubeMediaDetails {
+        val next = runCatching { watchNext(videoId) }.getOrNull()
+        val playback = runCatching { player(videoId) }.getOrNull()
+        val votes = withContext(Dispatchers.IO) {
+            runCatching {
+                val req = okhttp3.Request.Builder()
+                    .url(
+                        "https://returnyoutubedislikeapi.com/votes?videoId=" +
+                            videoId,
+                    )
+                    .header("User-Agent", "MovieHouse")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val body = resp.body?.string() ?: return@use null
+                    kotlinx.serialization.json.Json
+                        .parseToJsonElement(body) as? JsonObject
+                }
+            }.getOrNull()
+        }
+        fun vote(key: String): Long? =
+            (votes?.get(key) as? kotlinx.serialization.json.JsonPrimitive)
+                ?.content?.toLongOrNull()
+        val bestAudio = playback?.streams
+            ?.filter { it.isAudioOnly && !it.isMuxed }
+            ?.maxByOrNull { it.bitrate }
+            ?: playback?.streams
+                ?.filter { it.isAudioOnly }
+                ?.maxByOrNull { it.bitrate }
+        return TubeMediaDetails(
+            title = playback?.title?.takeIf { it.isNotBlank() },
+            author = next?.channelName?.takeIf { it.isNotBlank() }
+                ?: playback?.channelName?.takeIf { it.isNotBlank() },
+            authorId = next?.channelId?.takeIf { it.isNotBlank() }
+                ?: playback?.channelId?.takeIf { it.isNotBlank() },
+            subscribers = next?.subscriberText?.trim()
+                ?.takeIf { it.isNotEmpty() },
+            uploadDate = next?.publishedText?.takeIf { it.isNotBlank() },
+            viewCount = vote("viewCount"),
+            likeCount = vote("likes"),
+            dislikeCount = vote("dislikes"),
+            durationSeconds = playback?.lengthSeconds?.takeIf { it > 0 },
+            mimeType = bestAudio?.mimeType,
+            bitrate = bestAudio?.bitrate?.toLong()?.takeIf { it > 0 },
+            sampleRate = bestAudio?.audioSampleRate,
+            contentLength = bestAudio?.contentLength,
+            qualityLabel = bestAudio?.qualityLabel,
+            itag = bestAudio?.itag,
+        )
+    }
+
     suspend fun watchNext(videoId: String, continuation: String? = null): TubeWatchNext? {
         val extra = if (continuation == null) "\"videoId\":${q(videoId)}"
         else "\"continuation\":${q(continuation)}"
@@ -3902,6 +3962,8 @@ object TubeClient {
                     ?.takeIf { it.isNotBlank() },
             isDrc = o.bool("isDrc") == true || tags["drc"] == "1",
             audioTagKeys = tags.keys,
+            audioSampleRate = o.int("audioSampleRate"),
+            contentLength = o.long("contentLength"),
         )
     }
 

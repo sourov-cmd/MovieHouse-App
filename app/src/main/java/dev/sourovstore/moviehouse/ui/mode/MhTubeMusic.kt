@@ -63,7 +63,9 @@ import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.QueuePlayNext
 import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.SmartDisplay
@@ -109,6 +111,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeMediaDetails
 import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeMusicQueueEdit
 import dev.sourovstore.moviehouse.data.TubeMusicRadio
@@ -1627,6 +1630,9 @@ internal fun TubeMusicSongMenuSheet(
     onSleepTimer: (() -> Unit)? = null,
 ) {
     var showSave by remember { mutableStateOf(false) }
+    var showDetails by remember(song.videoId) {
+        mutableStateOf(false)
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // The song's quick actions, Flow's sheet shape: header with the
@@ -1642,6 +1648,13 @@ internal fun TubeMusicSongMenuSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 24.dp),
         ) {
+            if (showDetails) {
+                TubeMusicDetailsPage(
+                    song = song,
+                    onBack = { showDetails = false },
+                    onClose = onDismiss,
+                )
+            } else {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -1880,6 +1893,12 @@ internal fun TubeMusicSongMenuSheet(
                     ).show()
                 }
             }
+            // Flow's More group: its one row opens Details.
+            TubeMusicMenuGroup("More")
+            TubeMusicMenuRow(Icons.Outlined.Info, "Details") {
+                showDetails = true
+            }
+            }
         }
     }
     if (showSave) {
@@ -1896,6 +1915,157 @@ internal fun TubeMusicSongMenuSheet(
         ),
             onDismiss = { showSave = false },
         )
+    }
+}
+
+
+/** Details already gathered this run, so reopening asks nothing again
+ * (Flow keeps its MediaInfo the same way). */
+private val tubeMediaDetailsCache = mutableMapOf<String, TubeMediaDetails>()
+
+/**
+ * A song's Details page inside its quick-actions sheet, Flow's page:
+ * a back-and-close header, then each fact as a row (value over its
+ * label, copy mark at the end) that copies its value when tapped.
+ * The rows stand in Flow's order and only where a fact stands; while
+ * the answers load, the song's own known facts already show and a
+ * spinner stands under them.
+ */
+@Composable
+private fun TubeMusicDetailsPage(
+    song: TubeSong,
+    onBack: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    var details by remember(song.videoId) {
+        mutableStateOf(tubeMediaDetailsCache[song.videoId])
+    }
+    var loading by remember(song.videoId) {
+        mutableStateOf(details == null)
+    }
+    LaunchedEffect(song.videoId) {
+        if (details == null) {
+            val loaded = TubeClient.mediaDetails(song.videoId)
+            tubeMediaDetailsCache[song.videoId] = loaded
+            details = loaded
+            loading = false
+        }
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                tint = MhTextPrimary,
+            )
+        }
+        Text(
+            text = "Details",
+            color = MhTextPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = onClose) {
+            Icon(
+                Icons.Filled.Close,
+                contentDescription = "Close",
+                tint = MhTextPrimary,
+            )
+        }
+    }
+    val numbers = java.text.NumberFormat.getIntegerInstance()
+    val info = details
+    val duration = info?.durationSeconds?.let { total ->
+        val hours = total / 3600
+        val minutes = (total % 3600) / 60
+        val secs = total % 60
+        if (hours > 0) {
+            "%d:%02d:%02d".format(hours, minutes, secs)
+        } else {
+            "%d:%02d".format(minutes, secs)
+        }
+    } ?: song.durationText
+    val lines = listOf(
+        "Title" to (info?.title ?: song.title),
+        "Artist" to (info?.author ?: song.artist),
+        "Album" to song.album?.takeIf { it.isNotBlank() },
+        "Views" to info?.viewCount?.let { numbers.format(it) },
+        "Likes" to info?.likeCount?.let { numbers.format(it) },
+        "Dislikes" to info?.dislikeCount?.let { numbers.format(it) },
+        "Subscribers" to info?.subscribers,
+        "Duration" to duration,
+        "Uploaded" to info?.uploadDate,
+        "Video ID" to song.videoId,
+        "Channel ID" to (info?.authorId ?: song.artistBrowseId),
+        "Quality" to info?.qualityLabel,
+        "iTag" to info?.itag?.toString(),
+        "Mime Type" to info?.mimeType,
+        "Bitrate" to info?.bitrate?.let {
+            numbers.format(it / 1000) + " kbps"
+        },
+        "Sample Rate" to info?.sampleRate?.let {
+            numbers.format(it.toLong()) + " Hz"
+        },
+        "File Size" to info?.contentLength?.let {
+            android.text.format.Formatter.formatShortFileSize(context, it)
+        },
+    )
+    lines.forEach { (label, value) ->
+        if (value.isNullOrBlank()) return@forEach
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable {
+                    val cm = context.getSystemService(
+                        android.content.Context.CLIPBOARD_SERVICE,
+                    ) as android.content.ClipboardManager
+                    cm.setPrimaryClip(
+                        android.content.ClipData.newPlainText(label, value),
+                    )
+                    if (android.os.Build.VERSION.SDK_INT <
+                        android.os.Build.VERSION_CODES.TIRAMISU
+                    ) {
+                        Toast.makeText(
+                            context, "Copied " + label,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = value, color = MhTextPrimary, fontSize = 16.sp,
+                )
+                Text(
+                    text = label, color = MhTextSecondary, fontSize = 12.sp,
+                )
+            }
+            Spacer(Modifier.width(16.dp))
+            Icon(
+                Icons.Outlined.ContentCopy,
+                contentDescription = null,
+                tint = MhTextSecondary,
+            )
+        }
+    }
+    if (loading) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator(color = MhTubeAccent)
+        }
     }
 }
 

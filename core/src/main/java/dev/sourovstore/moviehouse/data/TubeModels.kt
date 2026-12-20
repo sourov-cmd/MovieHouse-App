@@ -265,6 +265,10 @@ data class TubeStream(
     val isDrc: Boolean = false,
     /** The `xtags` keys this format carries (`acont`, `lang`, `drc`). */
     val audioTagKeys: Set<String> = emptySet(),
+    /** `audioSampleRate` on an audio format, when the answer names it. */
+    val audioSampleRate: Int? = null,
+    /** `contentLength` (bytes) of this format's file, when named. */
+    val contentLength: Long? = null,
 ) {
     /** A stream the player can open as-is, with no deciphering step. */
     val playable: Boolean get() = !url.isNullOrBlank()
@@ -810,6 +814,31 @@ data class TubePlaylistPage(
  * reads it — a video row is its own video, a song row is matched to its
  * official video. Rows that carry no config read as songs, the safe way.
  */
+/**
+ * One item's Details facts, as Flow's MediaInfo gathers them: the
+ * watch-next answer's owner/date/subscribers, Return YouTube
+ * Dislike's views/likes/dislikes, and the best audio format's own
+ * mime/bitrate/sample-rate/size/quality/itag. Any fact the answers
+ * do not carry stays null and its row is left out, never invented.
+ */
+data class TubeMediaDetails(
+    val title: String? = null,
+    val author: String? = null,
+    val authorId: String? = null,
+    val subscribers: String? = null,
+    val uploadDate: String? = null,
+    val viewCount: Long? = null,
+    val likeCount: Long? = null,
+    val dislikeCount: Long? = null,
+    val durationSeconds: Long? = null,
+    val mimeType: String? = null,
+    val bitrate: Long? = null,
+    val sampleRate: Int? = null,
+    val contentLength: Long? = null,
+    val qualityLabel: String? = null,
+    val itag: Int? = null,
+)
+
 data class TubeSong(
     val videoId: String,
     val title: String,
