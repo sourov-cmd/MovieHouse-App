@@ -151,6 +151,16 @@ object TubeClient {
             "IOS", "21.03.1",
             "com.google.ios.youtube/21.03.1 (iPhone16,2; U; CPU iOS 18_2 like Mac OS X;)",
         ),
+        /**
+         * The visionOS identity Flow's ladder leads with for direct
+         * streams. Here it is the first fallback only: the phone's
+         * proven ANDROID_VR answer is never displaced by it.
+         */
+        VISIONOS(
+            "VISIONOS", "1.02",
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 " +
+                "(KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+        ),
     }
 
     /** Called beside [ModeStore.init] in MainActivity: restores the visitor identity. */
@@ -187,6 +197,10 @@ object TubeClient {
         if (identity == TubeIdentity.IOS) {
             append(",\"osName\":\"iOS\",\"osVersion\":\"18.2.22C152\"")
             append(",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\"")
+        }
+        if (identity == TubeIdentity.VISIONOS) {
+            append(",\"osName\":\"visionOS\",\"osVersion\":\"26.5.23O471\"")
+            append(",\"deviceMake\":\"Apple\",\"deviceModel\":\"RealityDevice17,1\"")
         }
         if (visitor != null) append(",\"visitorData\":").append(q(visitor))
         append("},\"user\":{\"lockedSafetyMode\":false},\"request\":{\"useSsl\":true}}")
@@ -393,8 +407,25 @@ object TubeClient {
      * second call: it plays its files like any upload.
      */
     suspend fun player(videoId: String): TubePlayback? {
-        val pb = post("player", TubeIdentity.ANDROID_VR, "\"videoId\":${q(videoId)}")
-            ?.let { parsePlayer(it) } ?: return null
+        // Flow asks a ladder of clients, never one alone. Ours keeps
+        // the phone-proven ANDROID_VR first and only falls through
+        // to VISIONOS, then IOS, when an answer is missing or holds
+        // nothing playable; the first playable answer wins, and if
+        // none is playable the first real answer stands for the
+        // error card. A playable VR answer makes no extra call.
+        var pb: TubePlayback? = null
+        for (identity in listOf(
+            TubeIdentity.ANDROID_VR, TubeIdentity.VISIONOS, TubeIdentity.IOS,
+        )) {
+            val answer = post("player", identity, "\"videoId\":${q(videoId)}")
+                ?.let { parsePlayer(it) } ?: continue
+            if (pb == null) pb = answer
+            if (answer.videoStreams.isNotEmpty() || answer.hlsManifestUrl != null) {
+                pb = answer
+                break
+            }
+        }
+        pb ?: return null
         val needsManifest = pb.hlsManifestUrl == null &&
             (pb.isLiveNow || (pb.isLive && pb.videoStreams.isEmpty()))
         if (!needsManifest) return pb
