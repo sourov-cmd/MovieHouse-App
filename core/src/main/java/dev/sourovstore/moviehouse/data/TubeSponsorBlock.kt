@@ -46,17 +46,164 @@ object TubeSponsorBlock {
      * themselves. A segment sent as a mute is muted where its
      * category would skip, so speech around it is not cut.
      */
-    fun skipsByItself(segment: TubeSponsorSegment): Boolean =
-        segment.isRange && segment.actionType != "mute" &&
-            segment.category !in setOf(
+    /** What a category can be told to do, in Flow's settings order. */
+    val actions = listOf(
+        "skip", "skip_once", "skip_button", "notify", "mute",
+        "seek_bar", "disabled",
+    )
+
+    /** A highlight is a point, so it cannot be skipped or muted. */
+    fun actionsFor(category: String): List<String> =
+        if (category == "poi_highlight") {
+            listOf("seek_bar", "skip_button", "disabled")
+        } else {
+            actions
+        }
+
+    fun defaultAction(category: String): String =
+        if (category in setOf(
                 "filler", "preview", "hook", "poi_highlight",
             )
+        ) {
+            "seek_bar"
+        } else {
+            "skip"
+        }
+
+    /**
+     * The action standing for [segment]: the viewer's pick for its
+     * category, else the default. A segment sent as a mute is muted
+     * where its category would skip, so speech around it is not cut.
+     */
+    fun actionFor(
+        segment: TubeSponsorSegment,
+        picks: Map<String, String>,
+    ): String {
+        val action = picks[segment.category]
+            ?.takeIf { it in actionsFor(segment.category) }
+            ?: defaultAction(segment.category)
+        return if (segment.actionType == "mute" &&
+            (action == "skip" || action == "skip_once")
+        ) {
+            "mute"
+        } else {
+            action
+        }
+    }
+
+    fun skipsAutomatically(
+        segment: TubeSponsorSegment,
+        picks: Map<String, String>,
+        skippedOnce: Set<String>,
+    ): Boolean = segment.isRange && when (actionFor(segment, picks)) {
+        "skip" -> true
+        "skip_once" -> segment.uuid !in skippedOnce
+        else -> false
+    }
+
+    fun mutes(
+        segment: TubeSponsorSegment,
+        picks: Map<String, String>,
+    ): Boolean =
+        segment.isRange && actionFor(segment, picks) == "mute"
+
+    fun notifies(
+        segment: TubeSponsorSegment,
+        picks: Map<String, String>,
+    ): Boolean =
+        segment.isRange && actionFor(segment, picks) == "notify"
+
+    /** Disabled categories stand nowhere: not on the line, no button. */
+    fun visible(
+        segment: TubeSponsorSegment,
+        picks: Map<String, String>,
+    ): Boolean = actionFor(segment, picks) != "disabled"
+
+    /**
+     * The segment the manual Skip button stands for at [atSeconds],
+     * or null: a button/notify/mute segment the playhead is inside,
+     * a skip-once segment already skipped once and gone back into,
+     * or a highlight offered in the first ten seconds of content
+     * (past any opening segments skipped by themselves).
+     */
+    fun manualSegment(
+        segments: List<TubeSponsorSegment>,
+        atSeconds: Float,
+        picks: Map<String, String>,
+        skippedOnce: Set<String>,
+        manualDone: Set<String>,
+    ): TubeSponsorSegment? {
+        if (segments.any {
+                skipsAutomatically(it, picks, skippedOnce) &&
+                    atSeconds >= it.startSeconds &&
+                    atSeconds < it.endSeconds
+            }
+        ) {
+            return null
+        }
+        var contentStart = 0f
+        for (seg in segments.filter { it.isRange }
+            .sortedBy { it.startSeconds }) {
+            if (skipsAutomatically(seg, picks, skippedOnce) &&
+                seg.startSeconds <= contentStart + 1f &&
+                seg.endSeconds > contentStart
+            ) {
+                contentStart = seg.endSeconds
+            }
+        }
+        return segments.firstOrNull { seg ->
+            if (seg.uuid in manualDone) return@firstOrNull false
+            val action = actionFor(seg, picks)
+            val button = when (action) {
+                "skip_button", "notify", "mute" -> true
+                "skip_once" -> seg.uuid in skippedOnce
+                else -> false
+            }
+            if (!button) return@firstOrNull false
+            if (seg.isRange) {
+                atSeconds >= seg.startSeconds &&
+                    atSeconds < seg.endSeconds
+            } else {
+                atSeconds < minOf(
+                    contentStart + 10f, seg.startSeconds,
+                )
+            }
+        }
+    }
+
+    /** Flow's words for an action, for the settings rows. */
+    fun actionLabel(action: String, category: String): String =
+        when {
+            category == "poi_highlight" &&
+                action == "skip_button" -> "Show a jump button"
+            else -> when (action) {
+                "skip" -> "Skip automatically"
+                "skip_once" -> "Skip automatically once"
+                "skip_button" -> "Show a skip button"
+                "notify" -> "Notify"
+                "mute" -> "Mute"
+                "disabled" -> "Disable"
+                else -> "Show in seek bar"
+            }
+        }
+
+    fun actionDetail(action: String, category: String): String? =
+        when {
+            category == "poi_highlight" &&
+                action == "skip_button" ->
+                "Offers the jump for 10 seconds as the video starts"
+            action == "skip_once" ->
+                "Shows a skip button if you go back into it"
+            action == "notify" || action == "mute" ->
+                "Also shows a skip button"
+            else -> null
+        }
+
+    fun skipsByItself(segment: TubeSponsorSegment): Boolean =
+        skipsAutomatically(segment, emptyMap(), emptySet())
 
     fun mutesByItself(segment: TubeSponsorSegment): Boolean =
-        segment.isRange && segment.actionType == "mute" &&
-            segment.category !in setOf(
-                "filler", "preview", "hook", "poi_highlight",
-            )
+        mutes(segment, emptyMap())
 
     /** Flow's category names, for the skipped message. */
     fun label(category: String): String = when (category) {

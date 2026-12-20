@@ -62,6 +62,8 @@ object TubeSettingsStore {
     private val _preferredAudioLanguage = mutableStateOf("original")
     private val _sponsorBlockEnabled = mutableStateOf(false)
     private val _sponsorBlockSkipNotice = mutableStateOf(true)
+    private val _sponsorCategoryActions =
+        mutableStateOf<Map<String, String>>(emptyMap())
     private val _musicNormalizeVolume = mutableStateOf(true)
     private val _musicAudioOffload = mutableStateOf(false)
     private val _animatedArtwork = mutableStateOf(false)
@@ -220,6 +222,10 @@ object TubeSettingsStore {
     /** A message shows when a segment is skipped (Flow's, on). */
     val sponsorBlockSkipNotice: Boolean
         get() = _sponsorBlockSkipNotice.value
+
+    /** The viewer's action per SponsorBlock category, Flow's rows. */
+    val sponsorCategoryActions: Map<String, String>
+        get() = _sponsorCategoryActions.value
 
     /** Songs level to the loudness target (Flow's switch, on). */
     val musicNormalizeVolume: Boolean get() = _musicNormalizeVolume.value
@@ -620,6 +626,24 @@ object TubeSettingsStore {
             sp.getBoolean(K_SPONSOR_BLOCK, false)
         _sponsorBlockSkipNotice.value =
             sp.getBoolean(K_SPONSOR_BLOCK_NOTICE, true)
+        _sponsorCategoryActions.value =
+            sp.getString(K_SPONSOR_CATEGORY_ACTIONS, null)
+                ?.split(",")
+                ?.mapNotNull { pair ->
+                    val parts = pair.split("=", limit = 2)
+                    if (parts.size == 2 &&
+                        parts[0] in TubeSponsorBlock.categories &&
+                        parts[1] in TubeSponsorBlock.actionsFor(
+                            parts[0],
+                        )
+                    ) {
+                        parts[0] to parts[1]
+                    } else {
+                        null
+                    }
+                }
+                ?.toMap()
+                ?: emptyMap()
         _musicNormalizeVolume.value =
             sp.getBoolean(K_MUSIC_NORMALIZE_VOLUME, true)
         _musicAudioOffload.value =
@@ -896,6 +920,25 @@ object TubeSettingsStore {
         _sponsorBlockSkipNotice.value = on
         if (::sp.isInitialized) {
             sp.edit().putBoolean(K_SPONSOR_BLOCK_NOTICE, on).apply()
+        }
+    }
+
+    fun setSponsorCategoryAction(category: String, action: String) {
+        if (category !in TubeSponsorBlock.categories ||
+            action !in TubeSponsorBlock.actionsFor(category)
+        ) {
+            return
+        }
+        val next = _sponsorCategoryActions.value +
+            (category to action)
+        _sponsorCategoryActions.value = next
+        if (::sp.isInitialized) {
+            sp.edit().putString(
+                K_SPONSOR_CATEGORY_ACTIONS,
+                next.entries.joinToString(",") {
+                    "${it.key}=${it.value}"
+                },
+            ).apply()
         }
     }
 
@@ -1820,6 +1863,8 @@ object TubeSettingsStore {
     private const val K_SPONSOR_BLOCK = "sponsor_block_enabled"
     private const val K_SPONSOR_BLOCK_NOTICE =
         "sb_skip_notice_enabled"
+    private const val K_SPONSOR_CATEGORY_ACTIONS =
+        "sb_category_actions"
     private const val K_MUSIC_NORMALIZE_VOLUME = "music_normalize_volume"
     private const val K_MUSIC_AUDIO_OFFLOAD = "music_audio_offload"
     private const val K_ANIMATED_ARTWORK = "animated_artwork"

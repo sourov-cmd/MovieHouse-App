@@ -75,6 +75,7 @@ import dev.sourovstore.moviehouse.data.TubeReactionStore
 import dev.sourovstore.moviehouse.data.TubeRecentSearchStore
 import dev.sourovstore.moviehouse.data.TUBE_CONTENT_LANGUAGE_FOLLOW_APP
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.TubeSponsorBlock
 import dev.sourovstore.moviehouse.data.tubeContentLanguageLabel
 import dev.sourovstore.moviehouse.data.tubeFilterContentLanguages
 import dev.sourovstore.moviehouse.data.tubeFilterRegions
@@ -175,6 +176,9 @@ fun TubeSettingsScreen(
     var translateToOpen by rememberSaveable { mutableStateOf(false) }
     var audioLanguagePickerOpen by rememberSaveable {
         mutableStateOf(false)
+    }
+    var sponsorCategoryPicker by rememberSaveable {
+        mutableStateOf<String?>(null)
     }
     val page = TubeSettingsPage.entries.firstOrNull { it.name == pageName }
         ?: TubeSettingsPage.INDEX
@@ -482,6 +486,31 @@ fun TubeSettingsScreen(
                             TubeSettingsStore.setSponsorBlockSkipNotice(it)
                         },
                     )
+                    Text(
+                        text = "SponsorBlock Segment Actions",
+                        color = MhTextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(
+                            start = 16.dp, end = 16.dp,
+                            top = 16.dp, bottom = 4.dp,
+                        ),
+                    )
+                    TubeSponsorBlock.categories.forEach { category ->
+                        val action =
+                            TubeSettingsStore.sponsorCategoryActions[
+                                category,
+                            ] ?: TubeSponsorBlock.defaultAction(category)
+                        TubeSettingsNavRow(
+                            title = TubeSponsorBlock.label(category),
+                            body = TubeSponsorBlock.actionLabel(
+                                action, category,
+                            ),
+                            onTap = {
+                                sponsorCategoryPicker = category
+                            },
+                        )
+                    }
                 }
                 TubeSettingsNavRow(
                     title = "Preferred Audio Language",
@@ -1360,6 +1389,54 @@ fun TubeSettingsScreen(
     if (translationServerOpen) {
         TubeTranslationServerDialog(
             onDismiss = { translationServerOpen = false },
+        )
+    }
+    sponsorCategoryPicker?.let { category ->
+        val standing =
+            TubeSettingsStore.sponsorCategoryActions[category]
+                ?: TubeSponsorBlock.defaultAction(category)
+        AlertDialog(
+            onDismissRequest = { sponsorCategoryPicker = null },
+            containerColor = MhCard,
+            title = {
+                Text(
+                    TubeSponsorBlock.label(category),
+                    color = MhTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                ) {
+                    TubeSponsorBlock.actionsFor(category)
+                        .forEach { action ->
+                            TubePickerRow(
+                                label = TubeSponsorBlock.actionLabel(
+                                    action, category,
+                                ),
+                                detail =
+                                    TubeSponsorBlock.actionDetail(
+                                        action, category,
+                                    ),
+                                checked = action == standing,
+                            ) {
+                                TubeSettingsStore
+                                    .setSponsorCategoryAction(
+                                        category, action,
+                                    )
+                                sponsorCategoryPicker = null
+                            }
+                        }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { sponsorCategoryPicker = null },
+                ) {
+                    Text("Cancel", color = MhTextPrimary)
+                }
+            },
         )
     }
     if (audioLanguagePickerOpen) {

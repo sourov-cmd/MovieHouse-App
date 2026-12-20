@@ -1032,6 +1032,13 @@ fun TubeWatchScreen(
     var sponsorOffForVideo by remember(videoId) { mutableStateOf(false) }
     var sponsorMuted by remember(videoId) { mutableStateOf(false) }
     val sponsorHandled = remember(videoId) { mutableSetOf<String>() }
+    // Skip-once segments already skipped in this video, and ones the
+    // manual Skip button already took: neither is offered again.
+    val sponsorSkippedOnce =
+        remember(videoId) { mutableStateOf<Set<String>>(emptySet()) }
+    val sponsorManualDone =
+        remember(videoId) { mutableStateOf<Set<String>>(emptySet()) }
+    val sponsorActions = TubeSettingsStore.sponsorCategoryActions
     LaunchedEffect(videoId, TubeSettingsStore.sponsorBlockEnabled) {
         sponsorSegments = if (TubeSettingsStore.sponsorBlockEnabled) {
             TubeSponsorBlock.segments(videoId)
@@ -1042,8 +1049,9 @@ fun TubeWatchScreen(
     }
     fun sponsorChainEnd(atSeconds: Float): Pair<Float, TubeSponsorSegment>? {
         val auto = sponsorSegments.filter {
-            TubeSponsorBlock.skipsByItself(it) &&
-                it.uuid !in sponsorHandled
+            TubeSponsorBlock.skipsAutomatically(
+                it, sponsorActions, sponsorSkippedOnce.value,
+            ) && it.uuid !in sponsorHandled
         }
         val hit = auto.firstOrNull {
             atSeconds >= it.startSeconds && atSeconds < it.endSeconds
@@ -1084,7 +1092,15 @@ fun TubeWatchScreen(
                             it.startSeconds < jump.first &&
                             it.endSeconds > targetMs / 1000f
                     }
-                    .forEach { sponsorHandled += it.uuid }
+                    .forEach { seg ->
+                        sponsorHandled += seg.uuid
+                        if (TubeSponsorBlock.actionFor(
+                                seg, sponsorActions,
+                            ) == "skip_once"
+                        ) {
+                            sponsorSkippedOnce.value += seg.uuid
+                        }
+                    }
                 player.seekTo((jump.first * 1000).toLong())
                 sponsorSkipNotice(jump.second)
                 return
@@ -1094,7 +1110,7 @@ fun TubeWatchScreen(
     }
     LaunchedEffect(
         player, sponsorSegments, sponsorOffForVideo,
-        TubeSettingsStore.sponsorBlockEnabled,
+        TubeSettingsStore.sponsorBlockEnabled, sponsorActions,
     ) {
         if (!TubeSettingsStore.sponsorBlockEnabled ||
             sponsorOffForVideo || sponsorSegments.isEmpty()
@@ -1122,15 +1138,40 @@ fun TubeWatchScreen(
                                 it.startSeconds < jump.first &&
                                 it.endSeconds > posSec
                         }
-                        .forEach { sponsorHandled += it.uuid }
+                        .forEach { seg ->
+                            sponsorHandled += seg.uuid
+                            if (TubeSponsorBlock.actionFor(
+                                    seg, sponsorActions,
+                                ) == "skip_once"
+                            ) {
+                                sponsorSkippedOnce.value += seg.uuid
+                            }
+                        }
                     sponsorMuted = false
                     player.seekTo((jump.first * 1000).toLong())
                     sponsorSkipNotice(jump.second)
                 } else {
                     sponsorMuted = sponsorSegments.any {
-                        TubeSponsorBlock.mutesByItself(it) &&
+                        TubeSponsorBlock.mutes(it, sponsorActions) &&
                             posSec >= it.startSeconds &&
                             posSec < it.endSeconds
+                    }
+                    // Notify (Flow): entering the segment names it
+                    // once; rewinding before it arms it again.
+                    sponsorSegments.firstOrNull {
+                        TubeSponsorBlock.notifies(
+                            it, sponsorActions,
+                        ) && it.uuid !in sponsorHandled &&
+                            posSec >= it.startSeconds &&
+                            posSec < it.endSeconds
+                    }?.let { seg ->
+                        sponsorHandled += seg.uuid
+                        android.widget.Toast.makeText(
+                            context,
+                            TubeSponsorBlock.label(seg.category) +
+                                " segment",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
                     }
                 }
             }
@@ -2690,7 +2731,11 @@ fun TubeWatchScreen(
                             fsSeeking = false
                         },
                         valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
-                        sponsorSegments = sponsorSegments,
+                        sponsorSegments = sponsorSegments.filter {
+                            TubeSponsorBlock.visible(
+                                it, sponsorActions,
+                            )
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 48.dp)
@@ -2747,7 +2792,11 @@ fun TubeWatchScreen(
                             onValueChangeFinished = {},
                             valueRange = 0f..durationMs.toFloat()
                                 .coerceAtLeast(1f),
-                            sponsorSegments = sponsorSegments,
+                            sponsorSegments = sponsorSegments.filter {
+                                TubeSponsorBlock.visible(
+                                    it, sponsorActions,
+                                )
+                            },
                             modifier = Modifier.fillMaxWidth().height(24.dp),
                         )
                     }
@@ -3105,11 +3154,93 @@ fun TubeWatchScreen(
                             smallSeeking = false
                         },
                         valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
-                        sponsorSegments = sponsorSegments,
+                        sponsorSegments = sponsorSegments.filter {
+                            TubeSponsorBlock.visible(
+                                it, sponsorActions,
+                            )
+                        },
                         modifier = Modifier.fillMaxWidth().height(24.dp),
                     )
                 }
             } }
+            if (!playError && !touchLocked &&
+                TubeSettingsStore.sponsorBlockEnabled &&
+                !sponsorOffForVideo
+            ) {
+                val manual = TubeSponsorBlock.manualSegment(
+                    sponsorSegments, positionMs / 1000f,
+                    sponsorActions, sponsorSkippedOnce.value,
+                    sponsorManualDone.value,
+                )
+                if (manual != null) {
+                    var dimmed by remember(manual.uuid) {
+                        mutableStateOf(false)
+                    }
+                    LaunchedEffect(manual.uuid, controlsVisible) {
+                        dimmed = false
+                        if (!controlsVisible) {
+                            delay(5_000)
+                            dimmed = true
+                        }
+                    }
+                    Row(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(
+                                end = 16.dp,
+                                bottom = if (fullscreen) {
+                                    84.dp
+                                } else {
+                                    64.dp
+                                },
+                            )
+                            .alpha(if (dimmed) 0.45f else 1f)
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                Color.Black.copy(alpha = 0.72f),
+                            )
+                            .clickable {
+                                sponsorManualDone.value +=
+                                    manual.uuid
+                                sponsorHandled += manual.uuid
+                                player.seekTo(
+                                    ((if (manual.isRange) {
+                                        manual.endSeconds
+                                    } else {
+                                        manual.startSeconds
+                                    }) * 1000).toLong(),
+                                )
+                            }
+                            .padding(
+                                horizontal = 16.dp, vertical = 9.dp,
+                            ),
+                        verticalAlignment =
+                            Alignment.CenterVertically,
+                        horizontalArrangement =
+                            Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = if (manual.isRange) {
+                                "Skip " + TubeSponsorBlock.label(
+                                    manual.category,
+                                )
+                            } else {
+                                "Jump to highlight"
+                            },
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
             if (!controlsVisible && !playError) {
                 // Controls off: only the thin progress line stands at
                 // the picture's foot, as in Flow's controls-off shot.
