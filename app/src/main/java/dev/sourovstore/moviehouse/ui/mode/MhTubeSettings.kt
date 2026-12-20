@@ -129,6 +129,7 @@ import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.TubeWatchedLine
 import dev.sourovstore.moviehouse.download.TubeDownloadLocation
 import dev.sourovstore.moviehouse.ui.theme.MhBg
+import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextDim
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
