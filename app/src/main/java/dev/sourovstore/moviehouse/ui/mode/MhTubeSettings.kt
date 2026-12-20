@@ -237,6 +237,7 @@ fun TubeSettingsScreen(
     var lastFmSignInOpen by rememberSaveable { mutableStateOf(false) }
     var libreFmOpen by rememberSaveable { mutableStateOf(false) }
     var webhookOpen by rememberSaveable { mutableStateOf(false) }
+    var aiReportNameOpen by rememberSaveable { mutableStateOf(false) }
     val page = TubeSettingsPage.entries.firstOrNull { it.name == pageName }
         ?: TubeSettingsPage.INDEX
 
@@ -655,6 +656,21 @@ fun TubeSettingsScreen(
                     onChange = {
                         TubeSettingsStore.setAiListWarn(it)
                     },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Report from the video menu",
+                    body = "Adds Report AI channel to video " +
+                        "menus and the video page",
+                    checked = TubeSettingsStore.aiReportEnabled,
+                    onChange = {
+                        TubeSettingsStore.setAiReportEnabled(it)
+                    },
+                )
+                TubeSettingsNavRow(
+                    title = "Submitter name",
+                    body = TubeSettingsStore.aiReportName
+                        .ifBlank { "Not set" },
+                    onTap = { aiReportNameOpen = true },
                 )
                 TubeSettingsNavRow(
                     title = "List",
@@ -2220,6 +2236,59 @@ fun TubeSettingsScreen(
             dismissButton = {
                 TextButton(
                     onClick = { webhookOpen = false },
+                ) {
+                    Text("Cancel", color = MhTextPrimary)
+                }
+            },
+        )
+    }
+    if (aiReportNameOpen) {
+        var input by rememberSaveable {
+            mutableStateOf(TubeSettingsStore.aiReportName)
+        }
+        AlertDialog(
+            onDismissRequest = { aiReportNameOpen = false },
+            containerColor = MhCard,
+            title = {
+                Text(
+                    "Submitter name",
+                    color = MhTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement =
+                        Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        "AiSList shows this name next to your " +
+                            "reports on its public leaderboard.",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                    )
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        label = { Text("Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        TubeSettingsStore.setAiReportName(input)
+                        aiReportNameOpen = false
+                    },
+                ) {
+                    Text("Save", color = MhTextPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { aiReportNameOpen = false },
                 ) {
                     Text("Cancel", color = MhTextPrimary)
                 }

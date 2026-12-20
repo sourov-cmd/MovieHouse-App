@@ -12,7 +12,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.bouncycastle.math.ec.rfc8032.Ed25519
 
 /**
@@ -127,6 +129,37 @@ object TubeAiList {
     /** Whether this artist is on the AI music list. */
     fun musicBlocked(artistId: String?): Boolean =
         artistId != null && artistId in musicBlockIds
+
+    /**
+     * Report a channel to AiSList with a video as evidence
+     * (Flow): handle, video link and submitter name go to the
+     * list's maintainers; nothing changes on the device.
+     */
+    suspend fun report(
+        handle: String,
+        videoId: String,
+        submitterName: String,
+    ): Boolean = withContext(Dispatchers.IO) {
+        fun esc(value: String): String = value
+            .replace("\\", "\\\\").replace("\"", "\\\"")
+        val body = "{\"channel_handle\":\"" + esc(handle) +
+            "\",\"video_url\":\"https://youtu.be/" +
+            esc(videoId) + "\",\"username\":\"" +
+            esc(submitterName) + "\"}"
+        runCatching {
+            client.newCall(
+                Request.Builder()
+                    .url("https://api.aisloplist.com")
+                    .header("User-Agent", "MovieHouse")
+                    .post(
+                        body.toRequestBody(
+                            "application/json".toMediaType(),
+                        ),
+                    )
+                    .build(),
+            ).execute().use { it.code in 200..299 }
+        }.getOrDefault(false)
+    }
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)

@@ -1090,6 +1090,7 @@ internal fun TubeVideoQuickActionsSheet(
     val context = LocalContext.current
     val channelId = video.channelId?.takeIf { it.isNotBlank() }
     var showDetails by remember(video.videoId) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -1275,6 +1276,35 @@ internal fun TubeVideoQuickActionsSheet(
         }
         TubeQuickActionRow("Details", Icons.Outlined.Info) {
             showDetails = true
+        }
+        if (TubeSettingsStore.aiReportEnabled &&
+            TubeSettingsStore.aiReportName.isNotBlank() &&
+            channelId != null
+        ) {
+            TubeQuickActionRow(
+                "Report AI channel", Icons.Outlined.Flag,
+            ) {
+                scope.launch {
+                    val handle = TubeClient.channel(channelId)
+                        ?.channel?.handle
+                    val sent = handle?.let {
+                        TubeAiList.report(
+                            it, video.videoId,
+                            TubeSettingsStore.aiReportName,
+                        )
+                    } ?: false
+                    android.widget.Toast.makeText(
+                        context,
+                        if (sent) {
+                            "Report sent"
+                        } else {
+                            "Report failed"
+                        },
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                onDismiss()
+            }
         }
         if (onRemoveFromCollection != null &&
             removeFromCollectionLabel != null

@@ -77,6 +77,8 @@ object TubeSettingsStore {
     private val _lastFmSession = mutableStateOf("")
     private val _libreFmSession = mutableStateOf("")
     private val _scrobbleWebhook = mutableStateOf("")
+    private val _aiReportEnabled = mutableStateOf(false)
+    private val _aiReportName = mutableStateOf("")
     private val _deArrowBadge = mutableStateOf(false)
     private val _deArrowRandomFrame = mutableStateOf(true)
     private val _deArrowThumbnailsOnly = mutableStateOf(false)
@@ -276,6 +278,8 @@ object TubeSettingsStore {
     val lastFmSession: String get() = _lastFmSession.value
     val libreFmSession: String get() = _libreFmSession.value
     val scrobbleWebhook: String get() = _scrobbleWebhook.value
+    val aiReportEnabled: Boolean get() = _aiReportEnabled.value
+    val aiReportName: String get() = _aiReportName.value
 
     /** A DeArrow badge on corrected thumbnails (Flow's, off). */
     val deArrowBadge: Boolean get() = _deArrowBadge.value
@@ -764,6 +768,10 @@ object TubeSettingsStore {
             sp.getString(K_LIBREFM_SESSION, "") ?: ""
         _scrobbleWebhook.value =
             sp.getString(K_SCROBBLE_WEBHOOK, "") ?: ""
+        _aiReportEnabled.value =
+            sp.getBoolean(K_AI_REPORT, false)
+        _aiReportName.value =
+            sp.getString(K_AI_REPORT_NAME, "") ?: ""
         _deArrowBadge.value =
             sp.getBoolean(K_DEARROW_BADGE, false)
         _deArrowRandomFrame.value =
@@ -1144,6 +1152,21 @@ object TubeSettingsStore {
         _scrobbleWebhook.value = value.trim()
         if (::sp.isInitialized) {
             sp.edit().putString(K_SCROBBLE_WEBHOOK, value.trim())
+                .apply()
+        }
+    }
+
+    fun setAiReportEnabled(on: Boolean) {
+        _aiReportEnabled.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_AI_REPORT, on).apply()
+        }
+    }
+
+    fun setAiReportName(value: String) {
+        _aiReportName.value = value.trim()
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_AI_REPORT_NAME, value.trim())
                 .apply()
         }
     }
@@ -2298,6 +2321,8 @@ object TubeSettingsStore {
     private const val K_LASTFM_SESSION = "lastfm_session"
     private const val K_LIBREFM_SESSION = "librefm_session"
     private const val K_SCROBBLE_WEBHOOK = "scrobble_webhook"
+    private const val K_AI_REPORT = "ai_report_enabled"
+    private const val K_AI_REPORT_NAME = "ai_report_name"
     private const val K_DEARROW_BADGE = "dearrow_badge"
     private const val K_DEARROW_RANDOM_FRAME = "dearrow_random_frame"
     private const val K_DEARROW_THUMBNAILS_ONLY =
