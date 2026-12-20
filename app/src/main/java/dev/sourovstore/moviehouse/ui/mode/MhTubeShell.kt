@@ -5,8 +5,6 @@ import androidx.compose.material.icons.outlined.Subscriptions
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.outlined.SmartDisplay
-import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.filled.Home
 
@@ -785,12 +783,18 @@ private fun TubeEmptyState(
     }
 }
 
-/** The tab's icon: official Material icons only (owner, 2026-12-10). */
+/** The tab's icon: Material icons, Shorts carrying its own glyph as Flow's does. */
 @Composable
 private fun TubeTabIcon(tab: TubeTab, tint: Color, selected: Boolean, size: Dp) {
+    if (tab == TubeTab.SHORTS) {
+        // Flow's Shorts tab is the one non-Material glyph in its bar;
+        // ours is our own drawn portrait frame with a play mark.
+        TubeIconShorts(size = size, tint = tint, filled = selected)
+        return
+    }
     val icon = when (tab) {
         TubeTab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
-        TubeTab.SHORTS -> if (selected) Icons.Filled.SmartDisplay else Icons.Outlined.SmartDisplay
+        TubeTab.SHORTS -> error("Shorts glyph drawn above")
         TubeTab.MUSIC -> if (selected) Icons.Filled.MusicNote else Icons.Outlined.MusicNote
         TubeTab.SUBSCRIPTIONS -> if (selected) Icons.Filled.Subscriptions else Icons.Outlined.Subscriptions
         TubeTab.LIBRARY -> if (selected) Icons.Filled.VideoLibrary else Icons.Outlined.VideoLibrary
