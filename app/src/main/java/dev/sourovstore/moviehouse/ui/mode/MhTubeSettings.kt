@@ -15,7 +15,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.asComposePath
+import androidx.graphics.shapes.CornerRounding
+import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.star
+import androidx.graphics.shapes.toPath
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Column
@@ -52,6 +58,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.automirrored.outlined.ManageSearch
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Extension
@@ -3730,7 +3737,7 @@ private fun TubeSettingsTasteCard(onTap: () -> Unit) {
         Box(
             Modifier
                 .size(56.dp)
-                .clip(CircleShape)
+                .clip(tasteEmblemShape())
                 .background(MhTubeAccent.copy(alpha = 0.25f)),
             contentAlignment = Alignment.Center,
         ) {
@@ -3750,7 +3757,7 @@ private fun TubeSettingsTasteCard(onTap: () -> Unit) {
             )
             Text(
                 text = if (topics.isEmpty()) {
-                    "Just getting started"
+                    "The Initiate"
                 } else {
                     topics.take(2).joinToString(" & ") { it.label }
                 },
@@ -3761,7 +3768,7 @@ private fun TubeSettingsTasteCard(onTap: () -> Unit) {
             )
             Text(
                 text = if (topics.isEmpty()) {
-                    "No topics picked yet. Your profile is still forming."
+                    "Just getting started. Your profile is still forming."
                 } else {
                     "Picked topics sit as chips on your Home feed."
                 },
@@ -3772,12 +3779,30 @@ private fun TubeSettingsTasteCard(onTap: () -> Unit) {
             )
         }
         Icon(
-            Icons.Filled.ChevronRight,
+            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
             contentDescription = null,
             tint = MhTextSecondary,
-            modifier = Modifier.size(20.dp),
         )
     }
+}
+
+/** Flow's persona emblem wears Material's 9-sided cookie shape; built
+ *  with the graphics-shapes library at the same published cookie
+ *  measures as the Library Recap badge, normalised to the unit square. */
+private val tasteCookiePolygon: RoundedPolygon by lazy {
+    RoundedPolygon.star(
+        numVerticesPerRadius = 9,
+        innerRadius = 0.8f,
+        rounding = CornerRounding(radius = 0.5f, smoothing = 1f),
+    ).normalized()
+}
+
+private fun tasteEmblemShape() = GenericShape { size, _ ->
+    val path = tasteCookiePolygon.toPath()
+    path.transform(
+        android.graphics.Matrix().apply { setScale(size.width, size.height) },
+    )
+    addPath(path.asComposePath())
 }
 
 @Composable

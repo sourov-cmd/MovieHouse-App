@@ -12,8 +12,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material3.Icon
 
 import android.app.Activity
@@ -464,9 +464,9 @@ fun MhTubeShellScreen(
                             imageVector = if (
                                 TubeSettingsStore.subsFullWidthView
                             ) {
-                                Icons.Rounded.ViewList
+                                Icons.AutoMirrored.Filled.ViewList
                             } else {
-                                Icons.Rounded.GridView
+                                Icons.Filled.GridView
                             },
                             contentDescription = "Toggle view mode",
                             tint = MhTextPrimary,
