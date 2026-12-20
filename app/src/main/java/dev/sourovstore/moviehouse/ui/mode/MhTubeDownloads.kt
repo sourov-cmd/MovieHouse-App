@@ -1217,7 +1217,16 @@ fun TubeDownloadsPage(
     }
     var query by remember { mutableStateOf("") }
     var musicKind by remember { mutableStateOf(false) }
-    var sort by remember { mutableStateOf(TubeDownloadSort.NEWEST) }
+    val sortPrefs = remember {
+        context.getSharedPreferences("tube_downloads_page", 0)
+    }
+    var sort by remember {
+        mutableStateOf(
+            TubeDownloadSort.entries.firstOrNull {
+                it.name == sortPrefs.getString("sort", null)
+            } ?: TubeDownloadSort.NEWEST,
+        )
+    }
     var sortOpen by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<Download?>(null) }
     // Flow's selection mode: checklist button, "N selected" title,
@@ -1580,6 +1589,9 @@ fun TubeDownloadsPage(
                             text = { Text(option.label) },
                             onClick = {
                                 sort = option
+                                sortPrefs.edit()
+                                    .putString("sort", option.name)
+                                    .apply()
                                 sortOpen = false
                             },
                         )
@@ -1891,3 +1903,4 @@ private fun TubeCollectionsShelf(
         }
     }
 }
+
