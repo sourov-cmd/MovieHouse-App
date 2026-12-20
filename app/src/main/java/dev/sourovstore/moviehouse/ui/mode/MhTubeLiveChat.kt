@@ -88,6 +88,7 @@ internal fun TubeLiveChatSection(
     onOpenChannel: (channelId: String, name: String) -> Unit,
     inPane: Boolean = false,
     onClose: (() -> Unit)? = null,
+    inSheet: Boolean = false,
 ) {
     var expanded by remember(seed) { mutableStateOf(true) }
     var messages by remember(seed) { mutableStateOf<List<TubeChatMessage>>(emptyList()) }
@@ -220,8 +221,14 @@ internal fun TubeLiveChatSection(
     }
 
     Column(
-        (if (inPane) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        (when {
+            inPane -> Modifier.fillMaxSize()
+            // The small-screen sheet (Flow's live chat bottom
+            // sheet): a tall sheet under the video, the list
+            // taking the room the header leaves.
+            inSheet -> Modifier.fillMaxWidth().height(600.dp)
+            else -> Modifier.fillMaxWidth()
+        }).padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Row(
             Modifier.fillMaxWidth(),
@@ -243,7 +250,7 @@ internal fun TubeLiveChatSection(
                 )
                 Spacer(Modifier.width(12.dp))
             }
-            if (inPane && onClose != null) {
+            if ((inPane || inSheet) && onClose != null) {
                 Box(
                     Modifier
                         .size(40.dp)
@@ -316,7 +323,7 @@ internal fun TubeLiveChatSection(
                     Modifier
                         .fillMaxWidth()
                         .then(
-                            if (inPane) Modifier.weight(1f)
+                            if (inPane || inSheet) Modifier.weight(1f)
                             else Modifier.height(320.dp),
                         )
                         .clip(RoundedCornerShape(12.dp))

@@ -526,3 +526,42 @@ internal fun TubeMusicBrowseSkeleton(modifier: Modifier = Modifier) {
         }
     }
 }
+
+/**
+ * One Library shelf while its rows land (Flow's shelf placeholder):
+ * the shelf header stands real, then two placeholder cards — art in
+ * the shelf card's own shape and a 14dp title line under it, 12dp
+ * apart inside the 16dp inset, the second card's bones staggered
+ * 120ms behind the first. Saved Shorts stands portrait, in the
+ * saved-short card's own 128dp width so nothing jumps when it lands.
+ */
+@Composable
+internal fun TubeLibraryShelfSkeleton(portrait: Boolean = false) {
+    val elapsed = rememberSkeletonElapsed()
+    Row(
+        Modifier.padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        repeat(2) { index ->
+            Column(
+                Modifier.width(if (portrait) 128.dp else 220.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TubeBone(
+                    elapsed,
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(if (portrait) 9f / 16f else 16f / 9f),
+                    shape = RoundedCornerShape(12.dp),
+                    delayMillis = index * 120,
+                )
+                TubeBone(
+                    elapsed,
+                    Modifier.fillMaxWidth().height(14.dp),
+                    shape = RoundedCornerShape(4.dp),
+                    delayMillis = index * 120,
+                )
+            }
+        }
+    }
+}

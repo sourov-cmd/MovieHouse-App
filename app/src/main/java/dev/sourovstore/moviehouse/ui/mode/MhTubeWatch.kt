@@ -1799,6 +1799,7 @@ fun TubeWatchScreen(
         playerSettingsOpen = false
         sleepOpen = false
         queueOpen = false
+        showLiveChatPanel = false
     }
 
     // In the wide pane there is no bottom sheet to swallow Back, so
@@ -4094,17 +4095,20 @@ fun TubeWatchScreen(
                                 }
                             }
                         }
-                        val chatSeed = liveChatSeed
-                        // In the wide layout the chat stands in
-                        // the pane instead (preview, then panel),
+                        // Flow's order on the small screen: the
+                        // chat preview card stands above the
+                        // comments, and tapping it raises the chat
+                        // as a bottom sheet. In the wide layout the
+                        // same preview stands in the pane instead,
                         // never in the main column as well.
-                        if (chatSeed != null && !wideLayout) {
-                            item {
-                                TubeLiveChatSection(
-                                    seed = chatSeed,
+                        if (liveChatSeed != null && !wideLayout) {
+                            item(key = "live_chat_preview") {
+                                TubeLiveChatPreview(
                                     isReplay = liveChatIsReplay,
-                                    positionMs = positionMs,
-                                    onOpenChannel = onOpenChannel,
+                                    onClick = {
+                                        closeTubeSheets()
+                                        showLiveChatPanel = true
+                                    },
                                 )
                             }
                         }
@@ -4179,6 +4183,28 @@ fun TubeWatchScreen(
         }
         if (!wideLayout && transcriptOpen) {
             tubeTranscriptHost(inPane = false)
+        }
+        // The live chat sheet (Flow): the preview card raises it
+        // over the page foot, the video staying visible above.
+        val sheetChatSeed = liveChatSeed
+        if (!wideLayout && showLiveChatPanel && sheetChatSeed != null) {
+            ModalBottomSheet(
+                onDismissRequest = { showLiveChatPanel = false },
+                sheetState = rememberModalBottomSheetState(
+                    skipPartiallyExpanded = true,
+                ),
+                containerColor = MhBg,
+                shape = RoundedCornerShape(0.dp),
+            ) {
+                TubeLiveChatSection(
+                    seed = sheetChatSeed,
+                    isReplay = liveChatIsReplay,
+                    positionMs = positionMs,
+                    onOpenChannel = onOpenChannel,
+                    inSheet = true,
+                    onClose = { showLiveChatPanel = false },
+                )
+            }
         }
 
         // The Shorts-player suggestion (Flow's dialog): SmartDisplay
@@ -4406,7 +4432,10 @@ fun TubeWatchScreen(
                         item(key = "live_chat_preview") {
                             TubeLiveChatPreview(
                                 isReplay = liveChatIsReplay,
-                                onClick = { showLiveChatPanel = true },
+                                onClick = {
+                                    closeTubeSheets()
+                                    showLiveChatPanel = true
+                                },
                             )
                         }
                     }

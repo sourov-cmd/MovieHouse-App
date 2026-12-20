@@ -130,6 +130,11 @@ fun TubeLibraryScreen(
     var playlistsOpen by remember { mutableStateOf(false) }
     var localMediaOpen by remember { mutableStateOf(false) }
     var downloadsOpen by remember { mutableStateOf(false) }
+    // Flow's shelves stand as placeholders while their rows land
+    // (its flows start empty); ours read local stores, so the
+    // placeholder stands for the first frame only, no timer.
+    var shelvesReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shelvesReady = true }
     var currentSong by remember { mutableStateOf<TubeSong?>(null) }
     var queueSongs by remember { mutableStateOf<List<TubeSong>>(emptyList()) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -257,6 +262,50 @@ fun TubeLibraryScreen(
                 }
             }
 
+            if (!shelvesReady) {
+                if (TubeSettingsStore.showHistoryShelf) item {
+                    TubeLibraryShelfHeader(
+                        icon = Icons.Outlined.History,
+                        title = "History",
+                    )
+                    TubeLibraryShelfSkeleton()
+                }
+                if (TubeSettingsStore.showPlaylistsShelf) item {
+                    TubeLibraryShelfHeader(
+                        icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
+                        title = "Playlists",
+                    )
+                    TubeLibraryShelfSkeleton()
+                }
+                if (TubeSettingsStore.showWatchLaterShelf) item {
+                    TubeLibraryShelfHeader(
+                        icon = Icons.Outlined.WatchLater,
+                        title = "Watch Later",
+                    )
+                    TubeLibraryShelfSkeleton()
+                }
+                if (TubeSettingsStore.showLikedVideosShelf) item {
+                    TubeLibraryShelfHeader(
+                        icon = Icons.Outlined.ThumbUp,
+                        title = "Liked videos",
+                    )
+                    TubeLibraryShelfSkeleton()
+                }
+                if (TubeSettingsStore.showLikedMusicShelf) item {
+                    TubeLibraryShelfHeader(
+                        icon = Icons.Outlined.FavoriteBorder,
+                        title = "Liked music",
+                    )
+                    TubeLibraryShelfSkeleton()
+                }
+                if (TubeSettingsStore.effectiveSavedShortsShelf) item {
+                    TubeLibraryShelfHeader(
+                        icon = Icons.Outlined.VideoLibrary,
+                        title = "Saved Shorts",
+                    )
+                    TubeLibraryShelfSkeleton(portrait = true)
+                }
+            } else {
             // History shelf.
             if (TubeSettingsStore.showHistoryShelf) item {
                 TubeLibraryShelfHeader(
@@ -508,6 +557,7 @@ fun TubeLibraryScreen(
                 }
             }
 
+            }
             // Local media shelf door (Flow): phone videos and songs.
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
@@ -1206,4 +1256,5 @@ private fun formatWatchedAt(watchedAt: Long): String {
         else -> "Watched ${minutes / (60 * 24)}d ago"
     }
 }
+
 
