@@ -862,10 +862,12 @@ fun TubeMusicScreen(
                         }
                         // Speed dial (Flow): three rows of compact tiles
                         // led by a shuffle tile, from the songs this
-                        // phone reaches for — liked first, then the
-                        // shelves' songs, distinct, at most eighteen.
-                        val speedDial = (likedSongs +
-                            shelves.flatMap { it.songs })
+                        // phone reaches for. Flow leads with listening
+                        // history; the keeps this phone holds are its
+                        // liked songs, at most eighteen. The home
+                        // shelves' songs belong to Quick picks below,
+                        // never eaten by the dial.
+                        val speedDial = likedSongs
                             .distinctBy { it.videoId }
                             .take(18)
                         if (speedDial.isNotEmpty() && pickedChip == null) {
@@ -999,14 +1001,12 @@ fun TubeMusicScreen(
                             }
                         }
                         // Quick picks (Flow): a four-row lane of
-                        // compact track rows. Ours draws from the
-                        // shelves' songs beyond the speed dial set.
+                        // compact track rows from the home feed's
+                        // songs, twenty of them, so the lane stands
+                        // full instead of trailing blank rows.
                         val quickPicks = shelves.flatMap { it.songs }
                             .distinctBy { it.videoId }
-                            .filterNot { song ->
-                                speedDial.any { it.videoId == song.videoId }
-                            }
-                            .take(16)
+                            .take(20)
                         if (quickPicks.isNotEmpty() && pickedChip == null) {
                             item {
                                 Row(
@@ -1280,7 +1280,6 @@ fun TubeMusicScreen(
             if (!searchOpen && likedSelectedIds == null) {
                 FloatingActionButton(
                     onClick = onOpenRecognition,
-                    containerColor = MhTubeAccent,
                     contentColor = Color.White,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
