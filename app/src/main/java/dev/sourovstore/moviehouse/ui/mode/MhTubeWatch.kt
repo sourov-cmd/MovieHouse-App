@@ -3577,35 +3577,11 @@ fun TubeWatchScreen(
                 // our stable Material3 does not carry yet). The
                 // segment it last stood for is kept while it
                 // leaves, so the label does not blank mid-slide.
-                var displayManual by remember {
-                    mutableStateOf<TubeSponsorSegment?>(null)
-                }
-                LaunchedEffect(manual) {
-                    if (manual != null) displayManual = manual
-                }
-                AnimatedVisibility(
-                    visible = manual != null,
-                    enter = slideInHorizontally(
-                        androidx.compose.animation.core.spring(
-                            dampingRatio = 0.6f, stiffness = 800f,
-                        ),
-                        initialOffsetX = { it },
-                    ) + fadeIn(
-                        androidx.compose.animation.core.spring(
-                            dampingRatio = 1f, stiffness = 1600f,
-                        ),
-                    ),
-                    exit = slideOutHorizontally(
-                        androidx.compose.animation.core.spring(
-                            dampingRatio = 0.6f, stiffness = 800f,
-                        ),
-                        targetOffsetX = { it },
-                    ) + fadeOut(
-                        androidx.compose.animation.core.spring(
-                            dampingRatio = 1f, stiffness = 1600f,
-                        ),
-                    ),
-                    modifier = Modifier
+                // A plain Box carries the place: the pill stands
+                // inside both a Box and a Column here, and the two
+                // AnimatedVisibility scopes would otherwise clash.
+                Box(
+                    Modifier
                         .align(Alignment.BottomEnd)
                         .padding(
                             end = 16.dp,
@@ -3616,112 +3592,21 @@ fun TubeWatchScreen(
                             },
                         ),
                 ) {
-                    val manual = displayManual
-                        ?: return@AnimatedVisibility
-                    var dimmed by remember(manual.uuid) {
-                        mutableStateOf(false)
-                    }
-                    LaunchedEffect(manual.uuid, controlsVisible) {
-                        dimmed = false
-                        if (!controlsVisible) {
-                            delay(5_000)
-                            dimmed = true
-                        }
-                    }
-                    val pillAlpha by androidx.compose.animation.core
-                        .animateFloatAsState(
-                            targetValue = if (dimmed) 0.45f else 1f,
-                            animationSpec = androidx.compose
-                                .animation.core.spring(
-                                    dampingRatio = 1f,
-                                    stiffness = 1600f,
-                                ),
-                            label = "sbSkipAlpha",
-                        )
-                    Row(
-                        Modifier
-                            .alpha(pillAlpha)
-                            .clip(RoundedCornerShape(50))
-                            .background(
-                                Color.Black.copy(alpha = 0.72f),
-                            )
-                            .clickable {
-                                sponsorManualDone.value +=
-                                    manual.uuid
-                                sponsorHandled += manual.uuid
-                                player.seekTo(
-                                    ((if (manual.isRange) {
-                                        manual.endSeconds
-                                    } else {
-                                        manual.startSeconds
-                                    }) * 1000).toLong(),
-                                )
-                            }
-                            .padding(
-                                if (
-                                    TubeSettingsStore
-                                        .sponsorSkipButtonStyle ==
-                                        "icon_only"
-                                ) {
-                                    androidx.compose.foundation
-                                        .layout.PaddingValues(10.dp)
+                    TubeSponsorSkipPill(
+                        manual = manual,
+                        controlsVisible = controlsVisible,
+                        onSkip = { seg ->
+                            sponsorManualDone.value += seg.uuid
+                            sponsorHandled += seg.uuid
+                            player.seekTo(
+                                ((if (seg.isRange) {
+                                    seg.endSeconds
                                 } else {
-                                    androidx.compose.foundation
-                                        .layout.PaddingValues(
-                                            horizontal = 16.dp,
-                                            vertical = 9.dp,
-                                        )
-                                },
-                            ),
-                        verticalAlignment =
-                            Alignment.CenterVertically,
-                        horizontalArrangement =
-                            Arrangement.spacedBy(6.dp),
-                    ) {
-                        // Full names the segment, Compact just
-                        // Skip/Jump, Icon only stands alone; the
-                        // spoken name stays the full one.
-                        val fullLabel = if (manual.isRange) {
-                            "Skip " + TubeSponsorBlock.label(
-                                manual.category,
+                                    seg.startSeconds
+                                }) * 1000).toLong(),
                             )
-                        } else {
-                            "Jump to highlight"
-                        }
-                        val shownLabel = when (
-                            TubeSettingsStore
-                                .sponsorSkipButtonStyle
-                        ) {
-                            "compact" -> if (manual.isRange) {
-                                "Skip"
-                            } else {
-                                "Jump"
-                            }
-                            "icon_only" -> null
-                            else -> fullLabel
-                        }
-                        if (shownLabel != null) {
-                            Text(
-                                text = shownLabel,
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = fullLabel,
-                            tint = Color.White,
-                            modifier = Modifier.size(
-                                if (shownLabel == null) {
-                                    20.dp
-                                } else {
-                                    16.dp
-                                },
-                            ),
-                        )
-                    }
+                        },
+                    )
                 }
             }
             if (!controlsVisible && !playError) {
@@ -4471,6 +4356,149 @@ fun TubeWatchScreen(
             }
         }
     }
+    }
+}
+
+/**
+ * The SponsorBlock skip pill on its own, so its AnimatedVisibility
+ * stands outside the player's Box and Column scopes (the two
+ * together refuse the call). It slides in from the end edge and
+ * fades, and slides back out the same way (Flow's skip button:
+ * fast spatial slide, default effects fade; the springs stand in
+ * for the motion scheme our stable Material3 does not carry yet).
+ * The segment it last stood for is kept while it leaves, so the
+ * label does not blank mid-slide.
+ */
+@Composable
+private fun TubeSponsorSkipPill(
+    manual: TubeSponsorSegment?,
+    controlsVisible: Boolean,
+    onSkip: (TubeSponsorSegment) -> Unit,
+) {
+    var displayManual by remember {
+        mutableStateOf<TubeSponsorSegment?>(null)
+    }
+    LaunchedEffect(manual) {
+        if (manual != null) displayManual = manual
+    }
+    AnimatedVisibility(
+        visible = manual != null,
+        enter = slideInHorizontally(
+            androidx.compose.animation.core.spring(
+                dampingRatio = 0.6f, stiffness = 800f,
+            ),
+            initialOffsetX = { it },
+        ) + fadeIn(
+            androidx.compose.animation.core.spring(
+                dampingRatio = 1f, stiffness = 1600f,
+            ),
+        ),
+        exit = slideOutHorizontally(
+            androidx.compose.animation.core.spring(
+                dampingRatio = 0.6f, stiffness = 800f,
+            ),
+            targetOffsetX = { it },
+        ) + fadeOut(
+            androidx.compose.animation.core.spring(
+                dampingRatio = 1f, stiffness = 1600f,
+            ),
+        ),
+    ) {
+        val manual = displayManual
+            ?: return@AnimatedVisibility
+        var dimmed by remember(manual.uuid) {
+            mutableStateOf(false)
+        }
+        LaunchedEffect(manual.uuid, controlsVisible) {
+            dimmed = false
+            if (!controlsVisible) {
+                delay(5_000)
+                dimmed = true
+            }
+        }
+        val pillAlpha by androidx.compose.animation.core
+            .animateFloatAsState(
+                targetValue = if (dimmed) 0.45f else 1f,
+                animationSpec = androidx.compose
+                    .animation.core.spring(
+                        dampingRatio = 1f,
+                        stiffness = 1600f,
+                    ),
+                label = "sbSkipAlpha",
+            )
+        Row(
+            Modifier
+                .alpha(pillAlpha)
+                .clip(RoundedCornerShape(50))
+                .background(
+                    Color.Black.copy(alpha = 0.72f),
+                )
+                .clickable { onSkip(manual) }
+                .padding(
+                    if (
+                        TubeSettingsStore
+                            .sponsorSkipButtonStyle ==
+                            "icon_only"
+                    ) {
+                        androidx.compose.foundation
+                            .layout.PaddingValues(10.dp)
+                    } else {
+                        androidx.compose.foundation
+                            .layout.PaddingValues(
+                                horizontal = 16.dp,
+                                vertical = 9.dp,
+                            )
+                    },
+                ),
+            verticalAlignment =
+                Alignment.CenterVertically,
+            horizontalArrangement =
+                Arrangement.spacedBy(6.dp),
+        ) {
+            // Full names the segment, Compact just
+            // Skip/Jump, Icon only stands alone; the
+            // spoken name stays the full one.
+            val fullLabel = if (manual.isRange) {
+                "Skip " + TubeSponsorBlock.label(
+                    manual.category,
+                )
+            } else {
+                "Jump to highlight"
+            }
+            val shownLabel = when (
+                TubeSettingsStore
+                    .sponsorSkipButtonStyle
+            ) {
+                "compact" -> if (manual.isRange) {
+                    "Skip"
+                } else {
+                    "Jump"
+                }
+                "icon_only" -> null
+                else -> fullLabel
+            }
+            if (shownLabel != null) {
+                Text(
+                    text = shownLabel,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.SkipNext,
+                contentDescription = fullLabel,
+                tint = Color.White,
+                modifier = Modifier.size(
+                    if (shownLabel == null) {
+                        20.dp
+                    } else {
+                        16.dp
+                    },
+                ),
+            )
+        }
     }
 }
 
