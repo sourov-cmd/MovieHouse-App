@@ -110,6 +110,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -132,6 +133,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -160,6 +162,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -237,6 +241,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * MH TUBE — WATCH PAGE (owner, 2026-12-10 — queue step 5, second screen)
@@ -485,7 +490,14 @@ fun TubeWatchScreen(
     var lockReveal by remember(videoId) { mutableStateOf(false) }
     var resizeMode by remember(videoId) { mutableStateOf(0) }
     var statsOpen by remember(videoId) { mutableStateOf(false) }
-    var sleepMinutes by remember(videoId) { mutableStateOf(0) }
+    // Sleep timer like Flow: the sheet picks minutes (slider,
+    // presets or custom), end of this video, or close the app when
+    // it fires. It stands across videos on this page, not per video.
+    var sleepOpen by remember { mutableStateOf(false) }
+    var sleepMinutes by remember { mutableStateOf(0) }
+    var sleepTriggerMs by remember { mutableLongStateOf(0L) }
+    var sleepEndOfMedia by remember { mutableStateOf(false) }
+    var sleepCloseAppActive by remember { mutableStateOf(false) }
     // Autoplay-next fires once per video, never in a loop at the end.
     var endedFired by remember(videoId) { mutableStateOf(false) }
     // The last related-row hide, for the Undo bar under the list. It
@@ -962,6 +974,20 @@ fun TubeWatchScreen(
                     // viewer turned that on (Flow), autoplay or not.
                     TubeWatchLaterCleanup.onFinished(videoId)
                 }
+                if (state == Player.STATE_ENDED && sleepEndOfMedia) {
+                    // Sleep timer, end of this video (Flow): stop here
+                    // instead of moving on; close the app if picked.
+                    sleepEndOfMedia = false
+                    sleepMinutes = 0
+                    endedFired = true
+                    val closeApp = sleepCloseAppActive
+                    sleepCloseAppActive = false
+                    if (closeApp) {
+                        (context as? Activity)?.finish()
+                    } else {
+                        player.pause()
+                    }
+                }
                 if (state == Player.STATE_ENDED && !endedFired) {
                     // A playlist queue plays through in order whether
                     // or not autoplay-next is on; without a queue, the
@@ -1293,13 +1319,25 @@ fun TubeWatchScreen(
         }
     }
     LaunchedEffect(speed, playback) { player.setPlaybackSpeed(speed) }
-    // Sleep timer: pause when the picked minutes run out, then switch
-    // itself off. Picking a new length (or off) restarts the wait.
-    LaunchedEffect(sleepMinutes, videoId) {
-        if (sleepMinutes > 0) {
-            delay(sleepMinutes * 60_000L)
-            player.pause()
-            sleepMinutes = 0
+    // Sleep timer: when the picked minutes run out, pause (or close
+    // the app, when picked) and switch itself off. Starting again
+    // moves the trigger, so the wait restarts from the new length.
+    LaunchedEffect(sleepTriggerMs) {
+        val trigger = sleepTriggerMs
+        if (trigger > 0L) {
+            val wait = trigger - System.currentTimeMillis()
+            if (wait > 0L) delay(wait)
+            if (sleepTriggerMs == trigger) {
+                val closeApp = sleepCloseAppActive
+                sleepTriggerMs = 0L
+                sleepMinutes = 0
+                sleepCloseAppActive = false
+                if (closeApp) {
+                    (context as? Activity)?.finish()
+                } else {
+                    player.pause()
+                }
+            }
         }
     }
 
@@ -1585,10 +1623,29 @@ fun TubeWatchScreen(
         val idx = tracks.indexOf(captionTrack)
         captionTrack = if (idx + 1 >= tracks.size) null else tracks[idx + 1]
     }
-    fun cycleSleep() {
-        val options = listOf(0, 15, 30, 45, 60)
-        sleepMinutes =
-            options[(options.indexOf(sleepMinutes) + 1) % options.size]
+    fun startSleep(minutes: Int, closeApp: Boolean) {
+        sleepEndOfMedia = false
+        sleepMinutes = minutes
+        sleepCloseAppActive = closeApp
+        sleepTriggerMs = System.currentTimeMillis() + minutes * 60_000L
+    }
+    fun startSleepEndOfMedia(closeApp: Boolean) {
+        sleepTriggerMs = 0L
+        sleepMinutes = 0
+        sleepCloseAppActive = closeApp
+        sleepEndOfMedia = true
+    }
+    fun cancelSleep() {
+        sleepTriggerMs = 0L
+        sleepMinutes = 0
+        sleepEndOfMedia = false
+        sleepCloseAppActive = false
+    }
+    val sleepActive = sleepEndOfMedia || sleepTriggerMs > 0L
+    val sleepLabel = when {
+        sleepEndOfMedia -> "End of video"
+        sleepMinutes > 0 -> "$sleepMinutes minutes"
+        else -> "Off"
     }
 
     // Wide layout like Flow: an expanded-width window (>=840dp) that
@@ -1618,6 +1675,7 @@ fun TubeWatchScreen(
         chaptersOpen = false
         downloadOpen = false
         playerSettingsOpen = false
+        sleepOpen = false
     }
 
     // In the wide pane there is no bottom sheet to swallow Back, so
@@ -1625,11 +1683,13 @@ fun TubeWatchScreen(
     // description already do, above).
     BackHandler(
         enabled = wideLayout &&
-            (chaptersOpen || downloadOpen || playerSettingsOpen),
+            (chaptersOpen || downloadOpen || playerSettingsOpen ||
+                sleepOpen),
     ) {
         chaptersOpen = false
         downloadOpen = false
         playerSettingsOpen = false
+        sleepOpen = false
     }
 
     // The queue and related section of the page, one copy for the
@@ -2038,6 +2098,21 @@ fun TubeWatchScreen(
     }
 
 
+    @Composable
+    fun tubeSleepHost(inPane: Boolean) {
+        TubeSleepTimerSheet(
+            active = sleepActive,
+            endOfMedia = sleepEndOfMedia,
+            triggerMs = sleepTriggerMs,
+            closeAppActive = sleepCloseAppActive,
+            inPane = inPane,
+            onStart = { minutes, closeApp -> startSleep(minutes, closeApp) },
+            onEndOfMedia = { closeApp -> startSleepEndOfMedia(closeApp) },
+            onCancelTimer = { cancelSleep() },
+            onDismiss = { sleepOpen = false },
+        )
+    }
+
     // The player settings, one host: Flow's drawer in fullscreen,
     // the bottom sheet on the small screen, and inside the wide
     // supporting pane (Flow's side column takes settings over too,
@@ -2134,8 +2209,11 @@ fun TubeWatchScreen(
                         TubeSettingsStore.stableVolume,
                     )?.getOrNull(idx)?.key
             },
-            sleepMinutes = sleepMinutes,
-            onSleep = { cycleSleep() },
+            sleepLabel = sleepLabel,
+            onSleep = {
+                playerSettingsOpen = false
+                sleepOpen = true
+            },
             onCast = {
                 playOnPositionMs = player.currentPosition
                 playOnOpen = true
@@ -2655,13 +2733,16 @@ fun TubeWatchScreen(
                     }
                     TubeOverlayIconButton(
                         icon = Icons.Rounded.Bedtime,
-                        description = if (sleepMinutes > 0) {
-                            "Sleep timer $sleepMinutes minutes"
+                        description = if (sleepActive) {
+                            "Sleep timer active"
                         } else {
-                            "Sleep timer off"
+                            "Sleep Timer"
                         },
-                        tint = if (sleepMinutes > 0) MhTubeAccent else Color.White,
-                        onClick = { cycleSleep() },
+                        tint = if (sleepActive) MhTubeAccent else Color.White,
+                        onClick = {
+                            closeTubeSheets()
+                            sleepOpen = true
+                        },
                     )
                     if (TubeSettingsStore.overlayLockButton) {
                         TubeOverlayIconButton(
@@ -3030,13 +3111,16 @@ fun TubeWatchScreen(
                     }
                     TubeOverlayIconButton(
                         icon = Icons.Rounded.Bedtime,
-                        description = if (sleepMinutes > 0) {
-                            "Sleep timer $sleepMinutes minutes"
+                        description = if (sleepActive) {
+                            "Sleep timer active"
                         } else {
-                            "Sleep timer off"
+                            "Sleep Timer"
                         },
-                        tint = if (sleepMinutes > 0) MhTubeAccent else Color.White,
-                        onClick = { cycleSleep() },
+                        tint = if (sleepActive) MhTubeAccent else Color.White,
+                        onClick = {
+                            closeTubeSheets()
+                            sleepOpen = true
+                        },
                     )
                     TubeOverlayIconButton(
                         icon = Icons.Rounded.Settings,
@@ -3965,6 +4049,9 @@ fun TubeWatchScreen(
         if (!wideLayout && downloadOpen) {
             tubeDownloadHost(inPane = false)
         }
+        if (!wideLayout && sleepOpen) {
+            tubeSleepHost(inPane = false)
+        }
     }
     if (wideLayout) {
         Spacer(Modifier.width(24.dp))
@@ -3987,6 +4074,7 @@ fun TubeWatchScreen(
                     tubeChaptersHost(inPane = true)
                 downloadOpen && playback != null ->
                     tubeDownloadHost(inPane = true)
+                sleepOpen -> tubeSleepHost(inPane = true)
                 loading -> Box(
                     Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
@@ -4585,7 +4673,7 @@ private fun TubeFullscreenSettingsPanel(
     audioTrackLanguages: List<String> = emptyList(),
     audioTrackIndex: Int = 0,
     onAudioTrackPick: (Int) -> Unit = {},
-    sleepMinutes: Int,
+    sleepLabel: String,
     onSleep: () -> Unit,
     onCast: () -> Unit,
     onPip: () -> Unit,
@@ -4809,8 +4897,7 @@ private fun TubeFullscreenSettingsPanel(
                     Icons.Rounded.PictureInPicture, "Picture in picture", "",
                 ) { onPip() }
                 TubeSettingsNavRow(
-                    Icons.Rounded.Bedtime, "Sleep timer",
-                    if (sleepMinutes > 0) "$sleepMinutes minutes" else "Off",
+                    Icons.Rounded.Bedtime, "Sleep Timer", sleepLabel,
                 ) { onSleep() }
                 TubeSettingsSection("Audio effects")
                 TubeSettingsNavRow(
@@ -5964,6 +6051,383 @@ private fun TubeChapterPill(
             tint = Color.White.copy(alpha = 0.7f),
             modifier = Modifier.size(14.dp),
         )
+    }
+}
+
+
+/**
+ * The sleep timer sheet like Flow: while no timer runs, a minutes
+ * slider (5 to 120 in steps of 5), preset picks, a custom minutes
+ * field (1 to 1440), End of song / video, and the close-app switch
+ * (remembered); while one runs, the countdown with Reset and Cancel
+ * Timer. One content, two hosts: bottom sheet on the small screen,
+ * the supporting pane itself in the wide layout.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TubeSleepTimerSheet(
+    active: Boolean,
+    endOfMedia: Boolean,
+    triggerMs: Long,
+    closeAppActive: Boolean,
+    inPane: Boolean,
+    onStart: (Int, Boolean) -> Unit,
+    onEndOfMedia: (Boolean) -> Unit,
+    onCancelTimer: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var sliderValue by remember { mutableFloatStateOf(30f) }
+    var customInput by remember { mutableStateOf("") }
+    var inputError by remember { mutableStateOf(false) }
+    var closeApp by remember {
+        mutableStateOf(
+            if (active) closeAppActive else TubeSettingsStore.sleepCloseApp,
+        )
+    }
+    var remainingMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(active, triggerMs) {
+        if (active && triggerMs > 0L) {
+            while (true) {
+                remainingMs =
+                    (triggerMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                if (remainingMs == 0L) break
+                delay(500L)
+            }
+        } else {
+            remainingMs = 0L
+        }
+    }
+    val content: @Composable () -> Unit = {
+        Column(
+            (if (inPane) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Rounded.Bedtime, contentDescription = null,
+                    tint = MhTubeAccent, modifier = Modifier.size(24.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    "Sleep Timer", color = MhTextPrimary, fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                if (inPane) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape)
+                            .clickable { onDismiss() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Close, contentDescription = "Close",
+                            tint = MhTextPrimary,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
+            }
+            if (active) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(MhCard)
+                        .padding(horizontal = 20.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.Bedtime, contentDescription = null,
+                        tint = MhTextPrimary, modifier = Modifier.size(28.dp),
+                    )
+                    Text(
+                        "Stops in", color = MhTextSecondary, fontSize = 14.sp,
+                    )
+                    Text(
+                        text = if (endOfMedia) {
+                            "End of current video"
+                        } else {
+                            tubeSleepCountdown(remainingMs)
+                        },
+                        color = MhTextPrimary,
+                        fontSize = if (endOfMedia) 28.sp else 56.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                if (closeApp) {
+                    Text(
+                        "App will close when timer ends",
+                        color = MhTextSecondary, fontSize = 12.sp,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Button(
+                        onClick = {
+                            onStart(sliderValue.roundToInt(), closeApp)
+                        },
+                        enabled = !endOfMedia,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MhCard,
+                        ),
+                        modifier = Modifier.weight(1f).height(52.dp),
+                    ) {
+                        Text("Reset", color = MhTextPrimary, fontSize = 14.sp)
+                    }
+                    Button(
+                        onClick = {
+                            onCancelTimer()
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MhTubeAccent,
+                        ),
+                        modifier = Modifier.weight(1f).height(52.dp),
+                    ) {
+                        Text(
+                            "Cancel Timer", color = Color.White,
+                            fontSize = 14.sp,
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(MhCard)
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            sliderValue.roundToInt().toString(),
+                            color = MhTubeAccent, fontSize = 56.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "min", color = MhTextSecondary, fontSize = 16.sp,
+                            modifier = Modifier.padding(bottom = 10.dp),
+                        )
+                    }
+                    Slider(
+                        value = sliderValue,
+                        onValueChange = { value ->
+                            sliderValue = value
+                            if (customInput.isEmpty() ||
+                                customInput.toIntOrNull() != null
+                            ) {
+                                customInput = value.roundToInt().toString()
+                                inputError = false
+                            }
+                        },
+                        valueRange = 5f..120f,
+                        steps = 22,
+                        colors = SliderDefaults.colors(
+                            thumbColor = MhTubeAccent,
+                            activeTrackColor = MhTubeAccent,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            "5 min", color = MhTextSecondary, fontSize = 11.sp,
+                        )
+                        Text(
+                            "120 min", color = MhTextSecondary,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(10, 15, 30, 45, 60, 90).forEach { minutes ->
+                        val picked = sliderValue.roundToInt() == minutes
+                        Box(
+                            Modifier.weight(1f).height(40.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(
+                                    if (picked) MhTubeAccent else MhCard,
+                                )
+                                .clickable {
+                                    sliderValue = minutes.toFloat()
+                                    customInput = minutes.toString()
+                                    inputError = false
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                minutes.toString(),
+                                color = if (picked) {
+                                    Color.White
+                                } else {
+                                    MhTextPrimary
+                                },
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = customInput,
+                    onValueChange = { text ->
+                        customInput = text
+                        inputError = false
+                        val parsed = text.toIntOrNull()
+                        if (parsed != null && parsed in 1..1440) {
+                            sliderValue = parsed.toFloat().coerceIn(5f, 120f)
+                        }
+                    },
+                    label = { Text("Custom time") },
+                    supportingText = if (inputError) {
+                        { Text("Enter a value between 1 and 1440") }
+                    } else {
+                        null
+                    },
+                    isError = inputError,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                    ),
+                    trailingIcon = {
+                        Text(
+                            "min", color = MhTextSecondary, fontSize = 14.sp,
+                            modifier = Modifier.padding(end = 12.dp),
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    onClick = {
+                        onEndOfMedia(closeApp)
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MhCard,
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.Bedtime, contentDescription = null,
+                        tint = MhTextPrimary, modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "End of song / video", color = MhTextPrimary,
+                        fontSize = 14.sp,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MhCard)
+                        .heightIn(min = 64.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Close app when timer ends",
+                            color = MhTextPrimary, fontSize = 14.sp,
+                        )
+                        Text(
+                            "Exit app to preserve battery",
+                            color = MhTextSecondary, fontSize = 12.sp,
+                        )
+                    }
+                    Switch(
+                        checked = closeApp,
+                        onCheckedChange = { enabled ->
+                            closeApp = enabled
+                            TubeSettingsStore.setSleepCloseApp(enabled)
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = MhTubeAccent,
+                        ),
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MhCard,
+                        ),
+                        modifier = Modifier.weight(1f).height(52.dp),
+                    ) {
+                        Text("Cancel", color = MhTextPrimary, fontSize = 14.sp)
+                    }
+                    Button(
+                        onClick = {
+                            val minutes = customInput.toIntOrNull()
+                            when {
+                                customInput.isNotEmpty() &&
+                                    (minutes == null || minutes < 1 ||
+                                        minutes > 1440) -> {
+                                    inputError = true
+                                }
+                                customInput.isNotEmpty() && minutes != null -> {
+                                    onStart(minutes, closeApp)
+                                    onDismiss()
+                                }
+                                else -> {
+                                    onStart(sliderValue.roundToInt(), closeApp)
+                                    onDismiss()
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MhTubeAccent,
+                        ),
+                        modifier = Modifier.weight(1f).height(52.dp),
+                    ) {
+                        Text("Start", color = Color.White, fontSize = 14.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+    if (inPane) {
+        content()
+    } else {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = rememberModalBottomSheetState(
+                skipPartiallyExpanded = true,
+            ),
+            containerColor = MhBg,
+        ) { content() }
+    }
+}
+
+private fun tubeSleepCountdown(ms: Long): String {
+    val totalSeconds = ms / 1000L
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0) {
+        String.format("%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format("%02d:%02d", minutes, seconds)
     }
 }
 

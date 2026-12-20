@@ -77,6 +77,7 @@ object TubeSettingsStore {
     private val _artworkQuality = mutableStateOf(ARTWORK_QUALITY_AUTO)
     private val _notifyUploads = mutableStateOf(true)
     private val _autoplayNext = mutableStateOf(true)
+    private val _sleepCloseApp = mutableStateOf(false)
     private val _showRelatedVideos = mutableStateOf(true)
     private val _showRelatedCollections = mutableStateOf(true)
     private val _relatedCardStyle = mutableStateOf(RELATED_CARD_FULL_WIDTH)
@@ -272,6 +273,9 @@ object TubeSettingsStore {
 
     /** A finished video moves on to the first related video by itself. */
     val autoplayNext: Boolean get() = _autoplayNext.value
+
+    /** Sleep timer closes the app instead of pausing (Flow, remembered). */
+    val sleepCloseApp: Boolean get() = _sleepCloseApp.value
 
     /** Related videos stand below the player (Flow's switch, on). */
     val showRelatedVideos: Boolean get() = _showRelatedVideos.value
@@ -704,6 +708,7 @@ object TubeSettingsStore {
             ?.takeIf { it in ARTWORK_QUALITY_OPTIONS } ?: ARTWORK_QUALITY_AUTO
         _notifyUploads.value = sp.getBoolean(K_NOTIFY_UPLOADS, true)
         _autoplayNext.value = sp.getBoolean(K_AUTOPLAY_NEXT, true)
+        _sleepCloseApp.value = sp.getBoolean(K_SLEEP_CLOSE_APP, false)
         _showRelatedVideos.value = sp.getBoolean(K_SHOW_RELATED_VIDEOS, true)
         _showRelatedCollections.value = sp.getBoolean(K_SHOW_RELATED_COLLECTIONS, true)
         _relatedCardStyle.value = sp.getString(K_RELATED_CARD_STYLE, RELATED_CARD_FULL_WIDTH)
@@ -1102,6 +1107,13 @@ object TubeSettingsStore {
     fun setAutoplayNext(on: Boolean) {
         _autoplayNext.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_AUTOPLAY_NEXT, on).apply()
+    }
+
+    fun setSleepCloseApp(on: Boolean) {
+        _sleepCloseApp.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_SLEEP_CLOSE_APP, on).apply()
+        }
     }
 
     fun setShowRelatedVideos(on: Boolean) {
@@ -1987,6 +1999,7 @@ object TubeSettingsStore {
     private const val K_ARTWORK_QUALITY = "artwork_quality"
     private const val K_NOTIFY_UPLOADS = "notify_uploads"
     private const val K_AUTOPLAY_NEXT = "autoplay_next"
+    private const val K_SLEEP_CLOSE_APP = "sleep_close_app"
     private const val K_SHOW_RELATED_VIDEOS = "show_related_videos"
     private const val K_SHOW_RELATED_COLLECTIONS = "show_related_collections"
     private const val K_RELATED_CARD_STYLE = "related_card_style"
