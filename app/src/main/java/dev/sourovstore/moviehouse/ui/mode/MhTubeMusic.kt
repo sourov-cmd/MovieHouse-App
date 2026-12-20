@@ -484,10 +484,11 @@ fun TubeMusicScreen(
             val have = home?.shelves?.flatMap { it.songs }?.map { it.videoId }?.toSet().orEmpty()
             val fresh = next.shelves.map { shelf ->
                 shelf.copy(songs = shelf.songs.filterNot { it.videoId in have })
-            }.filter { it.songs.isNotEmpty() }
+            }.filter { it.isNotEmpty }
             val merged = TubeMusicHome(
                 shelves = (home?.shelves.orEmpty() + fresh),
                 continuation = next.continuation,
+                chips = home?.chips.orEmpty(),
             )
             home = merged
             TubeMusicMemory.home = merged
@@ -801,6 +802,24 @@ fun TubeMusicScreen(
                 loading -> TubeMusicSkeleton(Modifier.fillMaxSize())
                 failed -> TubeMusicError(onRetry = { scope.launch { loadMusic() } })
                 home == null || home?.shelves.isNullOrEmpty() -> {
+                    // The chip row is its own feed item in Flow: it
+                    // stands even when no shelf came back.
+                    val emptyChips = home?.chips.orEmpty()
+                    if (emptyChips.isNotEmpty()) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        ) {
+                            items(emptyChips, key = { it.title }) { chip ->
+                                TubeFlowFilterChip(
+                                    label = chip.title,
+                                    selected = pickedChip == chip,
+                                    onClick = { pickChip(chip) },
+                                )
+                            }
+                        }
+                    }
                     if (moodTiles.isEmpty()) Text(
                         text = "No music found",
                         color = MhTextSecondary,
@@ -1136,6 +1155,87 @@ fun TubeMusicScreen(
                                         onOpenVideo(song.videoId, song.title)
                                     },
                                 )
+                            }
+                            // Albums, artists and playlists stand as
+                            // Flow's card lane under the shelf header:
+                            // 12dp sides, 12dp spacing, 128dp square
+                            // cards, artist portraits 84dp centred.
+                            if (shelf.albums.isNotEmpty() ||
+                                shelf.artists.isNotEmpty() ||
+                                shelf.playlists.isNotEmpty()
+                            ) {
+                                item {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(
+                                            horizontal = 12.dp,
+                                        ),
+                                        horizontalArrangement =
+                                            Arrangement.spacedBy(12.dp),
+                                        modifier = Modifier.padding(
+                                            bottom = 12.dp,
+                                        ),
+                                    ) {
+                                        items(
+                                            shelf.albums,
+                                            key = { "album:" + it.browseId },
+                                        ) { album ->
+                                            TubeMusicCollectionCard(
+                                                title = album.title,
+                                                subtitle = album.subtitle,
+                                                thumbnailUrl =
+                                                    album.thumbnailUrl,
+                                                round = false,
+                                                onOpen = {
+                                                    onOpenAlbum(
+                                                        album.browseId,
+                                                        album.title,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                        items(
+                                            shelf.playlists,
+                                            key = {
+                                                "playlist:" + it.playlistId
+                                            },
+                                        ) { playlist ->
+                                            TubeMusicCollectionCard(
+                                                title = playlist.title,
+                                                subtitle =
+                                                    playlist.channelName,
+                                                thumbnailUrl =
+                                                    playlist.thumbnailUrl,
+                                                round = false,
+                                                onOpen = {
+                                                    onOpenPlaylist(
+                                                        playlist.playlistId,
+                                                        playlist.title,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                        items(
+                                            shelf.artists,
+                                            key = { "artist:" + it.channelId },
+                                        ) { artist ->
+                                            TubeMusicCollectionCard(
+                                                title = artist.name,
+                                                subtitle =
+                                                    artist.subscriberText
+                                                        ?: "",
+                                                thumbnailUrl =
+                                                    artist.thumbnailUrl,
+                                                round = true,
+                                                onOpen = {
+                                                    onOpenArtist(
+                                                        artist.channelId,
+                                                        artist.name,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             if (shelfIndex == moodsAfterIndex &&
                                 pickedChip == null && moodTiles.isNotEmpty()
@@ -2363,6 +2463,71 @@ internal fun TubeMusicSectionHeaderWithSeeAll(
                     tint = MhTextSecondary,
                 )
             }
+        }
+    }
+}
+
+/**
+ * One collection card in a Music home shelf lane, Flow's measures:
+ * 128dp square artwork (the BIG grid default) with large corners, or
+ * an 84dp round artist portrait centred over its name; 6dp from
+ * artwork to title, title one line, subtitle one line under it.
+ */
+@Composable
+private fun TubeMusicCollectionCard(
+    title: String,
+    subtitle: String,
+    thumbnailUrl: String?,
+    round: Boolean,
+    onOpen: () -> Unit,
+) {
+    val artSize = if (round) 84.dp else 128.dp
+    Column(
+        horizontalAlignment = if (round) {
+            Alignment.CenterHorizontally
+        } else {
+            Alignment.Start
+        },
+        modifier = Modifier
+            .width(artSize)
+            .clickable { onOpen() },
+    ) {
+        Box(
+            Modifier
+                .size(artSize)
+                .clip(
+                    if (round) CircleShape else RoundedCornerShape(16.dp),
+                )
+                .background(MhCard),
+        ) {
+            if (!thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = thumbnailUrl,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = title,
+            color = MhTextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = if (round) TextAlign.Center else TextAlign.Start,
+        )
+        if (subtitle.isNotBlank()) {
+            Text(
+                text = subtitle,
+                color = MhTextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = if (round) TextAlign.Center else TextAlign.Start,
+            )
         }
     }
 }

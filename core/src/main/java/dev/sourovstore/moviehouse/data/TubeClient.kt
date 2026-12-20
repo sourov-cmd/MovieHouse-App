@@ -2942,9 +2942,20 @@ object TubeClient {
             ?: shelf?.obj("title")?.text()
             ?: ""
         val contents = r.arr("contents") ?: return null
-        val songs = contents.mapNotNull { parseMusicSong(it) }
-        if (songs.isEmpty()) return null
-        return TubeMusicShelf(title, songs, musicShelfSeeAll(o, selfBrowseId))
+        // Every kind stands, as in Flow's home sections: a shelf of
+        // albums, playlists or artists alone is kept, not dropped
+        // for holding no song rows.
+        val classified = classifyMusicShelf(
+            title, contents, musicShelfSeeAll(o, selfBrowseId),
+        ) ?: return null
+        return TubeMusicShelf(
+            title = classified.title,
+            songs = classified.songs,
+            seeAll = classified.seeAll,
+            albums = classified.albums,
+            artists = classified.artists,
+            playlists = classified.playlists,
+        )
     }
 
     /**

@@ -948,14 +948,25 @@ data class TubeSong(
 
 /**
  * One shelf of the Music home: a title ("Quick picks", "New releases"…),
- * its songs, and the shelf's see-all door when the answer published one
- * (null when it did not — no door is invented).
+ * what stands in it grouped by kind — songs play, albums, artists and
+ * playlists open their pages, as Flow's home sections keep every card
+ * kind — and the shelf's see-all door when the answer published one
+ * (null when it did not — no door is invented). A shelf of albums alone
+ * is a shelf, never dropped for holding no songs.
  */
 data class TubeMusicShelf(
     val title: String,
     val songs: List<TubeSong>,
     val seeAll: TubeMusicBrowseDoor? = null,
-)
+    val albums: List<TubeMusicAlbumCard> = emptyList(),
+    val artists: List<TubeChannel> = emptyList(),
+    val playlists: List<TubePlaylist> = emptyList(),
+) {
+    /** True when the shelf holds anything showable at all. */
+    val isNotEmpty: Boolean
+        get() = songs.isNotEmpty() || albums.isNotEmpty() ||
+            artists.isNotEmpty() || playlists.isNotEmpty()
+}
 
 /** The Music home: its shelves, with the token for more shelves (null = no more). */
 data class TubeMusicHome(

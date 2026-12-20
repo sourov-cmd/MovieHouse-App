@@ -756,6 +756,21 @@ class TubeClientParseTest {
     }
 
     @Test
+    fun `music home keeps a shelf of albums playlists and artists alone`() {
+        val home = TubeClient.parseMusicHome(obj(MUSIC_COLLECTIONS_JSON))
+        assertEquals(1, home?.shelves?.size)
+        val shelf = home?.shelves?.get(0)
+        assertEquals("New releases", shelf?.title)
+        assertEquals(0, shelf?.songs?.size)
+        assertEquals(1, shelf?.albums?.size)
+        assertEquals("MPREb_rel1", shelf?.albums?.get(0)?.browseId)
+        assertEquals(1, shelf?.playlists?.size)
+        assertEquals("PLmix1", shelf?.playlists?.get(0)?.playlistId)
+        assertEquals(1, shelf?.artists?.size)
+        assertEquals("UCstar1", shelf?.artists?.get(0)?.channelId)
+    }
+
+    @Test
     fun `music home skips a song without an id, not fatal`() {
         val home = TubeClient.parseMusicHome(obj(MUSIC_BROKEN_JSON))
         assertEquals(1, home?.shelves?.size)
@@ -1516,6 +1531,40 @@ class TubeClientParseTest {
               ]
             }},
             {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"MUSIC_TOKEN"}}}}
+          ]}}}}
+        ]}}}
+        """
+
+        const val MUSIC_COLLECTIONS_JSON = """
+        {"contents":{"singleColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+            {"musicCarouselShelfRenderer":{
+              "header":{"musicCarouselShelfBasicHeaderRenderer":{
+                "title":{"runs":[{"text":"New releases"}]}}},
+              "contents":[
+                {"musicTwoRowItemRenderer":{
+                  "thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://example.com/rel1.jpg","width":120,"height":120}]}}},
+                  "title":{"runs":[{"text":"Release One"}]},
+                  "subtitle":{"runs":[{"text":"Album"},{"text":" • "},{"text":"Artist A"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_rel1"}}
+                }},
+                {"musicTwoRowItemRenderer":{
+                  "thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://example.com/mix1.jpg","width":120,"height":120}]}}},
+                  "title":{"runs":[{"text":"Mix One"}]},
+                  "subtitle":{"runs":[{"text":"Playlist"},{"text":" • "},{"text":"YouTube Music"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"VLPLmix1"}}
+                }},
+                {"musicTwoRowItemRenderer":{
+                  "thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://example.com/star1.jpg","width":120,"height":120}]}}},
+                  "title":{"runs":[{"text":"Star One"}]},
+                  "subtitle":{"runs":[{"text":"Artist"},{"text":" • "},{"text":"2M subscribers"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"UCstar1"}}
+                }}
+              ]
+            }}
           ]}}}}
         ]}}}
         """
