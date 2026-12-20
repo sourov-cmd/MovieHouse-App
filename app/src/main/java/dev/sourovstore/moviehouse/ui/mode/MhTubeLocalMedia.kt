@@ -1,16 +1,25 @@
 package dev.sourovstore.moviehouse.ui.mode
 
 import android.Manifest
+import android.app.Activity
+import android.app.RecoverableSecurityException
 import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.text.format.Formatter
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -26,20 +35,33 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOff
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.QueuePlayNext
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
@@ -47,12 +69,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,7 +102,9 @@ import kotlinx.coroutines.withContext
  * ask for the video and audio permissions together (Flow), scan both
  * collections newest first, list them with their covers, and open a
  * file in-app. Folder grouping follows Flow: bucket folders under
- * All files / Folders chips. Filters and file menus are named gaps.
+ * All files / Folders chips, Flow's sort and length/quality/
+ * portrait/unwatched filters, and the long-press file menu
+ * (queue, share, details, hide folder, delete).
  */
 data class TubeLocalFile(
     val uri: Uri,
@@ -91,6 +117,12 @@ data class TubeLocalFile(
     val folderName: String = "",
     val sizeBytes: Long = 0L,
     val dateAddedMs: Long = 0L,
+    val width: Int = 0,
+    val height: Int = 0,
+    val mimeType: String = "",
+    val artist: String = "",
+    val album: String = "",
+    val path: String = "",
 ) {
     val folderKey: String get() = folderId.ifBlank { folderName }
 }
@@ -114,6 +146,42 @@ private fun List<TubeLocalFile>.tubeFolders(): List<TubeLocalFolder> =
             )
         }
         .sortedByDescending { it.items.first().dateAddedMs }
+
+private enum class TubeLocalSort(val label: String) {
+    DATE_ADDED("Date added"), NAME("Name"), LENGTH("Length"),
+    SIZE("Size"), RECENTLY_PLAYED("Recently played"),
+}
+
+private enum class TubeLocalLength(val label: String) {
+    ANY("Any length"), SHORT("Under 4 min"),
+    MEDIUM("4 to 20 min"), LONG("Over 20 min"),
+    ;
+
+    fun matches(durationMs: Long): Boolean = when (this) {
+        ANY -> true
+        SHORT -> durationMs < 4 * 60_000L
+        MEDIUM -> durationMs in 4 * 60_000L..20 * 60_000L
+        LONG -> durationMs > 20 * 60_000L
+    }
+}
+
+private enum class TubeLocalQuality(
+    val label: String,
+    val minShortSide: Int,
+    val maxShortSide: Int,
+) {
+    ANY("Any quality", 0, Int.MAX_VALUE),
+    SD("SD", 0, 719), HD("HD", 720, 1079),
+    FULL_HD("Full HD", 1080, 2159), UHD("4K", 2160, Int.MAX_VALUE),
+    ;
+
+    fun matches(file: TubeLocalFile): Boolean {
+        if (this == ANY) return true
+        val shortSide = minOf(file.width, file.height)
+            .takeIf { it > 0 } ?: return false
+        return shortSide in minShortSide..maxShortSide
+    }
+}
 
 private fun localMediaPermissions(): Array<String> = when {
     Build.VERSION.SDK_INT >= 34 -> arrayOf(
@@ -152,6 +220,61 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
     var openFolderId by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf<TubeLocalFile?>(null) }
     var query by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf(TubeLocalSort.DATE_ADDED) }
+    var length by remember { mutableStateOf(TubeLocalLength.ANY) }
+    var quality by remember { mutableStateOf(TubeLocalQuality.ANY) }
+    var portraitOnly by remember { mutableStateOf(false) }
+    var unwatchedOnly by remember { mutableStateOf(false) }
+    var menuFile by remember { mutableStateOf<TubeLocalFile?>(null) }
+    var localQueue by remember {
+        mutableStateOf<List<TubeLocalFile>>(emptyList())
+    }
+    val localPrefs = remember {
+        context.getSharedPreferences(
+            "mh_tube_local_media",
+            android.content.Context.MODE_PRIVATE,
+        )
+    }
+    var hiddenFolders by remember {
+        mutableStateOf(
+            localPrefs.getStringSet("hidden_folders", emptySet())
+                .orEmpty().toSet(),
+        )
+    }
+    var lastPlayed by remember {
+        mutableStateOf(
+            localPrefs.all.entries
+                .filter { it.key.startsWith("last_") }
+                .mapNotNull { entry ->
+                    (entry.value as? Long)?.let {
+                        entry.key.removePrefix("last_") to it
+                    }
+                }.toMap(),
+        )
+    }
+    var pendingDelete by remember {
+        mutableStateOf<TubeLocalFile?>(null)
+    }
+    val deleteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        val file = pendingDelete
+        pendingDelete = null
+        if (result.resultCode == Activity.RESULT_OK && file != null) {
+            files = files.orEmpty().filterNot { it.uri == file.uri }
+            if (playing?.uri == file.uri) playing = null
+        }
+    }
+    fun markPlayed(file: TubeLocalFile) {
+        val now = System.currentTimeMillis()
+        lastPlayed = lastPlayed + (file.uri.toString() to now)
+        localPrefs.edit()
+            .putLong("last_" + file.uri.toString(), now).apply()
+    }
+    fun openLocal(file: TubeLocalFile) {
+        markPlayed(file)
+        playing = file
+    }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { result -> granted = result.values.any { it } }
@@ -260,39 +383,64 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                     }
                 }
                 Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    listOf("All files" to false, "Folders" to true)
-                        .forEach { (name, folders) ->
-                            val picked = viewFolders == folders
-                            Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        if (picked) MhTextPrimary else MhCard,
-                                    )
-                                    .clickable {
-                                        viewFolders = folders
-                                        openFolderId = null
-                                    }
-                                    .padding(
-                                        horizontal = 14.dp,
-                                        vertical = 8.dp,
-                                    ),
-                            ) {
-                                Text(
-                                    name,
-                                    color = if (picked) {
-                                        MhBg
-                                    } else {
-                                        MhTextPrimary
-                                    },
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                            }
-                        }
+                    TubeFlowFilterChip(
+                        label = "All files",
+                        selected = !viewFolders,
+                        onClick = {
+                            viewFolders = false
+                            openFolderId = null
+                        },
+                    )
+                    TubeFlowFilterChip(
+                        label = "Folders",
+                        selected = viewFolders,
+                        onClick = {
+                            viewFolders = true
+                            openFolderId = null
+                        },
+                    )
+                    TubeLocalChoiceChip(
+                        options = TubeLocalSort.entries,
+                        selected = sort,
+                        default = TubeLocalSort.DATE_ADDED,
+                        label = { it.label },
+                        onSelected = { sort = it },
+                    )
+                    TubeLocalChoiceChip(
+                        options = TubeLocalLength.entries,
+                        selected = length,
+                        default = TubeLocalLength.ANY,
+                        label = { it.label },
+                        onSelected = { length = it },
+                    )
+                    if (filter != "Songs") {
+                        TubeLocalChoiceChip(
+                            options = TubeLocalQuality.entries,
+                            selected = quality,
+                            default = TubeLocalQuality.ANY,
+                            label = { it.label },
+                            onSelected = { quality = it },
+                        )
+                        TubeFlowFilterChip(
+                            label = "Unwatched",
+                            selected = unwatchedOnly,
+                            onClick = {
+                                unwatchedOnly = !unwatchedOnly
+                            },
+                        )
+                        TubeFlowFilterChip(
+                            label = "Portrait",
+                            selected = portraitOnly,
+                            onClick = {
+                                portraitOnly = !portraitOnly
+                            },
+                        )
+                    }
                 }
                 PullToRefreshBox(
                     isRefreshing = refreshing,
@@ -309,15 +457,46 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                     },
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                val shown = files.orEmpty().filter {
-                    (query.isBlank() ||
-                        it.title.contains(query, ignoreCase = true)) &&
-                    when (filter) {
-                        "Videos" -> it.isVideo
-                        "Songs" -> !it.isVideo
-                        else -> true
-                    }
-                }
+                val words = query.lowercase()
+                    .split(Regex("\\s+")).filter { it.isNotBlank() }
+                val shown = files.orEmpty().filter { file ->
+                    file.folderKey !in hiddenFolders &&
+                        words.all { word ->
+                            word in listOf(
+                                file.title, file.subtitle,
+                                file.folderName, file.artist,
+                                file.album,
+                            ).joinToString(" ").lowercase()
+                        } &&
+                        when (filter) {
+                            "Videos" -> file.isVideo
+                            "Songs" -> !file.isVideo
+                            else -> true
+                        } &&
+                        length.matches(file.durationMs) &&
+                        (!file.isVideo || quality.matches(file)) &&
+                        (!portraitOnly ||
+                            (file.isVideo && file.height > file.width)) &&
+                        (!unwatchedOnly ||
+                            file.uri.toString() !in lastPlayed)
+                }.sortedWith(
+                    when (sort) {
+                        TubeLocalSort.DATE_ADDED ->
+                            compareByDescending { it.dateAddedMs }
+                        TubeLocalSort.NAME ->
+                            compareBy(String.CASE_INSENSITIVE_ORDER) {
+                                it.title
+                            }
+                        TubeLocalSort.LENGTH ->
+                            compareByDescending { it.durationMs }
+                        TubeLocalSort.SIZE ->
+                            compareByDescending { it.sizeBytes }
+                        TubeLocalSort.RECENTLY_PLAYED ->
+                            compareByDescending<TubeLocalFile> {
+                                lastPlayed[it.uri.toString()] ?: 0L
+                            }.thenByDescending { it.dateAddedMs }
+                    },
+                )
                 val folders = shown.tubeFolders()
                 val openFolder = openFolderId?.let { id ->
                     folders.firstOrNull { it.id == id }
@@ -439,7 +618,10 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable { playing = file }
+                            .combinedClickable(
+                                onClick = { openLocal(file) },
+                                onLongClick = { menuFile = file },
+                            )
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -492,8 +674,410 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
             }
         }
     }
+    menuFile?.let { file ->
+        TubeLocalFileMenu(
+            file = file,
+            onDismiss = { menuFile = null },
+            onPlayNext = {
+                localQueue = listOf(file) + localQueue
+                Toast.makeText(
+                    context, "Will play next", Toast.LENGTH_SHORT,
+                ).show()
+                menuFile = null
+            },
+            onAddToQueue = {
+                localQueue = localQueue + file
+                Toast.makeText(
+                    context, "Added to queue", Toast.LENGTH_SHORT,
+                ).show()
+                menuFile = null
+            },
+            onShare = {
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = if (file.isVideo) "video/*" else "audio/*"
+                    putExtra(Intent.EXTRA_STREAM, file.uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(
+                    Intent.createChooser(share, file.title),
+                )
+                menuFile = null
+            },
+            onHideFolder = {
+                hiddenFolders = hiddenFolders + file.folderKey
+                localPrefs.edit().putStringSet(
+                    "hidden_folders", hiddenFolders,
+                ).apply()
+                if (openFolderId == file.folderKey) {
+                    openFolderId = null
+                }
+                Toast.makeText(
+                    context,
+                    file.folderName + " hidden",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                menuFile = null
+            },
+            onDelete = {
+                menuFile = null
+                when {
+                    Build.VERSION.SDK_INT >= 30 -> {
+                        pendingDelete = file
+                        deleteLauncher.launch(
+                            IntentSenderRequest.Builder(
+                                MediaStore.createTrashRequest(
+                                    context.contentResolver,
+                                    listOf(file.uri),
+                                    true,
+                                ).intentSender,
+                            ).build(),
+                        )
+                    }
+                    Build.VERSION.SDK_INT >= 29 -> {
+                        try {
+                            if (context.contentResolver.delete(
+                                    file.uri, null, null,
+                                ) > 0
+                            ) {
+                                files = files.orEmpty()
+                                    .filterNot { it.uri == file.uri }
+                            }
+                        } catch (e: RecoverableSecurityException) {
+                            pendingDelete = file
+                            deleteLauncher.launch(
+                                IntentSenderRequest.Builder(
+                                    e.userAction.actionIntent
+                                        .intentSender,
+                                ).build(),
+                            )
+                        }
+                    }
+                    else -> {
+                        if (context.contentResolver.delete(
+                                file.uri, null, null,
+                            ) > 0
+                        ) {
+                            files = files.orEmpty()
+                                .filterNot { it.uri == file.uri }
+                        }
+                    }
+                }
+            },
+        )
+    }
     playing?.let { file ->
-        TubeLocalPlayer(file = file, onClose = { playing = null })
+        TubeLocalPlayer(
+            file = file,
+            onClose = { playing = null },
+            onEnded = {
+                val next = localQueue.firstOrNull()
+                if (next != null) {
+                    localQueue = localQueue.drop(1)
+                    openLocal(next)
+                }
+            },
+        )
+    }
+}
+
+/** Flow FlowSortChip: selected label, highlighted off-default. */
+@Composable
+private fun <T> TubeLocalChoiceChip(
+    options: List<T>,
+    selected: T,
+    default: T,
+    label: (T) -> String,
+    onSelected: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TubeFlowFilterChip(
+            label = label(selected),
+            selected = selected != default,
+            onClick = { open = true },
+            trailingIcon = {
+                Icon(
+                    Icons.Filled.KeyboardArrowDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+        )
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+        ) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(label(option)) },
+                    trailingIcon = if (option == selected) {
+                        {
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = null,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        open = false
+                        onSelected(option)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TubeLocalFileMenu(
+    file: TubeLocalFile,
+    onDismiss: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onShare: () -> Unit,
+    onHideFolder: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val context = LocalContext.current
+    var details by remember(file.uri) { mutableStateOf(false) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+        ),
+        containerColor = MhSurface,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+        ) {
+            if (details) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { details = false }) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = MhTextPrimary,
+                        )
+                    }
+                    Text(
+                        text = "Details",
+                        color = MhTextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                TubeLocalDetails(file)
+            } else {
+                Text(
+                    text = file.title,
+                    color = MhTextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = listOf(
+                        file.folderName,
+                        Formatter.formatShortFileSize(
+                            context, file.sizeBytes,
+                        ),
+                    ).filter { it.isNotBlank() }
+                        .joinToString("  \u00b7  "),
+                    color = MhTextSecondary,
+                    fontSize = 12.sp,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    TubeLocalPrimaryAction(
+                        Icons.Outlined.QueuePlayNext,
+                        "Play next",
+                        onPlayNext,
+                    )
+                    TubeLocalPrimaryAction(
+                        Icons.AutoMirrored.Outlined.PlaylistPlay,
+                        "Add to queue",
+                        onAddToQueue,
+                    )
+                    TubeLocalPrimaryAction(
+                        Icons.Outlined.Share, "Share", onShare,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                TubeLocalMenuRow(
+                    Icons.Outlined.Info, "Details", null,
+                ) { details = true }
+                if (file.folderName.isNotBlank()) {
+                    TubeLocalMenuRow(
+                        Icons.Outlined.FolderOff,
+                        "Hide this folder",
+                        file.folderName,
+                    ) { onHideFolder() }
+                }
+                TubeLocalMenuRow(
+                    Icons.Outlined.Delete,
+                    "Delete",
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        "Moves it to the trash for 30 days"
+                    } else {
+                        "Deletes it from this device"
+                    },
+                ) { onDelete() }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun TubeLocalPrimaryAction(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(MhCard)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, contentDescription = null, tint = MhTextPrimary)
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = MhTextPrimary, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun TubeLocalMenuRow(
+    icon: ImageVector,
+    title: String,
+    supporting: String?,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = MhTextPrimary)
+        Spacer(Modifier.width(16.dp))
+        Column {
+            Text(title, color = MhTextPrimary, fontSize = 15.sp)
+            if (supporting != null) {
+                Text(
+                    supporting,
+                    color = MhTextSecondary,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TubeLocalDetails(file: TubeLocalFile) {
+    val context = LocalContext.current
+    val track by produceState(
+        Triple<String?, Int?, Long?>(null, null, null),
+        file.uri,
+    ) {
+        value = withContext(Dispatchers.IO) {
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(context, file.uri, null)
+                val formats = (0 until extractor.trackCount)
+                    .map(extractor::getTrackFormat)
+                val main = formats.firstOrNull {
+                    it.getString(MediaFormat.KEY_MIME)
+                        ?.startsWith("video/") == true
+                } ?: formats.firstOrNull {
+                    it.getString(MediaFormat.KEY_MIME)
+                        ?.startsWith("audio/") == true
+                }
+                fun number(key: String): Number? {
+                    if (main == null || !main.containsKey(key)) {
+                        return null
+                    }
+                    return runCatching { main.getInteger(key) }
+                        .getOrNull()
+                        ?: runCatching { main.getFloat(key) }
+                            .getOrNull()
+                }
+                Triple(
+                    main?.getString(MediaFormat.KEY_MIME)
+                        ?.substringAfter('/'),
+                    number(MediaFormat.KEY_FRAME_RATE)?.toInt(),
+                    number(MediaFormat.KEY_BIT_RATE)?.toLong()
+                        ?.let { it / 1_000L },
+                )
+            } catch (_: Exception) {
+                Triple<String?, Int?, Long?>(null, null, null)
+            } finally {
+                extractor.release()
+            }
+        }
+    }
+    val lines = listOfNotNull(
+        "Title" to file.title,
+        "Folder" to file.path.ifBlank { file.folderName }
+            .takeIf { it.isNotBlank() },
+        if (file.width > 0 && file.height > 0) {
+            "Resolution" to (file.width.toString() + " \u00d7 " +
+                file.height.toString())
+        } else {
+            null
+        },
+        "Duration" to formatLocalDuration(file.durationMs)
+            .takeIf { it.isNotBlank() },
+        "File Size" to Formatter.formatShortFileSize(
+            context, file.sizeBytes,
+        ),
+        "Mime Type" to file.mimeType.takeIf { it.isNotBlank() },
+        "Codec" to track.first,
+        "Frame rate" to track.second?.let { it.toString() + " fps" },
+        "Bitrate" to track.third?.let { it.toString() + " kbps" },
+        if (!file.isVideo) {
+            "Artist" to file.artist.takeIf { it.isNotBlank() }
+        } else {
+            null
+        },
+        if (!file.isVideo) {
+            "Album" to file.album.takeIf { it.isNotBlank() }
+        } else {
+            null
+        },
+    ).mapNotNull { (label, value) -> value?.let { label to it } }
+    lines.forEach { (label, value) ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+        ) {
+            Text(
+                label,
+                color = MhTextSecondary,
+                fontSize = 13.sp,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                value,
+                color = MhTextPrimary,
+                fontSize = 13.sp,
+                modifier = Modifier.weight(1.4f),
+            )
+        }
     }
 }
 
@@ -502,7 +1086,11 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
     androidx.media3.common.util.UnstableApi::class,
 )
 @Composable
-private fun TubeLocalPlayer(file: TubeLocalFile, onClose: () -> Unit) {
+private fun TubeLocalPlayer(
+    file: TubeLocalFile,
+    onClose: () -> Unit,
+    onEnded: () -> Unit = {},
+) {
     val context = LocalContext.current
     val player = remember(file.uri) {
         androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
@@ -515,7 +1103,21 @@ private fun TubeLocalPlayer(file: TubeLocalFile, onClose: () -> Unit) {
             }
     }
     DisposableEffect(player) {
-        onDispose { player.release() }
+        val listener = object :
+            androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state ==
+                    androidx.media3.common.Player.STATE_ENDED
+                ) {
+                    onEnded()
+                }
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
     }
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         Column(
@@ -594,13 +1196,28 @@ private fun scanLocalMedia(
             MediaStore.MediaColumns.DATE_MODIFIED,
             MediaStore.MediaColumns.DATE_ADDED,
             MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.MIME_TYPE,
         )
+        if (isVideo) {
+            projection += MediaStore.MediaColumns.WIDTH
+            projection += MediaStore.MediaColumns.HEIGHT
+            if (Build.VERSION.SDK_INT >= 29) {
+                projection += MediaStore.Video.Media.ORIENTATION
+            }
+        }
         // Flow reads the bucket for both kinds; the columns exist
         // from Android 10, older phones group as one unknown folder.
         if (Build.VERSION.SDK_INT >= 29) {
             projection += MediaStore.MediaColumns.BUCKET_ID
             projection += MediaStore.MediaColumns.BUCKET_DISPLAY_NAME
         }
+        if (Build.VERSION.SDK_INT >= 29) {
+            projection += MediaStore.MediaColumns.RELATIVE_PATH
+        } else {
+            @Suppress("DEPRECATION")
+            projection += MediaStore.MediaColumns.DATA
+        }
+        if (!isVideo) projection += MediaStore.Audio.Media.ALBUM
         if (subtitleColumn != null) projection += subtitleColumn
         runCatching {
             context.contentResolver.query(
@@ -638,6 +1255,37 @@ private fun scanLocalMedia(
                 } else {
                     -1
                 }
+                val mimeCol = cursor.getColumnIndex(
+                    MediaStore.MediaColumns.MIME_TYPE,
+                )
+                val widthCol = cursor.getColumnIndex(
+                    MediaStore.MediaColumns.WIDTH,
+                )
+                val heightCol = cursor.getColumnIndex(
+                    MediaStore.MediaColumns.HEIGHT,
+                )
+                val albumCol = if (isVideo) {
+                    -1
+                } else {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+                }
+                val orientationCol = if (isVideo &&
+                    Build.VERSION.SDK_INT >= 29
+                ) {
+                    cursor.getColumnIndex(
+                        MediaStore.Video.Media.ORIENTATION,
+                    )
+                } else {
+                    -1
+                }
+                val pathCol = cursor.getColumnIndex(
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        MediaStore.MediaColumns.RELATIVE_PATH
+                    } else {
+                        @Suppress("DEPRECATION")
+                        MediaStore.MediaColumns.DATA
+                    },
+                )
                 val bucketNameCol = if (Build.VERSION.SDK_INT >= 29) {
                     cursor.getColumnIndex(
                         MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
@@ -661,6 +1309,29 @@ private fun scanLocalMedia(
                     } else {
                         ""
                     }
+                    val rawWidth = if (widthCol >= 0 &&
+                        !cursor.isNull(widthCol)
+                    ) {
+                        cursor.getInt(widthCol)
+                    } else {
+                        0
+                    }
+                    val rawHeight = if (heightCol >= 0 &&
+                        !cursor.isNull(heightCol)
+                    ) {
+                        cursor.getInt(heightCol)
+                    } else {
+                        0
+                    }
+                    val orientation = if (orientationCol >= 0 &&
+                        !cursor.isNull(orientationCol)
+                    ) {
+                        cursor.getInt(orientationCol)
+                    } else {
+                        0
+                    }
+                    val rotated = orientation == 90 ||
+                        orientation == 270
                     out += TubeLocalFile(
                         uri = ContentUris.withAppendedId(collection, id),
                         title = title,
@@ -693,6 +1364,30 @@ private fun scanLocalMedia(
                             cursor.getLong(addedCol) * 1000L
                         } else {
                             0L
+                        },
+                        width = if (rotated) rawHeight else rawWidth,
+                        height = if (rotated) rawWidth else rawHeight,
+                        mimeType = if (mimeCol >= 0 &&
+                            !cursor.isNull(mimeCol)
+                        ) {
+                            cursor.getString(mimeCol).orEmpty()
+                        } else {
+                            ""
+                        },
+                        artist = if (!isVideo) sub else "",
+                        album = if (albumCol >= 0 &&
+                            !cursor.isNull(albumCol)
+                        ) {
+                            cursor.getString(albumCol).orEmpty()
+                        } else {
+                            ""
+                        },
+                        path = if (pathCol >= 0 &&
+                            !cursor.isNull(pathCol)
+                        ) {
+                            cursor.getString(pathCol).orEmpty()
+                        } else {
+                            ""
                         },
                     )
                 }
