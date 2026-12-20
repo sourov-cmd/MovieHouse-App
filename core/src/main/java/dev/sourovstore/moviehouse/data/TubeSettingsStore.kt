@@ -166,7 +166,7 @@ object TubeSettingsStore {
     private val _musicSleepTimerButton = mutableStateOf(false)
     private val _transcriptLanguage = mutableStateOf("")
     private val _miniBarButtons =
-        mutableStateOf(DEFAULT_MINI_BAR_BUTTONS)
+        mutableStateOf(listOf("PLAY_PAUSE", "NEXT"))
     private val _showHistoryShelf = mutableStateOf(true)
     private val _showPlaylistsShelf = mutableStateOf(true)
     private val _showWatchLaterShelf = mutableStateOf(true)
