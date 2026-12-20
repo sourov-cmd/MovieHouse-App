@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
@@ -24,6 +25,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -88,6 +90,9 @@ import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SlowMotionVideo
 import androidx.compose.material.icons.outlined.ClosedCaption
@@ -146,6 +151,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -803,6 +809,7 @@ fun TubeWatchScreen(
     suspend fun loadWatch() {
         loading = true
         failed = false
+        TubeDiagnostics.record("loadWatch start videoId=$videoId")
         val (got, next) = coroutineScope {
             val pb = async { TubeClient.player(videoId) }
             val nx = async { TubeClient.watchNext(videoId) }
@@ -904,6 +911,10 @@ fun TubeWatchScreen(
                 failed = false
             } else {
                 failed = true
+                TubeDiagnostics.record(
+                    "loadWatch failed videoId=$videoId " +
+                        "watchNext=${if (next == null) "null" else "ok"}",
+                )
             }
         }
         loading = false
@@ -3730,7 +3741,15 @@ fun TubeWatchScreen(
                             item {
                                 Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                                     TubeWatchError(
+                                        videoId = videoId,
                                         onRetry = { scope.launch { loadWatch() } },
+                                        onResetSession = {
+                                            TubeClient.clearVisitorData()
+                                            TubeDiagnostics.record(
+                                                "session reset videoId=$videoId",
+                                            )
+                                            scope.launch { loadWatch() }
+                                        },
                                     )
                                     if (titleHint.isNotBlank()) {
                                         Spacer(Modifier.height(12.dp))
@@ -3937,72 +3956,24 @@ fun TubeWatchScreen(
                                         // No dislike count is shown —
                                         // YouTube does not publish one to
                                         // a visitor.
-                                        val reaction = TubeReactionStore.reactions[videoId]
-                                        Button(
-                                            onClick = {
-                                                TubeReactionStore.toggle(
-                                                    videoId, TubeReaction.LIKE,
-                                                    TubeVideo(
-                                                        videoId = videoId,
-                                                        title = pb.title.ifBlank { titleHint },
-                                                        channelName = pb.channelName,
-                                                        channelId = pb.channelId,
-                                                        thumbnailUrl = pb.thumbnailUrl,
-                                                        durationText = null,
-                                                        viewCountText = null,
-                                                        publishedText = null,
-                                                    ),
-                                                )
-                                            },
-                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                        TubeLikeDislikePill(
+                                            videoId = videoId,
+                                            likeCountText = likeCountText,
+                                            dislikeCount = dislikeCount,
                                         ) {
-                                            Icon(
-                                                imageVector = if (reaction == TubeReaction.LIKE) {
-                                                    Icons.Filled.ThumbUp
-                                                } else {
-                                                    Icons.Outlined.ThumbUp
-                                                },
-                                                contentDescription = "Like",
-                                                tint = if (reaction == TubeReaction.LIKE) {
-                                                    MhTubeAccent
-                                                } else {
-                                                    MhTextPrimary
-                                                },
-                                                modifier = Modifier.size(18.dp),
+                                            TubeReactionStore.toggle(
+                                                videoId, TubeReaction.LIKE,
+                                                TubeVideo(
+                                                    videoId = videoId,
+                                                    title = pb.title.ifBlank { titleHint },
+                                                    channelName = pb.channelName,
+                                                    channelId = pb.channelId,
+                                                    thumbnailUrl = pb.thumbnailUrl,
+                                                    durationText = null,
+                                                    viewCountText = null,
+                                                    publishedText = null,
+                                                ),
                                             )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                text = tubeLikeCountText(
-                                                    likeCountText,
-                                                    reaction == TubeReaction.LIKE,
-                                                ) ?: "Like",
-                                                color = MhTextPrimary,
-                                                fontSize = 14.sp,
-                                            )
-                                        }
-                                        Spacer(Modifier.width(8.dp))
-                                        Button(
-                                            onClick = {
-                                                TubeReactionStore.toggle(videoId, TubeReaction.DISLIKE)
-                                            },
-                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
-                                        ) {
-                                            Icon(
-                                                imageVector = if (reaction == TubeReaction.DISLIKE) {
-                                                    Icons.Filled.ThumbDown
-                                                } else {
-                                                    Icons.Outlined.ThumbDown
-                                                },
-                                                contentDescription = "Dislike",
-                                                tint = if (reaction == TubeReaction.DISLIKE) {
-                                                    MhTubeAccent
-                                                } else {
-                                                    MhTextPrimary
-                                                },
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(dislikeCount?.let { formatCount(it) } ?: "Dislike", color = MhTextPrimary, fontSize = 14.sp)
                                         }
                                         Spacer(Modifier.width(8.dp))
                                         Button(
@@ -6060,37 +6031,238 @@ private fun TubeRelatedRow(
 }
 
 /**
+ * A small in-memory ring of what the watch page just did, so the
+ * error card's Copy logs copies something real (Flow's panel copies
+ * its player diagnostics the same way). Nothing leaves the phone
+ * unless the viewer pastes it somewhere.
+ */
+private object TubeDiagnostics {
+    private val lines = ArrayDeque<String>()
+
+    @Synchronized
+    fun record(line: String) {
+        lines.addLast("${System.currentTimeMillis()} $line")
+        while (lines.size > 50) lines.removeFirst()
+    }
+
+    @Synchronized
+    fun text(videoId: String): String =
+        (listOf("MH Tube diagnostics", "videoId=$videoId") + lines)
+            .joinToString("\n")
+}
+
+/**
  * The play call answered nothing playable (or YouTube did not
- * answer): an error card heading the page (pair 03c, Flow's shape),
- * plain words + Retry — the page below it still stands.
+ * answer): Flow's error panel heading the page — hint, full-width
+ * Reset YouTube session, Retry beside Copy logs, Open in YouTube
+ * under them — the page below it still stands. Reset really drops
+ * the visitor identity and reloads; a fresh one is minted on the
+ * next call. Flow shows Reset only for session-shaped errors; our
+ * load failure carries no error kind yet, so it always stands here
+ * (named gap).
  */
 @Composable
-private fun TubeWatchError(onRetry: () -> Unit) {
+private fun TubeWatchError(
+    videoId: String,
+    onRetry: () -> Unit,
+    onResetSession: () -> Unit,
+) {
+    val context = LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(MhCard)
             .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = "Could not load this video",
-            color = MhTextPrimary,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Check your connection and try again.",
-            color = MhTextSecondary,
-            fontSize = 14.sp,
-        )
-        Spacer(Modifier.height(12.dp))
+        Column {
+            Text(
+                text = "Could not load this video",
+                color = MhTextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Check your connection and try again.",
+                color = MhTextSecondary,
+                fontSize = 14.sp,
+            )
+        }
         Button(
-            onClick = onRetry,
-            colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+            onClick = onResetSession,
+            colors = ButtonDefaults.buttonColors(containerColor = MhRed),
+            shape = RoundedCornerShape(8.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Text("Retry", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Icon(
+                Icons.Rounded.RestartAlt, contentDescription = null,
+                tint = Color.White, modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "Reset YouTube session", color = Color.White,
+                fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            OutlinedButton(
+                onClick = onRetry,
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    Icons.Rounded.Refresh, contentDescription = null,
+                    tint = MhTextPrimary, modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Retry", color = MhTextPrimary, fontSize = 14.sp)
+            }
+            OutlinedButton(
+                onClick = {
+                    clipboard.setText(
+                        androidx.compose.ui.text.AnnotatedString(
+                            TubeDiagnostics.text(videoId),
+                        ),
+                    )
+                    android.widget.Toast.makeText(
+                        context, "Logs copied", android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                },
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    Icons.Rounded.ContentCopy, contentDescription = null,
+                    tint = MhTextPrimary, modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Copy logs", color = MhTextPrimary, fontSize = 14.sp)
+            }
+        }
+        OutlinedButton(
+            onClick = {
+                val opened = runCatching {
+                    context.startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://www.youtube.com/watch?v=$videoId"),
+                        ),
+                    )
+                }.isSuccess
+                if (!opened) {
+                    android.widget.Toast.makeText(
+                        context, "No app can open this link",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+            shape = RoundedCornerShape(8.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(
+                Icons.Rounded.OpenInBrowser, contentDescription = null,
+                tint = MhTextPrimary, modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("Open in YouTube", color = MhTextPrimary, fontSize = 14.sp)
+        }
+    }
+}
+
+/**
+ * Like and Dislike as one joined pill, Flow's connected pair: one
+ * card-coloured capsule, a hairline between the halves, each half
+ * its own tap. The dislike count stands only when there is one.
+ */
+@Composable
+private fun TubeLikeDislikePill(
+    videoId: String,
+    likeCountText: String?,
+    dislikeCount: Long?,
+    onLike: () -> Unit,
+) {
+    val reaction = TubeReactionStore.reactions[videoId]
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(MhCard),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier
+                .clickable { onLike() }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = if (reaction == TubeReaction.LIKE) {
+                    Icons.Filled.ThumbUp
+                } else {
+                    Icons.Outlined.ThumbUp
+                },
+                contentDescription = "Like",
+                tint = if (reaction == TubeReaction.LIKE) {
+                    MhTubeAccent
+                } else {
+                    MhTextPrimary
+                },
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = tubeLikeCountText(
+                    likeCountText,
+                    reaction == TubeReaction.LIKE,
+                ) ?: "Like",
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+            )
+        }
+        Box(
+            Modifier
+                .width(1.dp)
+                .height(20.dp)
+                .background(MhTextSecondary.copy(alpha = 0.35f)),
+        )
+        Row(
+            Modifier
+                .clickable {
+                    TubeReactionStore.toggle(videoId, TubeReaction.DISLIKE)
+                }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = if (reaction == TubeReaction.DISLIKE) {
+                    Icons.Filled.ThumbDown
+                } else {
+                    Icons.Outlined.ThumbDown
+                },
+                contentDescription = "Dislike",
+                tint = if (reaction == TubeReaction.DISLIKE) {
+                    MhTubeAccent
+                } else {
+                    MhTextPrimary
+                },
+                modifier = Modifier.size(18.dp),
+            )
+            if (dislikeCount != null && dislikeCount > 0) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    formatCount(dislikeCount),
+                    color = MhTextPrimary, fontSize = 14.sp,
+                )
+            }
         }
     }
 }
@@ -7743,60 +7915,20 @@ private fun TubeWatchFailedActions(
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
     ) {
-        val reaction = TubeReactionStore.reactions[videoId]
-        Button(
-            onClick = {
-                TubeReactionStore.toggle(
-                    videoId, TubeReaction.LIKE,
-                    TubeVideo(
-                        videoId = videoId, title = videoTitle,
-                        channelName = channelName, channelId = null,
-                        thumbnailUrl = null, durationText = null,
-                        viewCountText = null, publishedText = null,
-                    ),
-                )
-            },
-            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+        TubeLikeDislikePill(
+            videoId = videoId,
+            likeCountText = likeCountText,
+            dislikeCount = dislikeCount,
         ) {
-            Icon(
-                imageVector = if (reaction == TubeReaction.LIKE) {
-                    Icons.Filled.ThumbUp
-                } else {
-                    Icons.Outlined.ThumbUp
-                },
-                contentDescription = "Like",
-                tint = if (reaction == TubeReaction.LIKE) MhTubeAccent else MhTextPrimary,
-                modifier = Modifier.size(18.dp),
+            TubeReactionStore.toggle(
+                videoId, TubeReaction.LIKE,
+                TubeVideo(
+                    videoId = videoId, title = videoTitle,
+                    channelName = channelName, channelId = null,
+                    thumbnailUrl = null, durationText = null,
+                    viewCountText = null, publishedText = null,
+                ),
             )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = tubeLikeCountText(likeCountText, reaction == TubeReaction.LIKE)
-                    ?: "Like",
-                color = MhTextPrimary,
-                fontSize = 14.sp,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Button(
-            onClick = { TubeReactionStore.toggle(videoId, TubeReaction.DISLIKE) },
-            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
-        ) {
-            Icon(
-                imageVector = if (reaction == TubeReaction.DISLIKE) {
-                    Icons.Filled.ThumbDown
-                } else {
-                    Icons.Outlined.ThumbDown
-                },
-                contentDescription = "Dislike",
-                tint = if (reaction == TubeReaction.DISLIKE) {
-                    MhTubeAccent
-                } else {
-                    MhTextPrimary
-                },
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(dislikeCount?.let { formatCount(it) } ?: "Dislike", color = MhTextPrimary, fontSize = 14.sp)
         }
         Spacer(Modifier.width(8.dp))
         Button(
