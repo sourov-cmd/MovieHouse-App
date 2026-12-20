@@ -3046,6 +3046,33 @@ fun TubeWatchScreen(
                             },
                         )
                     }
+                    if (liveChatSeed != null) {
+                        // Flow's fullscreen top bar: the live chat
+                        // button stands only in fullscreen when a
+                        // chat exists, before the gear; a tap opens
+                        // the chat drawer, another tap closes it.
+                        TubeOverlayIconButton(
+                            icon = Icons.Outlined.ChatBubbleOutline,
+                            description = if (liveChatIsReplay) {
+                                "Chat replay"
+                            } else {
+                                "Live chat"
+                            },
+                            tint = if (showLiveChatPanel) {
+                                MhTubeAccent
+                            } else {
+                                Color.White
+                            },
+                            onClick = {
+                                if (showLiveChatPanel) {
+                                    showLiveChatPanel = false
+                                } else {
+                                    closeTubeSheets()
+                                    showLiveChatPanel = true
+                                }
+                            },
+                        )
+                    }
                     TubeOverlayIconButton(
                         icon = Icons.Rounded.Settings,
                         description = "Player settings",
@@ -4185,10 +4212,28 @@ fun TubeWatchScreen(
         if (!wideLayout && transcriptOpen) {
             tubeTranscriptHost(inPane = false)
         }
-        // The live chat sheet (Flow): the preview card raises it
-        // over the page foot, the video staying visible above.
+        // The live chat (Flow): the preview card raises the sheet
+        // over the page foot on the small screen, the video staying
+        // visible above; in fullscreen the top-bar chat button
+        // raises the right-edge drawer instead, never both.
         val sheetChatSeed = liveChatSeed
-        if (!wideLayout && showLiveChatPanel && sheetChatSeed != null) {
+        if (fullscreen && showLiveChatPanel && sheetChatSeed != null) {
+            TubeFullscreenDrawer(
+                onDismiss = { showLiveChatPanel = false },
+            ) {
+                TubeLiveChatSection(
+                    seed = sheetChatSeed,
+                    isReplay = liveChatIsReplay,
+                    positionMs = positionMs,
+                    onOpenChannel = onOpenChannel,
+                    inPane = true,
+                    onClose = { showLiveChatPanel = false },
+                )
+            }
+        }
+        if (!fullscreen && !wideLayout && showLiveChatPanel &&
+            sheetChatSeed != null
+        ) {
             ModalBottomSheet(
                 onDismissRequest = { showLiveChatPanel = false },
                 sheetState = rememberModalBottomSheetState(
