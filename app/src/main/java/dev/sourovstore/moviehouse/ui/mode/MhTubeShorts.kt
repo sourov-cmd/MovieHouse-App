@@ -776,6 +776,10 @@ private fun TubeShortPage(
     LaunchedEffect(isCurrent, userPaused) {
         player.playWhenReady = isCurrent && !userPaused && playback != null
     }
+    // Skip Silence rides the reel (Flow: ExoPlayer's own switch).
+    LaunchedEffect(TubeSettingsStore.skipSilence) {
+        player.skipSilenceEnabled = TubeSettingsStore.skipSilence
+    }
     LaunchedEffect(isCurrent) {
         while (isCurrent) {
             positionMs = player.currentPosition
@@ -1271,16 +1275,55 @@ private fun TubeShortPage(
                 ) {
                     if (isCurrent) commentsOpen = true
                 }
-                val saved = TubePlaylistStore.playlists.any {
-                    TubePlaylistStore.contains(it.playlistId, video.videoId)
-                }
+                val saved = TubePlaylistStore.contains(
+                    TubePlaylistStore.SAVED_SHORTS_ID, video.videoId,
+                )
                 TubeShortRailAction(
                     icon = if (saved) Icons.Filled.Bookmark
                         else Icons.Outlined.BookmarkBorder,
                     label = if (simpleMode) "" else "Save",
                     tint = if (saved) MhTubeAccent else Color.White,
                 ) {
-                    if (isCurrent) saveOpen = true
+                    // Flow toggles Saved Shorts at once; the toast
+                    // stands only in Simple mode, whose rail has
+                    // no label to change.
+                    if (isCurrent) {
+                        if (saved) {
+                            TubePlaylistStore.remove(
+                                TubePlaylistStore.SAVED_SHORTS_ID,
+                                video.videoId,
+                            )
+                        } else {
+                            TubePlaylistStore.add(
+                                TubePlaylistStore.SAVED_SHORTS_ID,
+                                video.copy(
+                                    title = playback?.title
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: video.title,
+                                    channelName = playback?.channelName
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: video.channelName,
+                                    channelId = playback?.channelId
+                                        ?: video.channelId,
+                                    thumbnailUrl =
+                                        playback?.thumbnailUrl
+                                            ?: video.thumbnailUrl,
+                                    isShort = true,
+                                ),
+                            )
+                        }
+                        if (simpleMode) {
+                            android.widget.Toast.makeText(
+                                context,
+                                if (saved) {
+                                    "Short unsaved"
+                                } else {
+                                    "Short saved"
+                                },
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
                 }
                 TubeShortRailAction(
                     icon = Icons.Outlined.Share,
@@ -2423,4 +2466,5 @@ private fun TubeShortSubscribeToggle(channelId: String, channelName: String) {
         }
     }
 }
+
 
