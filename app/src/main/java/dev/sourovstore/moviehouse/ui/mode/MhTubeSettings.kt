@@ -2226,7 +2226,6 @@ private fun TubeSettingsClearRow(
  * current value at the end — an index row opening a sub-page, or a row
  * opening another screen (Equalizer, Sync, Your topics).
  */
-@Composable
 /** Flow's name for one music mini-bar button. */
 private fun tubeMiniBarButtonLabel(button: String): String =
     when (button) {
@@ -2451,6 +2450,7 @@ private fun TubeMiniButtonsDialog(
     )
 }
 
+@Composable
 private fun TubeSettingsNavRow(
     title: String,
     body: String,
