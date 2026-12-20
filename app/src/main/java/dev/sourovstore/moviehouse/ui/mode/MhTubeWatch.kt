@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.border
@@ -47,9 +49,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -67,6 +71,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.SaveAlt
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Headphones
@@ -144,6 +151,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -184,6 +195,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -198,6 +211,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
@@ -8594,36 +8608,91 @@ private fun tubeOpenTranslator(context: Context, text: String) {
 
 /**
  * Flow's fullscreen side drawer: slides in from the right edge at
- * about 42% of the width (240-420dp, the settings drawer's measure),
- * full height, over the still-playing video. A tap on the video side
- * or Back closes it.
+ * 42% of the width capped at 420dp, never under 240dp or half the
+ * window when that is smaller, full height, over the still-playing
+ * video. It drags with the finger and closes when let go past 38%
+ * of its width or flung toward its edge faster than Flow's tuned
+ * 900px/s at density 3, scaled; otherwise it springs back. Opening
+ * rides the motion scheme's default spatial spring, closing the
+ * fast one. A tap on the video side or Back closes it too.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TubeFullscreenDrawer(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val drawerWidth = minOf(maxOf(maxWidth * 0.42f, 240.dp), 420.dp)
+        val drawerWidth = maxOf(
+            minOf(maxWidth * 0.42f, 420.dp),
+            minOf(240.dp, maxWidth * 0.5f),
+        )
+        val density = LocalDensity.current
+        val drawerWidthPx = with(density) { drawerWidth.toPx() }
+        val offsetPx = remember { Animatable(drawerWidthPx) }
+        val scope = rememberCoroutineScope()
+        val openSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+        val closeSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+        LaunchedEffect(drawerWidthPx) {
+            offsetPx.updateBounds(0f, drawerWidthPx)
+            offsetPx.animateTo(0f, openSpec)
+        }
+        fun closeDrawer() {
+            scope.launch {
+                offsetPx.animateTo(drawerWidthPx, closeSpec)
+                onDismiss()
+            }
+        }
         Box(
             Modifier
                 .fillMaxSize()
-                .clickable { onDismiss() },
+                .clickable { closeDrawer() },
         )
-        AnimatedVisibility(
-            visible = true,
-            enter = slideInHorizontally(initialOffsetX = { it }),
-            exit = slideOutHorizontally(targetOffsetX = { it }),
-            modifier = Modifier.align(Alignment.CenterEnd),
-        ) {
-            Box(
-                Modifier
-                    .width(drawerWidth)
-                    .fillMaxHeight()
-                    .background(MhBg)
-                    .clickable { },
-            ) { content() }
-        }
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .offset { IntOffset(offsetPx.value.roundToInt(), 0) }
+                .width(drawerWidth)
+                .fillMaxHeight()
+                .background(MhBg)
+                .pointerInput(drawerWidthPx) {
+                    if (drawerWidthPx <= 0f) return@pointerInput
+                    val closeVelocity = 900f * (density.density / 3f)
+                    val velocityTracker = VelocityTracker()
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { change, dragAmount ->
+                            velocityTracker.addPointerInputChange(change)
+                            change.consume()
+                            scope.launch {
+                                offsetPx.snapTo(
+                                    (offsetPx.value + dragAmount)
+                                        .coerceIn(0f, drawerWidthPx),
+                                )
+                            }
+                        },
+                        onDragCancel = {
+                            velocityTracker.resetTracking()
+                            scope.launch {
+                                offsetPx.animateTo(0f, openSpec)
+                            }
+                        },
+                        onDragEnd = {
+                            val velocityX =
+                                velocityTracker.calculateVelocity().x
+                            velocityTracker.resetTracking()
+                            if (velocityX > closeVelocity ||
+                                offsetPx.value > drawerWidthPx * 0.38f
+                            ) {
+                                closeDrawer()
+                            } else {
+                                scope.launch {
+                                    offsetPx.animateTo(0f, openSpec)
+                                }
+                            }
+                        },
+                    )
+                },
+        ) { content() }
     }
 }
 
@@ -9448,11 +9517,15 @@ private fun tubeDescriptionText(description: String) = buildAnnotatedString {
  * seeks, and scrolling hands the list to the reader until the
  * Sync to video pill brings it back. Bottom sheet on the small
  * screen, right drawer in fullscreen, the pane itself when wide.
- * Named gaps vs Flow: no artwork tint (brand accent instead), the
- * timestamp stands in its own column, not an inline slot, and the
- * remembered transcript language is not kept across videos.
+ * Artwork tint, the inline timestamp slot, the sheet header and
+ * the language chip stand at Flow's measures. Named gaps vs Flow:
+ * colours are brand where Flow uses surface tones, and a translated
+ * track carries no "(translated)" suffix yet.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+)
 @Composable
 private fun TubeTranscriptSheet(
     cues: List<TubeLyricLine>,
@@ -9580,7 +9653,7 @@ private fun TubeTranscriptSheet(
                     android.widget.Toast.makeText(
                         context,
                         if (saved) "Transcript saved"
-                        else "Could not save the transcript",
+                        else "Couldn't save the transcript",
                         android.widget.Toast.LENGTH_SHORT,
                     ).show()
                 }
@@ -9595,30 +9668,39 @@ private fun TubeTranscriptSheet(
                 Modifier.fillMaxWidth().heightIn(min = 320.dp, max = 640.dp)
             },
         ) {
+            // Flow's sheet header: in a drawer or pane 12dp stands
+            // above the title instead of a drag handle; the title
+            // row pads 16dp at the sides and 6dp below, the title
+            // is titleLarge bold, buttons are 40dp, and an
+            // outlineVariant divider at 0.2 alpha closes it.
+            if (inFullscreenPanel || inPane) {
+                Spacer(Modifier.height(12.dp))
+            }
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "Transcript",
                     color = MhTextPrimary,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                    ),
                     modifier = Modifier.weight(1f),
                 )
                 if (cues.isNotEmpty()) {
                     var exportOpen by remember { mutableStateOf(false) }
                     Box {
-                        Box(
-                            Modifier.size(40.dp).clip(CircleShape)
-                                .clickable { exportOpen = true },
-                            contentAlignment = Alignment.Center,
+                        IconButton(
+                            onClick = { exportOpen = true },
+                            modifier = Modifier.size(40.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreVert,
                                 contentDescription = "Transcript options",
                                 tint = MhTextPrimary,
-                                modifier = Modifier.size(24.dp),
                             )
                         }
                         DropdownMenu(
@@ -9626,18 +9708,27 @@ private fun TubeTranscriptSheet(
                             onDismissRequest = { exportOpen = false },
                         ) {
                             listOf(
-                                "Copy" to false,
-                                "Copy with timestamps" to true,
-                            ).forEach { (label, stamps) ->
+                                Triple(
+                                    "Copy", false,
+                                    Icons.Outlined.ContentCopy,
+                                ),
+                                Triple(
+                                    "Copy with timestamps", true,
+                                    Icons.Outlined.Schedule,
+                                ),
+                            ).forEach { (label, stamps, icon) ->
                                 DropdownMenuItem(
                                     text = { Text(label) },
+                                    leadingIcon = {
+                                        Icon(icon, contentDescription = null)
+                                    },
                                     onClick = {
                                         exportOpen = false
                                         val text = transcriptText(stamps)
                                         if (text.length > 250_000) {
                                             android.widget.Toast.makeText(
                                                 context,
-                                                "Transcript is too long to copy",
+                                                "Too long to copy. Save it as a file instead",
                                                 android.widget.Toast.LENGTH_LONG,
                                             ).show()
                                         } else {
@@ -9650,13 +9741,32 @@ private fun TubeTranscriptSheet(
                                                 android.content.ClipData
                                                     .newPlainText(title, text),
                                             )
+                                            // Android 13 and later
+                                            // confirm a copy themselves.
+                                            if (Build.VERSION.SDK_INT <
+                                                Build.VERSION_CODES.TIRAMISU
+                                            ) {
+                                                android.widget.Toast
+                                                    .makeText(
+                                                        context,
+                                                        "Transcript copied",
+                                                        android.widget.Toast
+                                                            .LENGTH_SHORT,
+                                                    ).show()
+                                            }
                                         }
                                     },
                                 )
                             }
                             HorizontalDivider()
                             DropdownMenuItem(
-                                text = { Text("Save as file") },
+                                text = { Text("Save as text file") },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Outlined.SaveAlt,
+                                        contentDescription = null,
+                                    )
+                                },
                                 onClick = {
                                     exportOpen = false
                                     pendingSave = transcriptText(true)
@@ -9672,19 +9782,21 @@ private fun TubeTranscriptSheet(
                         }
                     }
                 }
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape)
-                        .clickable { onDismiss() },
-                    contentAlignment = Alignment.Center,
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(40.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = Icons.Filled.Close,
                         contentDescription = "Close",
                         tint = MhTextPrimary,
-                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant
+                    .copy(alpha = 0.2f),
+            )
             if (cues.isNotEmpty() || tracks.size > 1) {
                 Row(
                     Modifier
@@ -9754,30 +9866,32 @@ private fun TubeTranscriptSheet(
                     if (tracks.size > 1) {
                         var langOpen by remember { mutableStateOf(false) }
                         Box {
-                            Row(
-                                Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(MhCard)
-                                    .clickable { langOpen = true }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = selectedTrack?.label ?: "Language",
-                                    color = MhTextPrimary,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 140.dp),
-                                )
-                                Icon(
-                                    imageVector =
-                                        Icons.Rounded.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = MhTextSecondary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
+                            // Flow's dropdown filter chip: the
+                            // expressive FilterChip shape, selected
+                            // while a track stands, chevron trailing.
+                            FilterChip(
+                                selected = selectedTrack != null,
+                                onClick = { langOpen = true },
+                                label = {
+                                    Text(
+                                        text = selectedTrack?.label
+                                            ?: "Language",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                shapes = FilterChipDefaults.shapes(),
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector =
+                                            Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(
+                                            FilterChipDefaults.IconSize,
+                                        ),
+                                    )
+                                },
+                            )
                             DropdownMenu(
                                 expanded = langOpen,
                                 onDismissRequest = { langOpen = false },
@@ -9786,7 +9900,14 @@ private fun TubeTranscriptSheet(
                                     DropdownMenuItem(
                                         text = {
                                             Text(
-                                                track.label,
+                                                // Flow's template: an
+                                                // auto-generated track
+                                                // reads "Label (Auto)".
+                                                if (track.isAutoGenerated) {
+                                                    "${track.label} (Auto)"
+                                                } else {
+                                                    track.label
+                                                },
                                                 maxLines = 1,
                                                 overflow =
                                                     TextOverflow.Ellipsis,
