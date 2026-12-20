@@ -264,6 +264,7 @@ fun TubeAudioMiniPlayer(
     var fullOpen by remember { mutableStateOf(false) }
     var fullOpenQueue by remember { mutableStateOf(false) }
     var saveOpen by remember { mutableStateOf(false) }
+    var optionsOpen by remember { mutableStateOf(false) }
     var audioSettingsOpen by remember { mutableStateOf(false) }
     var sleepOpen by remember { mutableStateOf(false) }
     var repeat by remember { mutableStateOf(TubeRepeatMode.OFF) }
@@ -1287,7 +1288,9 @@ fun TubeAudioMiniPlayer(
                                 }
                                 TubeSettingsStore
                                     .MINI_LONG_PRESS_OPTIONS_PICK ->
-                                    saveOpen = true
+                                    // Flow: Options opens the song's
+                                    // quick-actions sheet, not Save.
+                                    optionsOpen = true
                                 else -> Unit
                             }
                         },
@@ -1649,6 +1652,26 @@ fun TubeAudioMiniPlayer(
             },
             onCancelTimer = { TubeSleepTimer.cancel() },
             onDismiss = { sleepOpen = false },
+        )
+    }
+
+    // Flow: the mini player's Options long press opens the song's
+    // quick-actions sheet with the player's own Audio Effects and
+    // Sleep Timer rows. Play next / Add to queue / Go to stand
+    // absent here: the host's queue is not this bar's to edit and
+    // the bar carries no artist/album navigation (named gaps).
+    if (optionsOpen) {
+        TubeMusicSongMenuSheet(
+            song = s,
+            onOpen = { fullOpen = true },
+            onDismiss = { optionsOpen = false },
+            onStartRadio = if (radioOn) null else { toggleRadio(it) },
+            onWatchVideo = {
+                selectVideoMode(true)
+                fullOpen = true
+            },
+            onAudioEffects = { audioSettingsOpen = true },
+            onSleepTimer = { sleepOpen = true },
         )
     }
 
