@@ -1,6 +1,9 @@
 package dev.sourovstore.moviehouse.download
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.ThumbnailUtils
 import android.content.Intent
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -22,7 +25,9 @@ import androidx.media3.muxer.SeekableMuxerOutput
 import dev.sourovstore.moviehouse.data.TubeDownloadRules
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import java.io.File
+import java.io.ByteArrayOutputStream
 import java.io.FileOutputStream
+import java.net.URL
 import java.nio.ByteBuffer
 
 /**
@@ -198,12 +203,36 @@ object TubeDownloadLocation {
             context.contentResolver, parent, mime, "$baseName.$extension",
         ) ?: return
         try {
-            if (companion == null) {
+            if (companion == null && extension == "webm") {
                 context.contentResolver.openOutputStream(created)?.use { out ->
                     copyCacheTo(context, download) { buffer, read ->
                         out.write(buffer, 0, read)
                     }
                 } ?: error("no output stream")
+            } else if (companion == null) {
+                val work = File(
+                    context.cacheDir,
+                    "tube-tag/" + download.request.id.hashCode().toUInt().toString(16),
+                ).apply { mkdirs() }
+                try {
+                    val plain = File(work, "plain.$extension")
+                    val tagged = File(work, "tagged.$extension")
+                    FileOutputStream(plain).use { out ->
+                        copyCacheTo(context, download) { buffer, read ->
+                            out.write(buffer, 0, read)
+                        }
+                    }
+                    val handOver = if (tagFile(plain, tagged, meta, vid, mime)) {
+                        tagged
+                    } else {
+                        plain
+                    }
+                    context.contentResolver.openOutputStream(created)?.use { out ->
+                        handOver.inputStream().use { it.copyTo(out) }
+                    } ?: error("no output stream")
+                } finally {
+                    work.deleteRecursively()
+                }
             } else {
                 // Join the pair in the cache dir first, prove the joined
                 // file holds picture and sound, only then hand it over.
@@ -233,8 +262,14 @@ object TubeDownloadLocation {
                         _mergingIds.value =
                             _mergingIds.value - download.request.id
                     }
+                    val tagged = File(work, "tagged.mp4")
+                    val handOver = if (tagFile(joined, tagged, meta, vid, mime)) {
+                        tagged
+                    } else {
+                        joined
+                    }
                     context.contentResolver.openOutputStream(created)?.use { out ->
-                        joined.inputStream().use { it.copyTo(out) }
+                        handOver.inputStream().use { it.copyTo(out) }
                     } ?: error("no output stream")
                 } finally {
                     work.deleteRecursively()
@@ -430,6 +465,78 @@ object TubeDownloadLocation {
         } finally {
             halves.forEach { runCatching { it.extractor.release() } }
         }
+    }
+
+    /**
+     * Embeds title, channel, our own fields and the cover into an MP4/M4A
+     * export (Flow embeds the same kinds of atoms; ours carry our
+     * namespace). False keeps the plain file: tagging never loses a
+     * download.
+     */
+    private fun tagFile(
+        plain: File,
+        tagged: File,
+        meta: DownloadMeta?,
+        videoId: String?,
+        mime: String,
+    ): Boolean {
+        val custom = listOfNotNull(
+            meta?.title?.takeIf { it.isNotBlank() }?.let { "title" to it },
+            meta?.tubeChannel?.takeIf { it.isNotBlank() }
+                ?.let { "channelName" to it },
+            (meta?.tubeVideoId?.takeIf { it.isNotBlank() } ?: videoId)
+                ?.let { "videoId" to it },
+            meta?.poster?.takeIf { it.isNotBlank() }
+                ?.let { "thumbnailUrl" to it },
+            meta?.tubeCollectionId?.takeIf { it.isNotBlank() }
+                ?.let { "playlistId" to it },
+        ).toMap()
+        return TubeMp4Tags.tag(
+            plain,
+            tagged,
+            TubeMp4Tags.Fields(
+                title = meta?.title?.takeIf { it.isNotBlank() },
+                artist = meta?.tubeChannel?.takeIf { it.isNotBlank() },
+                custom = custom,
+                cover = coverJpeg(meta?.poster, music = mime.startsWith("audio")),
+            ),
+        )
+    }
+
+    /**
+     * The cover JPEG: a centre-cropped square up to 1200 for music, the
+     * thumbnail's own shape up to a 1280 long edge for video, quality 90
+     * then 75 until it fits the atom's size line — Flow's measures.
+     */
+    private fun coverJpeg(url: String?, music: Boolean): ByteArray? {
+        if (url.isNullOrBlank()) return null
+        return runCatching {
+            val bytes = URL(url).openStream().use { it.readBytes() }
+            val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                ?: return null
+            val shaped = if (music) {
+                val side = minOf(source.width, source.height, 1200)
+                ThumbnailUtils.extractThumbnail(source, side, side)
+            } else {
+                val longest = maxOf(source.width, source.height)
+                if (longest <= 1280) {
+                    source
+                } else {
+                    val scale = 1280f / longest
+                    Bitmap.createScaledBitmap(
+                        source,
+                        (source.width * scale).toInt().coerceAtLeast(1),
+                        (source.height * scale).toInt().coerceAtLeast(1),
+                        true,
+                    )
+                }
+            }
+            listOf(90, 75).firstNotNullOfOrNull { quality ->
+                val out = ByteArrayOutputStream()
+                shaped.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                out.toByteArray().takeIf { it.size <= TubeMp4Tags.MAX_COVER_BYTES }
+            }
+        }.getOrNull()
     }
 
     /**
