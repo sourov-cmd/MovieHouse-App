@@ -96,6 +96,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.CrashTrap
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import dev.sourovstore.moviehouse.data.TubeDeepFlow
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeEqStore
@@ -2306,7 +2308,7 @@ private fun TubeMiniButtonsDialog(
     }
     val listState = rememberLazyListState()
     val reorderState =
-        sh.calvin.reorderable.rememberReorderableLazyListState(
+        rememberReorderableLazyListState(
             listState,
         ) { from, to ->
             val fromIndex = order.indexOfFirst {
@@ -2436,7 +2438,7 @@ private fun TubeMiniButtonsDialog(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             items(order.toList(), key = { "on:$it" }) { button ->
-                sh.calvin.reorderable.ReorderableItem(
+                ReorderableItem(
                     reorderState,
                     key = "on:$button",
                 ) {
