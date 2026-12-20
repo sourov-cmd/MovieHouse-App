@@ -5,6 +5,8 @@ import android.content.Intent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +47,8 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.PlaylistRemove
 import androidx.compose.material.icons.outlined.Share
@@ -75,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeArtworkMatch
+import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.data.TubeChannel
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
@@ -1056,11 +1061,34 @@ internal fun TubeVideoQuickActionsSheet(
 ) {
     val context = LocalContext.current
     val channelId = video.channelId?.takeIf { it.isNotBlank() }
+    var showDetails by remember(video.videoId) { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MhSurface,
     ) {
+        if (showDetails) {
+            // Flow's Details page, the same page the song menu
+            // stands, inside this sheet; back returns to actions.
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+            ) {
+                TubeMusicDetailsPage(
+                    song = TubeSong(
+                        videoId = video.videoId,
+                        title = video.title,
+                        artist = video.channelName,
+                        album = null,
+                        thumbnailUrl = video.thumbnailUrl,
+                        durationText = video.durationText,
+                        artistBrowseId = channelId,
+                    ),
+                    onBack = { showDetails = false },
+                    onClose = onDismiss,
+                )
+                Spacer(Modifier.height(24.dp))
+            }
+        } else {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -1099,19 +1127,6 @@ internal fun TubeVideoQuickActionsSheet(
         }
         TubeQuickActionGroupTitle("Options")
         TubeQuickActionRow("Save to playlist", Icons.Outlined.PlaylistAdd) { onSave() }
-        TubeQuickActionRow("Share", Icons.Outlined.Share) {
-            onDismiss()
-            val link = if (video.isShort) {
-                "https://www.youtube.com/shorts/${video.videoId}"
-            } else {
-                "https://www.youtube.com/watch?v=${video.videoId}"
-            }
-            val share = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, link)
-            }
-            context.startActivity(Intent.createChooser(share, "Share video"))
-        }
         TubeQuickActionGroupTitle("Feed")
         TubeQuickActionRow("I want more like this", Icons.Outlined.ThumbUp) {
             onDismiss()
@@ -1188,6 +1203,51 @@ internal fun TubeVideoQuickActionsSheet(
                 )
             }
         }
+        // Flow's More group: Share, Copy link, Details.
+        TubeQuickActionGroupTitle("More")
+        TubeQuickActionRow("Share", Icons.Outlined.Share) {
+            onDismiss()
+            val link = if (video.isShort) {
+                "https://www.youtube.com/shorts/${video.videoId}"
+            } else {
+                "https://www.youtube.com/watch?v=${video.videoId}"
+            }
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, link)
+            }
+            context.startActivity(Intent.createChooser(share, "Share video"))
+        }
+        TubeQuickActionRow(
+            "Copy link",
+            Icons.Outlined.ContentCopy,
+        ) {
+            val link = if (video.isShort) {
+                "https://www.youtube.com/shorts/${video.videoId}"
+            } else {
+                "https://www.youtube.com/watch?v=${video.videoId}"
+            }
+            val cm = context.getSystemService(
+                android.content.Context.CLIPBOARD_SERVICE,
+            ) as android.content.ClipboardManager
+            cm.setPrimaryClip(
+                android.content.ClipData.newPlainText(
+                    video.title, link,
+                ),
+            )
+            if (android.os.Build.VERSION.SDK_INT <
+                android.os.Build.VERSION_CODES.TIRAMISU
+            ) {
+                android.widget.Toast.makeText(
+                    context, "Link copied",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+            onDismiss()
+        }
+        TubeQuickActionRow("Details", Icons.Outlined.Info) {
+            showDetails = true
+        }
         if (onRemoveFromCollection != null &&
             removeFromCollectionLabel != null
         ) {
@@ -1201,6 +1261,7 @@ internal fun TubeVideoQuickActionsSheet(
             }
         }
         Spacer(Modifier.height(24.dp))
+        }
     }
 }
 
@@ -2131,3 +2192,4 @@ internal data class TubeTopicCache(
     val continuation: String? = null,
     val failed: Boolean = false,
 )
+

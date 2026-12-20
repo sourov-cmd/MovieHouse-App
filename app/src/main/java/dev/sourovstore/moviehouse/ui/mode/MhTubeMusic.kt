@@ -1932,7 +1932,7 @@ private val tubeMediaDetailsCache = mutableMapOf<String, TubeMediaDetails>()
  * spinner stands under them.
  */
 @Composable
-private fun TubeMusicDetailsPage(
+internal fun TubeMusicDetailsPage(
     song: TubeSong,
     onBack: () -> Unit,
     onClose: () -> Unit,
@@ -2426,3 +2426,4 @@ internal fun fmtMusicTime(ms: Long): String {
     val sec = s % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
+
