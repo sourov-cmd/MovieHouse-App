@@ -4175,8 +4175,6 @@ internal fun tubeMediaSource(
     return MergingMediaSource(videoSource, single(audio.url!!))
 }
 
-/** One round icon button over the small player's picture (Flow gap 4). */
-@Composable
 /**
  * Flow's Submit Segment dialog: the end stands at the playhead,
  * the start is typed, swap exchanges them, the category is picked
@@ -4378,6 +4376,8 @@ private fun TubeSponsorSubmitDialog(
     )
 }
 
+/** One round icon button over the small player's picture (Flow gap 4). */
+@Composable
 private fun TubeOverlayIconButton(
     icon: ImageVector,
     description: String,
