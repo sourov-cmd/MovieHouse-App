@@ -1,7 +1,6 @@
 package dev.sourovstore.moviehouse.ui.mode
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.Icon
@@ -39,6 +38,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
@@ -80,6 +82,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,16 +90,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -117,6 +126,8 @@ import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeLikeStore
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubeCaptionTrack
+import dev.sourovstore.moviehouse.data.TubeSponsorBlock
+import dev.sourovstore.moviehouse.data.TubeSponsorSegment
 import dev.sourovstore.moviehouse.data.TubePlayback
 import dev.sourovstore.moviehouse.data.TubeStream
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
@@ -518,12 +529,17 @@ private fun TubeShortPage(
     // state, before the picture-only return below, so floating into the
     // window hides the sheet without losing that it was open.
     var commentsOpen by remember(video.videoId) { mutableStateOf(false) }
-    var saveOpen by remember(video.videoId) { mutableStateOf(false) }
-    var moreOpen by remember(video.videoId) { mutableStateOf(false) }
+    // One paged settings sheet (Flow): main, quality, speed and
+    // captions swap inside the same sheet behind its header.
+    var sheetPage by remember(video.videoId) {
+        mutableStateOf<String?>(null)
+    }
     var downloadOpen by remember(video.videoId) { mutableStateOf(false) }
-    var captionsOpen by remember(video.videoId) { mutableStateOf(false) }
-    var qualityOpen by remember(video.videoId) { mutableStateOf(false) }
-    var speedOpen by remember(video.videoId) { mutableStateOf(false) }
+    // The metadata column's measured size: captions rest on it
+    // (Flow), clear of the action rail.
+    var metadataSize by remember(video.videoId) {
+        mutableStateOf(IntSize.Zero)
+    }
     // Captions for this reel (Flow): the language last picked for a
     // Short comes back by itself; off stays off. The pick rides in
     // the media source, exactly as on the watch page.
@@ -780,10 +796,55 @@ private fun TubeShortPage(
     LaunchedEffect(TubeSettingsStore.skipSilence) {
         player.skipSilenceEnabled = TubeSettingsStore.skipSilence
     }
+    // SponsorBlock rides the reel (Flow): segments that skip by
+    // themselves jump the playhead past their end, with the same
+    // notice the watch page shows.
+    var sponsorSegments by remember(video.videoId) {
+        mutableStateOf<List<TubeSponsorSegment>>(emptyList())
+    }
+    val sponsorHandled = remember(video.videoId) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    LaunchedEffect(
+        video.videoId, TubeSettingsStore.sponsorBlockEnabled,
+    ) {
+        sponsorSegments = if (TubeSettingsStore.sponsorBlockEnabled) {
+            TubeSponsorBlock.segments(video.videoId)
+        } else {
+            emptyList()
+        }
+    }
     LaunchedEffect(isCurrent) {
         while (isCurrent) {
             positionMs = player.currentPosition
             durationMs = player.duration
+            if (TubeSettingsStore.sponsorBlockEnabled &&
+                sponsorSegments.isNotEmpty()
+            ) {
+                val atSeconds = player.currentPosition / 1000f
+                val hit = sponsorSegments.firstOrNull { seg ->
+                    seg.uuid !in sponsorHandled.value &&
+                        TubeSponsorBlock.skipsAutomatically(
+                            seg,
+                            TubeSettingsStore.sponsorCategoryActions,
+                            emptySet(),
+                        ) &&
+                        atSeconds >= seg.startSeconds &&
+                        atSeconds < seg.endSeconds
+                }
+                if (hit != null) {
+                    sponsorHandled.value += hit.uuid
+                    player.seekTo((hit.endSeconds * 1000).toLong())
+                    if (TubeSettingsStore.sponsorBlockSkipNotice) {
+                        android.widget.Toast.makeText(
+                            context,
+                            "Skipped " +
+                                TubeSponsorBlock.label(hit.category),
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            }
             delay(250)
         }
     }
@@ -1065,24 +1126,55 @@ private fun TubeShortPage(
             }
         }
 
-        if (captionTrack != null && cueText.isNotBlank() && isCurrent) {
+        if (captionTrack != null && cueText.isNotBlank() && isCurrent &&
+            controlsVisible
+        ) {
+            // Flow: captions rest on the channel/title rows, 8dp
+            // above them, in a column 16dp plus the metadata width
+            // wide, 16dp in from each side, in the video player's
+            // caption style. Before the rows are measured they stand
+            // 34dp + 8dp above the bottom, full width.
+            val density = LocalDensity.current
+            val metaWidth = with(density) { metadataSize.width.toDp() }
+            val metaHeight = with(density) { metadataSize.height.toDp() }
             Text(
                 text = cueText,
-                color = Color.White,
-                fontSize = (15f * TubeSettingsStore.captionFontScale()).sp,
-                fontWeight = when (TubeSettingsStore.captionWeight) {
-                    TubeSettingsStore.CAPTION_WEIGHT_NORMAL -> FontWeight.Normal
-                    TubeSettingsStore.CAPTION_WEIGHT_BOLD -> FontWeight.Bold
+                color = Color(TubeSettingsStore.subtitleTextColor),
+                fontSize = (TubeSettingsStore.subtitleFontSize *
+                    TubeSettingsStore.captionFontScale()).sp,
+                fontWeight = if (TubeSettingsStore.subtitleBold) {
+                    FontWeight.Bold
+                } else when (TubeSettingsStore.captionWeight) {
+                    TubeSettingsStore.CAPTION_WEIGHT_NORMAL ->
+                        FontWeight.Normal
+                    TubeSettingsStore.CAPTION_WEIGHT_BOLD ->
+                        FontWeight.Bold
                     else -> FontWeight.Medium
                 },
                 textAlign = TextAlign.Center,
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 24.dp, vertical = 168.dp)
+                    .align(Alignment.BottomStart)
+                    .then(
+                        if (metadataSize != IntSize.Zero) {
+                            Modifier.width(16.dp + metaWidth)
+                        } else {
+                            Modifier.fillMaxWidth()
+                        },
+                    )
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        bottom = 34.dp + metaHeight + 8.dp,
+                    )
                     .clip(RoundedCornerShape(6.dp))
                     .background(
                         if (TubeSettingsStore.captionBackground) {
-                            Color.Black.copy(alpha = 0.65f)
+                            Color(
+                                TubeSettingsStore.subtitleBackgroundColor,
+                            ).copy(
+                                alpha = TubeSettingsStore
+                                    .subtitleBackgroundAlpha,
+                            )
                         } else {
                             Color.Transparent
                         },
@@ -1103,7 +1195,12 @@ private fun TubeShortPage(
                 .padding(start = 16.dp, end = 8.dp, bottom = 34.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            Column(Modifier.weight(1f).padding(end = 16.dp)) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .onSizeChanged { metadataSize = it }
+                    .padding(end = 16.dp),
+            ) {
                 val pb = playback
                 val channelId = pb?.channelId ?: video.channelId
                 val channelName = pb?.channelName?.takeIf { it.isNotBlank() }
@@ -1193,7 +1290,7 @@ private fun TubeShortPage(
                 // chip opens the video the reel links to; the pill names
                 // the sound the reel uses.
                 overlay?.linkedVideoId?.let { linkedId ->
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(4.dp))
                     Row(
                         Modifier
                             .clip(RoundedCornerShape(50))
@@ -1339,7 +1436,7 @@ private fun TubeShortPage(
                     icon = Icons.Rounded.MoreVert,
                     label = if (simpleMode) "" else "More",
                 ) {
-                    if (isCurrent) moreOpen = true
+                    if (isCurrent) sheetPage = "main"
                 }
                 TubeShortDisc(
                     avatarUrl = video.channelAvatarUrl,
