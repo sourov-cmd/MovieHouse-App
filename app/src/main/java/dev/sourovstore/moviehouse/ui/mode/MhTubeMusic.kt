@@ -1,6 +1,8 @@
 package dev.sourovstore.moviehouse.ui.mode
 
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -43,7 +45,15 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.AddToQueue
+import androidx.compose.material.icons.rounded.HeartBroken
+import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
@@ -101,6 +111,8 @@ import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeMusicQueueEdit
 import dev.sourovstore.moviehouse.data.TubeMusicRadio
 import dev.sourovstore.moviehouse.data.TubeVideo
+import dev.sourovstore.moviehouse.download.TubeCollectionDownloads
+import dev.sourovstore.moviehouse.download.TubeCollectionRef
 import dev.sourovstore.moviehouse.download.TubeDownloads
 import dev.sourovstore.moviehouse.data.TubeMusicBrowseDoor
 import dev.sourovstore.moviehouse.data.TubeMusicHome
@@ -309,6 +321,13 @@ fun TubeMusicScreen(
         }
     }
     BackHandler(enabled = likedMusicOpen) { likedMusicOpen = false }
+    // Flow's select mode on the Liked music page: null = not
+    // selecting, else the picked ids; Back leaves selection first.
+    var likedSelectedIds by remember { mutableStateOf<Set<String>?>(null) }
+    var saveLikedPicked by remember { mutableStateOf<List<TubeSong>?>(null) }
+    BackHandler(enabled = likedMusicOpen && likedSelectedIds != null) {
+        likedSelectedIds = null
+    }
     val focusManager = LocalFocusManager.current
 
     // Music search, over the shelves: the field, its results, and the
@@ -679,7 +698,13 @@ fun TubeMusicScreen(
                                 .padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconButton(onClick = { likedMusicOpen = false }) {
+                            IconButton(onClick = {
+                                if (likedSelectedIds != null) {
+                                    likedSelectedIds = null
+                                } else {
+                                    likedMusicOpen = false
+                                }
+                            }) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = "Back",
@@ -688,11 +713,53 @@ fun TubeMusicScreen(
                                 )
                             }
                             Text(
-                                text = "Liked music",
+                                text = likedSelectedIds?.let {
+                                    it.size.toString() + " selected"
+                                } ?: "Liked music",
                                 color = MhTextPrimary,
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
+                            if (likedSelectedIds != null) {
+                                val allPicked = likedSongs.isNotEmpty() &&
+                                    likedSelectedIds!!.containsAll(
+                                        likedSongs.map { it.videoId },
+                                    )
+                                IconButton(onClick = {
+                                    val ids = likedSongs.map { it.videoId }.toSet()
+                                    likedSelectedIds = if (allPicked) {
+                                        likedSelectedIds!! - ids
+                                    } else {
+                                        likedSelectedIds!! + ids
+                                    }
+                                }) {
+                                    Icon(
+                                        if (allPicked) Icons.Filled.CheckBox
+                                        else Icons.Filled.SelectAll,
+                                        contentDescription = if (allPicked) {
+                                            "Deselect all"
+                                        } else {
+                                            "Select all"
+                                        },
+                                        tint = MhTextPrimary,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            } else if (likedSongs.isNotEmpty()) {
+                                IconButton(onClick = {
+                                    likedSelectedIds = emptySet()
+                                }) {
+                                    Icon(
+                                        Icons.Filled.Checklist,
+                                        contentDescription = "Select songs",
+                                        tint = MhTextPrimary,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                     if (likedSongs.isEmpty()) {
@@ -712,12 +779,25 @@ fun TubeMusicScreen(
                                 playing = currentSong?.videoId == song.videoId &&
                                     isPlaying,
                                 onOpen = {
-                                    if (currentSong?.videoId == song.videoId) {
+                                    val picked = likedSelectedIds
+                                    if (picked != null) {
+                                        likedSelectedIds =
+                                            if (song.videoId in picked) {
+                                                picked - song.videoId
+                                            } else {
+                                                picked + song.videoId
+                                            }
+                                    } else if (
+                                        currentSong?.videoId == song.videoId
+                                    ) {
                                         audioControl.togglePlay?.invoke()
                                     } else {
                                         queueSongs = likedSongs
                                         currentSong = song
                                     }
+                                },
+                                selected = likedSelectedIds?.let {
+                                    song.videoId in it
                                 },
                                 onOpenArtist = { id -> onOpenArtist(id, song.artist) },
                                 onOpenAlbum = { id ->
@@ -1136,7 +1216,7 @@ fun TubeMusicScreen(
                     }
                 }
             }
-            if (!searchOpen) {
+            if (!searchOpen && likedSelectedIds == null) {
                 FloatingActionButton(
                     onClick = onOpenRecognition,
                     containerColor = MhCard,
@@ -1153,6 +1233,135 @@ fun TubeMusicScreen(
             }
         }
 
+        // Flow's floating selection toolbar on Liked music: count,
+        // then Play next, Add to queue, Add to playlist, Download
+        // and Unlike for the picked songs only, inverse colours.
+        val pickedLiked = likedSongs.filter {
+            likedSelectedIds?.contains(it.videoId) == true
+        }
+        if (likedMusicOpen && pickedLiked.isNotEmpty()) {
+            val toolbarContext = LocalContext.current
+            Row(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(bottom = 16.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(MhTextPrimary)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = pickedLiked.size.toString() + " selected",
+                    color = MhBg,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                IconButton(onClick = {
+                    val list = pickedLiked
+                    likedSelectedIds = null
+                    queueSongs = TubeMusicQueueEdit.playNextAll(
+                        queueSongs, currentSong?.videoId, list,
+                    )
+                    if (currentSong == null) {
+                        currentSong = queueSongs.firstOrNull()
+                    }
+                    Toast.makeText(
+                        toolbarContext, "Playing next", Toast.LENGTH_SHORT,
+                    ).show()
+                }) {
+                    Icon(
+                        Icons.Rounded.QueuePlayNext,
+                        contentDescription = "Play next",
+                        tint = MhBg,
+                    )
+                }
+                IconButton(onClick = {
+                    val list = pickedLiked
+                    likedSelectedIds = null
+                    queueSongs = TubeMusicQueueEdit.addAllToQueue(
+                        queueSongs, currentSong?.videoId, list,
+                    )
+                    if (currentSong == null) {
+                        currentSong = queueSongs.firstOrNull()
+                    }
+                    Toast.makeText(
+                        toolbarContext, "Added to queue", Toast.LENGTH_SHORT,
+                    ).show()
+                }) {
+                    Icon(
+                        Icons.Rounded.AddToQueue,
+                        contentDescription = "Add to queue",
+                        tint = MhBg,
+                    )
+                }
+                IconButton(onClick = { saveLikedPicked = pickedLiked }) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.PlaylistAdd,
+                        contentDescription = "Add to playlist",
+                        tint = MhBg,
+                    )
+                }
+                IconButton(onClick = {
+                    val list = pickedLiked
+                    likedSelectedIds = null
+                    Toast.makeText(
+                        toolbarContext,
+                        "Downloading " + list.size +
+                            if (list.size == 1) " song" else " songs",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    TubeCollectionDownloads.queueSongs(
+                        toolbarContext,
+                        TubeCollectionRef(
+                            "LM", "Liked music", likedSongs.size,
+                        ),
+                        list,
+                    ) { queued ->
+                        Handler(Looper.getMainLooper()).post {
+                            Toast.makeText(
+                                toolbarContext,
+                                if (queued > 0) {
+                                    queued.toString() +
+                                        if (queued == 1) {
+                                            " song queued for download"
+                                        } else {
+                                            " songs queued for download"
+                                        }
+                                } else {
+                                    "Everything here is already " +
+                                        "downloaded or unavailable"
+                                },
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
+                }) {
+                    Icon(
+                        Icons.Filled.Download,
+                        contentDescription = "Download",
+                        tint = MhBg,
+                    )
+                }
+                IconButton(onClick = {
+                    val list = pickedLiked
+                    likedSelectedIds = null
+                    list.forEach { TubeMusicSaveStore.toggleLiked(it) }
+                    Toast.makeText(
+                        toolbarContext,
+                        "Removed from likes",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }) {
+                    Icon(
+                        Icons.Rounded.HeartBroken,
+                        contentDescription = "Unlike",
+                        tint = MhBg,
+                    )
+                }
+            }
+        }
+
         // The shared mini player bar, pinned under the list while a song
         // is set; tapping it opens the full player (seek, queue, lyrics).
         TubeAudioMiniPlayer(
@@ -1162,6 +1371,15 @@ fun TubeMusicScreen(
             control = audioControl,
             queueSongs = queueSongs,
             onSongChange = { currentSong = it },
+        )
+    }
+    saveLikedPicked?.let { picked ->
+        TubeSaveSongsSheet(
+            songs = picked,
+            onDismiss = {
+                saveLikedPicked = null
+                likedSelectedIds = null
+            },
         )
     }
 }
