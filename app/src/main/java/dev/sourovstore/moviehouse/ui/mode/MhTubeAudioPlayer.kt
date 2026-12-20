@@ -39,11 +39,8 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -53,7 +50,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -242,10 +238,7 @@ private class TubeCrossfadeRun {
  * skin. Both are this phone's keeps only — no YouTube account stands
  * behind either, and neither pretends otherwise.
  */
-@OptIn(
-    ExperimentalFoundationApi::class,
-    ExperimentalMaterial3ExpressiveApi::class,
-)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TubeAudioMiniPlayer(
     song: TubeSong?,
@@ -1335,33 +1328,6 @@ fun TubeAudioMiniPlayer(
                             strokeCap = StrokeCap.Round,
                             drawStopIndicator = {},
                         )
-                    TubeSettingsStore.MINI_PROGRESS_WAVY -> {
-                        val stroke = with(LocalDensity.current) {
-                            Stroke(
-                                width = 3.dp.toPx(),
-                                cap = StrokeCap.Round,
-                            )
-                        }
-                        LinearWavyProgressIndicator(
-                            progress = { fraction },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp),
-                            color = MhTubeAccent,
-                            trackColor = MhTextPrimary
-                                .copy(alpha = 0.12f),
-                            stroke = stroke,
-                            trackStroke = stroke,
-                            amplitude = { if (isPlaying) 1f else 0f },
-                            waveSpeed = if (isPlaying) {
-                                WavyProgressIndicatorDefaults
-                                    .LinearDeterminateWavelength
-                            } else {
-                                0.dp
-                            },
-                            stopSize = 0.dp,
-                        )
-                    }
                     else -> Unit
                 }
             }
