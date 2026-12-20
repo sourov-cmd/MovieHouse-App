@@ -1436,6 +1436,58 @@ object TubeClient {
             liveChatContinuation = chatToken,
             liveChatIsReplay = chatIsReplay,
             chapters = parseChapters(root),
+            descriptionFactoids = descriptionItems(root).flatMap { item ->
+                val header = item.obj("videoDescriptionHeaderRenderer")
+                header?.arr("factoid").orEmpty().mapNotNull { entry ->
+                    val wrapper = entry as? JsonObject ?: return@mapNotNull null
+                    val renderer = wrapper.obj("factoidRenderer")
+                        ?: wrapper.values.firstNotNullOfOrNull { nested ->
+                            (nested as? JsonObject)?.obj("factoid")
+                                ?.obj("factoidRenderer")
+                        } ?: return@mapNotNull null
+                    val value = renderer.obj("value")?.text()
+                        ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    TubeDescriptionFactoid(
+                        value, renderer.obj("label")?.text().orEmpty(),
+                    )
+                }
+            },
+            descriptionChannel = descriptionItems(root)
+                .firstNotNullOfOrNull { item ->
+                    val section = item
+                        .obj("videoDescriptionInfocardsSectionRenderer")
+                        ?: return@firstNotNullOfOrNull null
+                    val name = section.obj("sectionTitle")?.text()
+                        ?.takeIf { it.isNotBlank() }
+                        ?: return@firstNotNullOfOrNull null
+                    TubeDescriptionChannel(
+                        name = name,
+                        subscribersText = section.obj("sectionSubtitle")
+                            ?.text().orEmpty(),
+                        avatarUrl = section.obj("channelAvatar")
+                            ?.bestThumb().orEmpty(),
+                        channelId = section.obj("channelEndpoint")
+                            ?.obj("browseEndpoint")?.str("browseId").orEmpty(),
+                        links = section.arr("creatorCustomUrlButtons")
+                            .orEmpty().mapNotNull { entry ->
+                                val button = (entry as? JsonObject)
+                                    ?.obj("buttonViewModel")
+                                    ?: return@mapNotNull null
+                                val title = button.str("title")
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: return@mapNotNull null
+                                val raw = button.obj("onTap")
+                                    ?.obj("innertubeCommand")
+                                    ?.obj("urlEndpoint")?.str("url")
+                                    ?: return@mapNotNull null
+                                TubeDescriptionLink(
+                                    title, unwrapRedirect(raw),
+                                    button.obj("iconImage")?.str("url")
+                                        .orEmpty(),
+                                )
+                            },
+                    )
+                },
         )
     }
 
@@ -1486,6 +1538,34 @@ object TubeClient {
      * it is a locale display string and is never parsed. A shape this
      * does not read drops the chapters, never the page.
      */
+    /** Items of the structured-description engagement panel. */
+    private fun descriptionItems(root: JsonObject): List<JsonObject> =
+        root.arr("engagementPanels").orEmpty()
+            .mapNotNull { it as? JsonObject }
+            .mapNotNull { panel ->
+                panel.obj("engagementPanelSectionListRenderer")?.takeIf {
+                    it.str("panelIdentifier") ==
+                        "engagement-panel-structured-description" ||
+                        it.str("targetId") ==
+                        "engagement-panel-structured-description"
+                }
+            }.flatMap { section ->
+                section.obj("content")
+                    ?.obj("structuredDescriptionContentRenderer")
+                    ?.arr("items").orEmpty()
+                    .mapNotNull { it as? JsonObject }
+            }
+
+    /** YouTube wraps creator links in its redirect; unwrap it. */
+    private fun unwrapRedirect(url: String): String {
+        if (!url.contains("/redirect")) return url
+        val q = url.substringAfter("q=", "")
+            .substringBefore("&")
+        return if (q.isBlank()) url else runCatching {
+            java.net.URLDecoder.decode(q, "UTF-8")
+        }.getOrDefault(url)
+    }
+
     private fun parseChapters(root: JsonObject): List<TubeChapter> {
         val panels = root.arr("engagementPanels") ?: return emptyList()
         for (panelId in listOf(

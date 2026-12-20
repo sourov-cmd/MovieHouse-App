@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -221,6 +222,8 @@ import dev.sourovstore.moviehouse.data.TubeChapter
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeComment
 import dev.sourovstore.moviehouse.data.TubeCommentSortOption
+import dev.sourovstore.moviehouse.data.TubeDescriptionChannel
+import dev.sourovstore.moviehouse.data.TubeDescriptionFactoid
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeEqStore
 import dev.sourovstore.moviehouse.data.TubeFeedItem
@@ -453,6 +456,12 @@ fun TubeWatchScreen(
     var nextViewsText by remember(videoId) { mutableStateOf<String?>(null) }
     var nextPublishedText by remember(videoId) { mutableStateOf<String?>(null) }
     var nextSubscriberText by remember(videoId) { mutableStateOf<String?>(null) }
+    var descFactoids by remember(videoId) {
+        mutableStateOf<List<TubeDescriptionFactoid>>(emptyList())
+    }
+    var descChannel by remember(videoId) {
+        mutableStateOf<TubeDescriptionChannel?>(null)
+    }
     var dislikeCount by remember(videoId) { mutableStateOf<Long?>(null) }
     var comments by remember(videoId) { mutableStateOf<List<TubeComment>>(emptyList()) }
     var commentsToken by remember(videoId) { mutableStateOf<String?>(null) }
@@ -772,6 +781,8 @@ fun TubeWatchScreen(
         nextViewsText = next?.viewsText
         nextPublishedText = next?.publishedText
         nextSubscriberText = next?.subscriberText
+        descFactoids = next?.descriptionFactoids.orEmpty()
+        descChannel = next?.descriptionChannel
         commentsJob?.cancel()
         commentsGeneration++
         comments = emptyList()
@@ -2063,13 +2074,16 @@ fun TubeWatchScreen(
                 videoId,
                 playback?.title?.ifBlank { titleHint } ?: titleHint,
             ),
-            viewsLine = listOfNotNull(
-                nextViewsText?.takeIf { it.isNotBlank() }
-                    ?: playback?.let { formatViews(it.viewCount) },
-                nextPublishedText?.takeIf { it.isNotBlank() },
-            ).joinToString(" \u2022 ").ifBlank { null },
-            channelName = nextChannelName ?: playback?.channelName,
+            viewsText = nextViewsText?.takeIf { it.isNotBlank() }
+                ?: playback?.let { formatViews(it.viewCount) },
+            publishedText = nextPublishedText,
             likeCountText = likeCountText,
+            factoids = descFactoids,
+            descChannel = descChannel,
+            onOpenDescChannel = { id, name ->
+                descriptionOpen = false
+                onOpenChannel(id, name)
+            },
             description = playback?.description.orEmpty(),
             inFullscreenPanel = fullscreen && !inPane,
             inPane = inPane,
@@ -8565,16 +8579,26 @@ private fun TubeFullscreenDrawer(
  * The header carries Flow's translate and copy buttons: translate
  * sends title and description together (in place through the
  * viewer's server, or to their translator app), copy puts the
- * description on the clipboard. Named gaps vs Flow: no rich cards
- * (music, chapters, factoids), hashtags are plain text.
+ * description on the clipboard. Factoid cards, the collapsed body card, hashtag row and the
+ * channel card stand at Flow's measures. Named gaps vs Flow:
+ * music/disclosure sections and rich video cards inside the text
+ * are not read yet; hashtag taps open YouTube's hashtag page
+ * outside instead of an in-app search; colours are brand, not
+ * artwork tint.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+)
 @Composable
 private fun TubeDescriptionSheet(
     title: String,
-    viewsLine: String?,
-    channelName: String?,
+    viewsText: String?,
+    publishedText: String?,
     likeCountText: String?,
+    factoids: List<TubeDescriptionFactoid>,
+    descChannel: TubeDescriptionChannel?,
+    onOpenDescChannel: (String, String) -> Unit,
     description: String,
     inFullscreenPanel: Boolean,
     inPane: Boolean = false,
@@ -8700,52 +8724,270 @@ private fun TubeDescriptionSheet(
                         fontSize = 12.sp,
                     )
                 }
-                if (!viewsLine.isNullOrBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(text = viewsLine, color = MhTextSecondary, fontSize = 13.sp)
+                // Flow's figures: the server's factoids, else
+                // likes / views / date from what is known.
+                val stats = factoids.ifEmpty {
+                    listOfNotNull(
+                        likeCountText?.takeIf { it.isNotBlank() }
+                            ?.let { TubeDescriptionFactoid(it, "Likes") },
+                        viewsText?.takeIf { it.isNotBlank() }
+                            ?.let { TubeDescriptionFactoid(it, "Views") },
+                        publishedText?.takeIf { it.isNotBlank() }
+                            ?.let { TubeDescriptionFactoid(it, "Uploaded") },
+                    )
                 }
-                val meta = listOfNotNull(
-                    channelName?.takeIf { it.isNotBlank() },
-                    likeCountText?.takeIf { it.isNotBlank() }?.let { "$it likes" },
-                ).joinToString(" \u2022 ")
-                if (meta.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(text = meta, color = MhTextSecondary, fontSize = 13.sp)
+                if (stats.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        stats.forEach { factoid ->
+                            Column(
+                                Modifier.weight(1f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MhCard)
+                                    .padding(vertical = 14.dp, horizontal = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = factoid.value,
+                                    color = MhTextPrimary,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = factoid.label,
+                                    color = MhTextSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
                 val shownDescription =
                     translated?.body?.takeIf { it.isNotBlank() } ?: description
-                if (shownDescription.isBlank()) {
-                    Text(
-                        text = "No description for this video.",
-                        color = MhTextSecondary,
-                        fontSize = 14.sp,
-                    )
-                } else {
-                    val annotated = remember(shownDescription) {
-                        tubeDescriptionText(shownDescription)
-                    }
-                    ClickableText(
-                        text = annotated,
-                        style = TextStyle(
-                            color = MhTextPrimary,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                        ),
-                        onClick = { offset ->
-                            annotated.getStringAnnotations("seek", offset, offset)
-                                .firstOrNull()?.item?.toLongOrNull()
-                                ?.let { onSeekMs(it * 1_000L) }
-                            annotated.getStringAnnotations("url", offset, offset)
-                                .firstOrNull()?.item?.let { url ->
+                // Flow's body card: 16dp padding, text collapsed to
+                // 6 lines, See more/less only when something hides.
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MhCard)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (shownDescription.isBlank()) {
+                        Text(
+                            text = "No description for this video.",
+                            color = MhTextSecondary,
+                            fontSize = 16.sp,
+                        )
+                    } else {
+                        val annotated = remember(shownDescription) {
+                            tubeDescriptionText(shownDescription)
+                        }
+                        var bodyExpanded by remember(shownDescription) {
+                            mutableStateOf(false)
+                        }
+                        var bodyOverflowed by remember(shownDescription) {
+                            mutableStateOf(false)
+                        }
+                        ClickableText(
+                            text = annotated,
+                            style = TextStyle(
+                                color = MhTextPrimary,
+                                fontSize = 16.sp,
+                                lineHeight = 24.sp,
+                            ),
+                            maxLines = if (bodyExpanded) {
+                                Int.MAX_VALUE
+                            } else {
+                                6
+                            },
+                            overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { result ->
+                                if (result.hasVisualOverflow) {
+                                    bodyOverflowed = true
+                                }
+                            },
+                            onClick = { offset ->
+                                annotated.getStringAnnotations(
+                                    "seek", offset, offset,
+                                ).firstOrNull()?.item?.toLongOrNull()
+                                    ?.let { onSeekMs(it * 1_000L) }
+                                annotated.getStringAnnotations(
+                                    "url", offset, offset,
+                                ).firstOrNull()?.item?.let { url ->
                                     runCatching {
                                         context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)),
+                                            Intent(
+                                                Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(url),
+                                            ),
                                         )
                                     }
                                 }
-                        },
-                    )
+                            },
+                        )
+                        if (bodyOverflowed || bodyExpanded) {
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = { bodyExpanded = !bodyExpanded },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    if (bodyExpanded) "See less"
+                                    else "See more",
+                                )
+                            }
+                        }
+                    }
+                }
+                // Flow's hashtag row: at most five, accent, labelLarge.
+                val hashtags = remember(description) {
+                    Regex("#\\w+").findAll(description)
+                        .map { it.value }.distinct().take(5).toList()
+                }
+                if (hashtags.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    androidx.compose.foundation.layout.FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        hashtags.forEach { tag ->
+                            Text(
+                                text = tag,
+                                color = MhTubeAccent,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clip(CircleShape)
+                                    .clickable {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(
+                                                    Intent.ACTION_VIEW,
+                                                    android.net.Uri.parse(
+                                                        "https://www.youtube.com/hashtag/" +
+                                                            tag.removePrefix("#"),
+                                                    ),
+                                                ),
+                                            )
+                                        }
+                                    },
+                            )
+                        }
+                    }
+                }
+                // Flow's channel card: avatar, name, subscribers,
+                // creator links as outlined chips.
+                descChannel?.let { channel ->
+                    Spacer(Modifier.height(16.dp))
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MhCard)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = if (channel.channelId.isBlank()) {
+                                Modifier
+                            } else {
+                                Modifier.clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        onOpenDescChannel(
+                                            channel.channelId, channel.name,
+                                        )
+                                    }
+                            },
+                        ) {
+                            AsyncImage(
+                                model = channel.avatarUrl,
+                                contentDescription = null,
+                                modifier = Modifier.size(40.dp)
+                                    .clip(CircleShape),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = channel.name,
+                                    color = MhTextPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (channel.subscribersText.isNotBlank()) {
+                                    Text(
+                                        text = channel.subscribersText,
+                                        color = MhTextSecondary,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                        if (channel.links.isNotEmpty()) {
+                            androidx.compose.foundation.layout.FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(8.dp),
+                                verticalArrangement =
+                                    Arrangement.spacedBy(8.dp),
+                            ) {
+                                channel.links.forEach { link ->
+                                    Row(
+                                        verticalAlignment =
+                                            Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .border(
+                                                1.dp,
+                                                MhTextSecondary.copy(
+                                                    alpha = 0.35f,
+                                                ),
+                                                CircleShape,
+                                            )
+                                            .clickable {
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent(
+                                                            Intent.ACTION_VIEW,
+                                                            android.net.Uri
+                                                                .parse(link.url),
+                                                        ),
+                                                    )
+                                                }
+                                            }
+                                            .padding(
+                                                horizontal = 12.dp,
+                                                vertical = 8.dp,
+                                            ),
+                                    ) {
+                                        if (link.iconUrl.isNotBlank()) {
+                                            AsyncImage(
+                                                model = link.iconUrl,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                        }
+                                        Text(
+                                            text = link.title,
+                                            color = MhTextPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 if (onTranscriptClick != null) {
                     // Flow's section row: title, subtitle, chevron,

@@ -708,6 +708,25 @@ data class TubeWatchNext(
     /** The video's chapters, uploader's first choice over YouTube's
      *  generated ones; empty when the answer carries none. */
     val chapters: List<TubeChapter> = emptyList(),
+    /** The structured description's figures and channel card
+     *  (Flow's description sheet); empty/null when unsent. */
+    val descriptionFactoids: List<TubeDescriptionFactoid> = emptyList(),
+    val descriptionChannel: TubeDescriptionChannel? = null,
+)
+
+/** One figure above the description, as the server worded it. */
+data class TubeDescriptionFactoid(val value: String, val label: String)
+
+/** A link the creator publishes beside their channel. */
+data class TubeDescriptionLink(val title: String, val url: String, val iconUrl: String)
+
+/** The channel card inside the structured description. */
+data class TubeDescriptionChannel(
+    val name: String,
+    val subscribersText: String,
+    val avatarUrl: String,
+    val channelId: String,
+    val links: List<TubeDescriptionLink> = emptyList(),
 )
 
 /** One chapter of a video: where it starts, and its frame if served. */
@@ -1157,3 +1176,4 @@ data class TubeChatPage(
     val timeoutMs: Long? = null,
     val seekContinuation: String? = null,
 )
+
