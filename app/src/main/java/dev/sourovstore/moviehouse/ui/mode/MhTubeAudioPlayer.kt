@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -1953,8 +1954,7 @@ private fun TubeFullPlayerDialog(
                     ) {
                         Icon(
                             imageVector =
-                                androidx.compose.material.icons
-                                    .outlined.MoreVert,
+                                Icons.Outlined.MoreVert,
                             contentDescription = "More options",
                             modifier = Modifier.size(22.dp),
                         )
