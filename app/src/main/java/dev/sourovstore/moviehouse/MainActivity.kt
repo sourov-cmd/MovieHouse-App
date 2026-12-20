@@ -1282,6 +1282,14 @@ class MainActivity : FragmentActivity() {
                         initialPlayedSeconds = cur.initialPlayedSeconds,
                         onBack = { pop() },
                         onOpenVideo = { id, title -> push(Screen.MhTubeWatch(id, title)) },
+                        onOpenVideoAt = { id, title, startMs ->
+                            push(
+                                Screen.MhTubeWatch(
+                                    id, title,
+                                    startPositionMs = startMs,
+                                ),
+                            )
+                        },
                         onOpenChannel = { id, name -> push(Screen.MhTubeChannel(id, name)) },
                         onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
                         onOpenEqualizer = { push(Screen.MhTubeEqualizer) },
@@ -1972,3 +1980,4 @@ class MainActivity : FragmentActivity() {
         }
     }
 }
+

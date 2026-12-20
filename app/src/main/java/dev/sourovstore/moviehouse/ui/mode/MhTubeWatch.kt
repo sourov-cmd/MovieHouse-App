@@ -435,6 +435,8 @@ fun TubeWatchScreen(
     initialPlayedSeconds: Long = 0,
     onBack: () -> Unit,
     onOpenVideo: (videoId: String, title: String) -> Unit,
+    onOpenVideoAt: (videoId: String, title: String, startMs: Long) -> Unit =
+        { id, title, _ -> onOpenVideo(id, title) },
     onOpenChannel: (channelId: String, name: String) -> Unit = { _, _ -> },
     onOpenPlaylist: (playlistId: String, title: String) -> Unit = { _, _ -> },
     onOpenEqualizer: () -> Unit = {},
@@ -2142,6 +2144,10 @@ fun TubeWatchScreen(
             onOpenSongVideo = { id, title ->
                 descriptionOpen = false
                 onOpenVideo(id, title)
+            },
+            onOpenVideoAt = { id, title, startMs ->
+                descriptionOpen = false
+                onOpenVideoAt(id, title, startMs)
             },
             onOpenSongChannel = { id, name ->
                 descriptionOpen = false
@@ -8793,6 +8799,9 @@ private fun TubeDescriptionSheet(
     tags: List<String> = emptyList(),
     onHashtagClick: ((String) -> Unit)? = null,
     onOpenSongVideo: (String, String) -> Unit = { _, _ -> },
+    onOpenVideoAt: (String, String, Long) -> Unit = { id, title, _ ->
+        onOpenSongVideo(id, title)
+    },
     onOpenSongChannel: (String, String) -> Unit = { _, _ -> },
     onOpenSongPlaylist: (String, String) -> Unit = { _, _ -> },
     description: String,
@@ -9064,9 +9073,11 @@ private fun TubeDescriptionSheet(
                                             .clip(RoundedCornerShape(16.dp))
                                             .background(MhBg)
                                             .clickable {
-                                                onOpenSongVideo(
+                                                onOpenVideoAt(
                                                     block.videoId,
                                                     block.title,
+                                                    block.startSeconds *
+                                                        1_000L,
                                                 )
                                             }
                                             .padding(12.dp),
@@ -9624,8 +9635,11 @@ private fun TubeDescriptionSheet(
 /** One piece of a description: words, or a lifted video card. */
 private sealed interface TubeDescBlock {
     data class Text(val text: String) : TubeDescBlock
-    data class VideoCard(val videoId: String, val title: String) :
-        TubeDescBlock
+    data class VideoCard(
+        val videoId: String,
+        val title: String,
+        val startSeconds: Long = 0,
+    ) : TubeDescBlock
 }
 
 /**
@@ -9665,12 +9679,20 @@ private fun tubeDescriptionBlocks(
             .trim().removePrefix("•").trim()
             .removeSuffix(":").removeSuffix("-").trim()
         addText(cursor, lineStart)
+        // Flow carries the link's start time into the card.
+        val startSeconds = Regex("[?&]t=(\\d+)")
+            .find(match.value)?.groups?.get(1)?.value
+            ?.toLongOrNull() ?: 0L
         if (label.isNotEmpty()) {
             // The label names the card; it does not also stand as
             // words above it when it is only the label.
-            blocks += TubeDescBlock.VideoCard(id, label)
+            blocks += TubeDescBlock.VideoCard(
+                id, label, startSeconds,
+            )
         } else {
-            blocks += TubeDescBlock.VideoCard(id, "Watch on YouTube")
+            blocks += TubeDescBlock.VideoCard(
+                id, "Watch on YouTube", startSeconds,
+            )
         }
         cursor = minOf(lineEnd + 1, description.length)
     }
