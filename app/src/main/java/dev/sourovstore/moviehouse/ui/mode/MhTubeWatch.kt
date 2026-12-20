@@ -8669,11 +8669,7 @@ private fun TubeFullscreenDrawer(
                 onDismiss()
             }
         }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .clickable { closeDrawer() },
-        )
+        BackHandler { closeDrawer() }
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
@@ -8681,6 +8677,7 @@ private fun TubeFullscreenDrawer(
                 .width(drawerWidth)
                 .fillMaxHeight()
                 .background(MhBg)
+                .pointerInput(Unit) { detectTapGestures { } }
                 .pointerInput(drawerWidthPx) {
                     if (drawerWidthPx <= 0f) return@pointerInput
                     val closeVelocity = 900f * (density.density / 3f)
