@@ -2156,12 +2156,9 @@ object TubeSettingsStore {
     const val MINI_PROGRESS_EDGE = "Edge"
     const val MINI_PROGRESS_LINE = "Line"
     const val MINI_PROGRESS_WAVY = "Wavy line"
-    // Wavy line stands in Flow; our Material library version has
-    // no wavy indicator yet, and an approximation is not allowed,
-    // so the pick waits for the library update (named gap).
     val MINI_PROGRESS_OPTIONS = listOf(
         MINI_PROGRESS_NONE, MINI_PROGRESS_FILL, MINI_PROGRESS_EDGE,
-        MINI_PROGRESS_LINE,
+        MINI_PROGRESS_LINE, MINI_PROGRESS_WAVY,
     )
 
     const val MINI_COVER_TAP_OPEN = "Open player"

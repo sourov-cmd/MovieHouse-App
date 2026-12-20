@@ -3,6 +3,10 @@ package dev.sourovstore.moviehouse.ui.mode
 import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.withFrameMillis
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import android.view.SurfaceView
@@ -50,6 +54,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -1328,6 +1333,83 @@ fun TubeAudioMiniPlayer(
                             strokeCap = StrokeCap.Round,
                             drawStopIndicator = {},
                         )
+                    TubeSettingsStore.MINI_PROGRESS_WAVY -> {
+                        // Material's wavy indicator at its exact
+                        // published measures, drawn in own code
+                        // (our library version has no wavy yet):
+                        // 8dp tall, 3dp stroke, 3dp amplitude,
+                        // 40dp wavelength, wave moving one
+                        // wavelength a second while playing, flat
+                        // when paused — as Flow stands it.
+                        var phasePx by remember {
+                            mutableStateOf(0f)
+                        }
+                        val density = LocalDensity.current
+                        LaunchedEffect(isPlaying) {
+                            if (!isPlaying) return@LaunchedEffect
+                            val speedPx = with(density) {
+                                40.dp.toPx()
+                            }
+                            var last = -1L
+                            while (true) {
+                                withFrameMillis { frame ->
+                                    if (last >= 0) {
+                                        phasePx += speedPx *
+                                            (frame - last) / 1000f
+                                    }
+                                    last = frame
+                                }
+                            }
+                        }
+                        Canvas(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(8.dp),
+                        ) {
+                            val strokePx = 3.dp.toPx()
+                            val ampPx = if (isPlaying) {
+                                3.dp.toPx()
+                            } else {
+                                0f
+                            }
+                            val wavePx = 40.dp.toPx()
+                            val midY = size.height / 2f
+                            drawLine(
+                                color = MhTextPrimary
+                                    .copy(alpha = 0.12f),
+                                start = Offset(0f, midY),
+                                end = Offset(size.width, midY),
+                                strokeWidth = strokePx,
+                                cap = StrokeCap.Round,
+                            )
+                            val playedWidth = size.width *
+                                fraction.coerceIn(0f, 1f)
+                            if (playedWidth > 0f) {
+                                val path = Path()
+                                var x = 0f
+                                while (x <= playedWidth) {
+                                    val y = midY + ampPx * sin(
+                                        2f * PI.toFloat() *
+                                            (x - phasePx) / wavePx,
+                                    )
+                                    if (x == 0f) {
+                                        path.moveTo(x, y)
+                                    } else {
+                                        path.lineTo(x, y)
+                                    }
+                                    x += 2f
+                                }
+                                drawPath(
+                                    path,
+                                    MhTubeAccent,
+                                    style = Stroke(
+                                        width = strokePx,
+                                        cap = StrokeCap.Round,
+                                    ),
+                                )
+                            }
+                        }
+                    }
                     else -> Unit
                 }
             }
