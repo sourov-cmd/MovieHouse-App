@@ -100,6 +100,7 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import dev.sourovstore.moviehouse.data.TubeDeepFlow
 import dev.sourovstore.moviehouse.data.TubeAiList
+import dev.sourovstore.moviehouse.data.TubeScrobble
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeEqStore
 import dev.sourovstore.moviehouse.data.TubeFollowStore
@@ -230,6 +231,7 @@ fun TubeSettingsScreen(
     var miniButtonsOpen by rememberSaveable { mutableStateOf(false) }
     var listenBrainzOpen by rememberSaveable { mutableStateOf(false) }
     var lastFmKeysOpen by rememberSaveable { mutableStateOf(false) }
+    var lastFmSignInOpen by rememberSaveable { mutableStateOf(false) }
     val page = TubeSettingsPage.entries.firstOrNull { it.name == pageName }
         ?: TubeSettingsPage.INDEX
 
@@ -593,6 +595,19 @@ fun TubeSettingsScreen(
                     } else {
                         "Signed in"
                     },
+                    onTap = {
+                        if (TubeSettingsStore.lastFmApiKey
+                                .isBlank()
+                        ) {
+                            lastFmKeysOpen = true
+                        } else {
+                            lastFmSignInOpen = true
+                        }
+                    },
+                )
+                TubeSettingsNavRow(
+                    title = "Use your own API key",
+                    body = "Changing it signs you out of Last.fm",
                     onTap = { lastFmKeysOpen = true },
                 )
                 TubeSettingsSwitchRow(
@@ -1947,6 +1962,97 @@ fun TubeSettingsScreen(
             dismissButton = {
                 TextButton(
                     onClick = { lastFmKeysOpen = false },
+                ) {
+                    Text("Cancel", color = MhTextPrimary)
+                }
+            },
+        )
+    }
+    if (lastFmSignInOpen) {
+        var userInput by rememberSaveable { mutableStateOf("") }
+        var passwordInput by rememberSaveable {
+            mutableStateOf("")
+        }
+        var signInFailed by rememberSaveable {
+            mutableStateOf(false)
+        }
+        val scope = rememberCoroutineScope()
+        AlertDialog(
+            onDismissRequest = { lastFmSignInOpen = false },
+            containerColor = MhCard,
+            title = {
+                Text(
+                    "Sign in to Last.fm",
+                    color = MhTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement =
+                        Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        "Your password is sent once and " +
+                            "never stored.",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                    )
+                    OutlinedTextField(
+                        value = userInput,
+                        onValueChange = { userInput = it },
+                        label = { Text("Username") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = passwordInput,
+                        onValueChange = { passwordInput = it },
+                        label = { Text("Password") },
+                        singleLine = true,
+                        visualTransformation =
+                            androidx.compose.ui.text.input
+                                .PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (signInFailed) {
+                        Text(
+                            "Sign in failed",
+                            color = MhRed,
+                            fontSize = 14.sp,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            val session = TubeScrobble
+                                .audioscrobblerSession(
+                                    "https://ws.audioscrobbler" +
+                                        ".com/2.0/",
+                                    TubeSettingsStore.lastFmApiKey,
+                                    TubeSettingsStore.lastFmSecret,
+                                    userInput.trim(),
+                                    passwordInput,
+                                )
+                            if (session.isNullOrBlank()) {
+                                signInFailed = true
+                            } else {
+                                TubeSettingsStore
+                                    .setLastFmSession(session)
+                                lastFmSignInOpen = false
+                            }
+                        }
+                    },
+                ) {
+                    Text("Sign in", color = MhTextPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { lastFmSignInOpen = false },
                 ) {
                     Text("Cancel", color = MhTextPrimary)
                 }
