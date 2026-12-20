@@ -516,6 +516,49 @@ fun TubeSettingsScreen(
                     onChange = { TubeSettingsStore.setSkipSilence(it) },
                 )
                 TubeSettingsSwitchRow(
+                    title = "DeArrow",
+                    body = "Swap clickbait titles and thumbnails " +
+                        "for community ones",
+                    checked = TubeSettingsStore.deArrowEnabled,
+                    onChange = {
+                        TubeSettingsStore.setDeArrowEnabled(it)
+                    },
+                )
+                if (TubeSettingsStore.deArrowEnabled) {
+                    TubeSettingsSwitchRow(
+                        title = "Use a video frame",
+                        body = "When nothing is submitted, show " +
+                            "a frame from the video",
+                        checked =
+                            TubeSettingsStore.deArrowRandomFrame ||
+                                TubeSettingsStore
+                                    .deArrowThumbnailsOnly,
+                        onChange = {
+                            TubeSettingsStore
+                                .setDeArrowRandomFrame(it)
+                        },
+                    )
+                    TubeSettingsSwitchRow(
+                        title = "DeArrow thumbnails only",
+                        body = "Never show the uploader's thumbnail",
+                        checked =
+                            TubeSettingsStore.deArrowThumbnailsOnly,
+                        onChange = {
+                            TubeSettingsStore
+                                .setDeArrowThumbnailsOnly(it)
+                        },
+                    )
+                    TubeSettingsSwitchRow(
+                        title = "Show DeArrow Badge",
+                        body = "Display a badge on thumbnails " +
+                            "corrected by DeArrow",
+                        checked = TubeSettingsStore.deArrowBadge,
+                        onChange = {
+                            TubeSettingsStore.setDeArrowBadge(it)
+                        },
+                    )
+                }
+                TubeSettingsSwitchRow(
                     title = "SponsorBlock",
                     body = "Skip sponsored segments",
                     checked = TubeSettingsStore.sponsorBlockEnabled,
@@ -2889,3 +2932,4 @@ private fun tubeParseHexColour(input: String): Int? {
     val value = full.toLongOrNull(16) ?: return null
     return (value or 0xFF000000L).toInt()
 }
+

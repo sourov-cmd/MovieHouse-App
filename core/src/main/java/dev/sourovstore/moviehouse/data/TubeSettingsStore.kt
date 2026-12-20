@@ -65,6 +65,10 @@ object TubeSettingsStore {
     private val _skipSilence = mutableStateOf(false)
     private val _preferredAudioLanguage = mutableStateOf("original")
     private val _sponsorBlockEnabled = mutableStateOf(false)
+    private val _deArrowEnabled = mutableStateOf(false)
+    private val _deArrowBadge = mutableStateOf(false)
+    private val _deArrowRandomFrame = mutableStateOf(true)
+    private val _deArrowThumbnailsOnly = mutableStateOf(false)
     private val _sponsorBlockSkipNotice = mutableStateOf(true)
     private val _sponsorCategoryActions =
         mutableStateOf<Map<String, String>>(emptyMap())
@@ -235,6 +239,20 @@ object TubeSettingsStore {
 
     /** SponsorBlock segments are skipped (Flow's switch, off). */
     val sponsorBlockEnabled: Boolean get() = _sponsorBlockEnabled.value
+
+    /** DeArrow community titles/thumbnails (Flow's switch, off). */
+    val deArrowEnabled: Boolean get() = _deArrowEnabled.value
+
+    /** A DeArrow badge on corrected thumbnails (Flow's, off). */
+    val deArrowBadge: Boolean get() = _deArrowBadge.value
+
+    /** No submission: show a frame from the video (Flow's, on). */
+    val deArrowRandomFrame: Boolean
+        get() = _deArrowRandomFrame.value
+
+    /** Never the uploader's thumbnail (Flow's switch, off). */
+    val deArrowThumbnailsOnly: Boolean
+        get() = _deArrowThumbnailsOnly.value
 
     /** A message shows when a segment is skipped (Flow's, on). */
     val sponsorBlockSkipNotice: Boolean
@@ -688,6 +706,14 @@ object TubeSettingsStore {
                 } ?: "original"
         _sponsorBlockEnabled.value =
             sp.getBoolean(K_SPONSOR_BLOCK, false)
+        _deArrowEnabled.value =
+            sp.getBoolean(K_DEARROW, false)
+        _deArrowBadge.value =
+            sp.getBoolean(K_DEARROW_BADGE, false)
+        _deArrowRandomFrame.value =
+            sp.getBoolean(K_DEARROW_RANDOM_FRAME, true)
+        _deArrowThumbnailsOnly.value =
+            sp.getBoolean(K_DEARROW_THUMBNAILS_ONLY, false)
         _sponsorBlockSkipNotice.value =
             sp.getBoolean(K_SPONSOR_BLOCK_NOTICE, true)
         _sponsorCategoryActions.value =
@@ -1013,6 +1039,35 @@ object TubeSettingsStore {
             sp.edit()
                 .putString(K_PREFERRED_AUDIO_LANGUAGE, language)
                 .apply()
+        }
+    }
+
+    fun setDeArrowEnabled(on: Boolean) {
+        _deArrowEnabled.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_DEARROW, on).apply()
+        }
+    }
+
+    fun setDeArrowBadge(on: Boolean) {
+        _deArrowBadge.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_DEARROW_BADGE, on).apply()
+        }
+    }
+
+    fun setDeArrowRandomFrame(on: Boolean) {
+        _deArrowRandomFrame.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_DEARROW_RANDOM_FRAME, on).apply()
+        }
+    }
+
+    fun setDeArrowThumbnailsOnly(on: Boolean) {
+        _deArrowThumbnailsOnly.value = on
+        if (::sp.isInitialized) {
+            sp.edit()
+                .putBoolean(K_DEARROW_THUMBNAILS_ONLY, on).apply()
         }
     }
 
@@ -2097,6 +2152,11 @@ object TubeSettingsStore {
     private const val K_PREFERRED_AUDIO_LANGUAGE =
         "preferred_audio_language"
     private const val K_SPONSOR_BLOCK = "sponsor_block_enabled"
+    private const val K_DEARROW = "dearrow_enabled"
+    private const val K_DEARROW_BADGE = "dearrow_badge"
+    private const val K_DEARROW_RANDOM_FRAME = "dearrow_random_frame"
+    private const val K_DEARROW_THUMBNAILS_ONLY =
+        "dearrow_thumbnails_only"
     private const val K_SPONSOR_BLOCK_NOTICE =
         "sb_skip_notice_enabled"
     private const val K_SPONSOR_CATEGORY_ACTIONS =
@@ -2393,3 +2453,4 @@ object TubeShortsVisibility {
     fun searchShowsShorts(master: Boolean, keepChip: Boolean, shortsType: Boolean): Boolean =
         master || (keepChip && shortsType)
 }
+
