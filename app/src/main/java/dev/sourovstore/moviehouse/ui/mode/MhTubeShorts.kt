@@ -1387,7 +1387,7 @@ private fun TubeShortPage(
             captionLabel = when {
                 playback == null -> null
                 playback!!.captions.isEmpty() -> "This Short has no captions"
-                else -> captionTrack?.label ?: "Off"
+                else -> captionTrack?.pickerLabel ?: "Off"
             },
             onCaptions = {
                 moreOpen = false
@@ -2046,7 +2046,7 @@ private fun TubeShortCaptionsSheet(
                 )
                 tracks.forEach { track ->
                     TubeShortCaptionRow(
-                        label = track.label,
+                        label = track.pickerLabel,
                         picked = track == selected,
                         onTap = { onPick(track) },
                     )

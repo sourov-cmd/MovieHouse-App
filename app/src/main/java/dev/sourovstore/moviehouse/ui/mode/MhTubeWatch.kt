@@ -1721,6 +1721,9 @@ fun TubeWatchScreen(
         if (tracks.isEmpty()) return
         val idx = tracks.indexOf(captionTrack)
         captionTrack = if (idx + 1 >= tracks.size) null else tracks[idx + 1]
+        captionTrack?.let {
+            TubeSettingsStore.setPreferredSubtitleLanguage(it.languageCode)
+        }
     }
     fun startSleep(minutes: Int, closeApp: Boolean) {
         TubeSleepTimer.start(minutes, closeApp)
@@ -2393,7 +2396,7 @@ fun TubeWatchScreen(
                 }
             },
             captionLabels = listOf("Off") +
-                playback?.captions.orEmpty().map { it.label },
+                playback?.captions.orEmpty().map { it.pickerLabel },
             captionIndex = playback?.captions.orEmpty()
                 .indexOf(captionTrack) + 1,
             onCaptionPick = { idx ->
@@ -2401,6 +2404,10 @@ fun TubeWatchScreen(
                     null
                 } else {
                     playback?.captions?.getOrNull(idx - 1)
+                }
+                captionTrack?.let {
+                    TubeSettingsStore
+                        .setPreferredSubtitleLanguage(it.languageCode)
                 }
             },
             audioTrackLabels = tubeAudioTrackLabels(
@@ -2909,7 +2916,7 @@ fun TubeWatchScreen(
                                 Icons.Outlined.ClosedCaption
                             },
                             description = "Subtitles: " +
-                                (captionTrack?.label ?: "Off"),
+                                (captionTrack?.pickerLabel ?: "Off"),
                             tint = if (captionTrack != null) {
                                 MhTubeAccent
                             } else {
@@ -3861,7 +3868,15 @@ fun TubeWatchScreen(
                                         TubeCaptionRow(
                                             tracks = pb.captions,
                                             chosen = captionTrack,
-                                        ) { captionTrack = it }
+                                        ) { picked ->
+                                            captionTrack = picked
+                                            picked?.let {
+                                                TubeSettingsStore
+                                                    .setPreferredSubtitleLanguage(
+                                                        it.languageCode,
+                                                    )
+                                            }
+                                        }
                                     }
                                     // Save: this video into one of the viewer's
                                     // own local lists (queue step 5, playlist
@@ -5555,7 +5570,7 @@ private fun TubeCaptionRow(
         TubeQualityChip(label = "Off", selected = chosen == null) { onPick(null) }
         tracks.forEach { track ->
             TubeQualityChip(
-                label = track.label,
+                label = track.pickerLabel,
                 selected = chosen == track,
             ) { onPick(track) }
         }
@@ -9257,8 +9272,15 @@ private fun TubeDescriptionSheet(
                                 )
                             }
                             disclosure.body?.let { body ->
-                                val annotated = remember(body) {
-                                    tubeDescriptionText(body)
+                                val annotated = remember(disclosure) {
+                                    if (disclosure.spans.isEmpty() &&
+                                        disclosure.styles.isEmpty() &&
+                                        disclosure.highlights.isEmpty()
+                                    ) {
+                                        tubeDescriptionText(body)
+                                    } else {
+                                        tubeDisclosureText(disclosure)
+                                    }
                                 }
                                 ClickableText(
                                     text = annotated,
@@ -9272,6 +9294,21 @@ private fun TubeDescriptionSheet(
                                             "seek", offset, offset,
                                         ).firstOrNull()?.item?.toLongOrNull()
                                             ?.let { onSeekMs(it * 1_000L) }
+                                        annotated.getStringAnnotations(
+                                            "video", offset, offset,
+                                        ).firstOrNull()?.item?.let { id ->
+                                            onOpenSongVideo(id, "")
+                                        }
+                                        annotated.getStringAnnotations(
+                                            "channel", offset, offset,
+                                        ).firstOrNull()?.item?.let { id ->
+                                            onOpenDescChannel(id, "")
+                                        }
+                                        annotated.getStringAnnotations(
+                                            "hashtag", offset, offset,
+                                        ).firstOrNull()?.item?.let { tag ->
+                                            onHashtagClick?.invoke(tag)
+                                        }
                                         annotated.getStringAnnotations(
                                             "url", offset, offset,
                                         ).firstOrNull()?.item?.let { url ->
@@ -9641,6 +9678,78 @@ private fun tubeDescriptionBlocks(
 }
 
 /** Description text with timestamps and links marked for tapping. */
+/**
+ * The disclosure body with the server's own marks (Flow): a
+ * timestamp or hashtag reads accent bold, a channel accent
+ * medium, another link accent underlined medium; a chipped
+ * range keeps the text colour over an accent tint at Flow's
+ * 0.12 alpha, with no underline. Faces the writer set stand.
+ */
+private fun tubeDisclosureText(
+    disclosure: TubeDescriptionDisclosure,
+) = buildAnnotatedString {
+    val body = disclosure.body.orEmpty()
+    append(body)
+    disclosure.highlights.forEach { (start, length) ->
+        addStyle(
+            SpanStyle(background = MhTubeAccent.copy(alpha = 0.12f)),
+            start, start + length,
+        )
+    }
+    disclosure.styles.forEach { style ->
+        addStyle(
+            SpanStyle(
+                fontWeight = if (style.bold) FontWeight.Bold else null,
+                fontStyle = if (style.italic) {
+                    androidx.compose.ui.text.font.FontStyle.Italic
+                } else null,
+                textDecoration = if (style.strikethrough) {
+                    androidx.compose.ui.text.style.TextDecoration.LineThrough
+                } else null,
+            ),
+            style.start, style.start + style.length,
+        )
+    }
+    disclosure.spans.forEach { span ->
+        val end = span.start + span.length
+        val chipped = disclosure.highlights.any { (start, length) ->
+            span.start >= start && end <= start + length
+        }
+        val look = when {
+            chipped -> SpanStyle()
+            span.seekSeconds != null || span.hashtag != null ->
+                SpanStyle(color = MhTubeAccent, fontWeight = FontWeight.Bold)
+            span.channelId != null -> SpanStyle(
+                color = MhTubeAccent, fontWeight = FontWeight.Medium,
+            )
+            else -> SpanStyle(
+                color = MhTubeAccent,
+                fontWeight = FontWeight.Medium,
+                textDecoration =
+                    androidx.compose.ui.text.style.TextDecoration.Underline,
+            )
+        }
+        addStyle(look, span.start, end)
+        when {
+            span.seekSeconds != null -> addStringAnnotation(
+                "seek", span.seekSeconds.toString(), span.start, end,
+            )
+            span.videoId != null -> addStringAnnotation(
+                "video", span.videoId, span.start, end,
+            )
+            span.channelId != null -> addStringAnnotation(
+                "channel", span.channelId, span.start, end,
+            )
+            span.hashtag != null -> addStringAnnotation(
+                "hashtag", span.hashtag.removePrefix("#"), span.start, end,
+            )
+            span.url != null -> addStringAnnotation(
+                "url", span.url, span.start, end,
+            )
+        }
+    }
+}
+
 private fun tubeDescriptionText(description: String) = buildAnnotatedString {
     val pattern = Regex(
         "(https?://\\S+)|(?<![\\d:])(?:(\\d+):)?([0-5]?\\d):([0-5]\\d)(?![\\d:])",
@@ -9681,8 +9790,7 @@ private fun tubeDescriptionText(description: String) = buildAnnotatedString {
  * screen, right drawer in fullscreen, the pane itself when wide.
  * Artwork tint, the inline timestamp slot, the sheet header and
  * the language chip stand at Flow's measures. Named gaps vs Flow:
- * colours are brand where Flow uses surface tones, and a translated
- * track carries no "(translated)" suffix yet.
+ * colours are brand where Flow uses surface tones.
  */
 @OptIn(
     ExperimentalMaterial3Api::class,
@@ -10068,13 +10176,17 @@ private fun TubeTranscriptSheet(
                                     DropdownMenuItem(
                                         text = {
                                             Text(
-                                                // Flow's template: an
-                                                // auto-generated track
-                                                // reads "Label (Auto)".
-                                                if (track.isAutoGenerated) {
-                                                    "${track.label} (Auto)"
-                                                } else {
-                                                    track.label
+                                                // Flow's template: a
+                                                // translated track reads
+                                                // "Label (translated)",
+                                                // an auto-generated one
+                                                // "Label (Auto)".
+                                                when {
+                                                    track.isTranslated ->
+                                                        "${track.label} (translated)"
+                                                    track.isAutoGenerated ->
+                                                        "${track.label} (Auto)"
+                                                    else -> track.label
                                                 },
                                                 maxLines = 1,
                                                 overflow =

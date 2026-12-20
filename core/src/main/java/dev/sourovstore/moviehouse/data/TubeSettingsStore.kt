@@ -188,6 +188,7 @@ object TubeSettingsStore {
     private val _overlayCommentsButton = mutableStateOf(true)
     private val _musicSleepTimerButton = mutableStateOf(false)
     private val _transcriptLanguage = mutableStateOf("")
+    private val _preferredSubtitleLanguage = mutableStateOf("none")
     private val _miniBarButtons =
         mutableStateOf(listOf("PLAY_PAUSE", "NEXT"))
     private val _miniCoverTap = mutableStateOf(MINI_COVER_TAP_OPEN)
@@ -510,6 +511,15 @@ object TubeSettingsStore {
      */
     val transcriptLanguage: String
         get() = _transcriptLanguage.value
+
+    /**
+     * Caption language the player reaches for, a BCP-47 tag or
+     * "none" (Flow). Written whenever a caption track is picked,
+     * so a video with no track in it can offer the machine
+     * translation instead.
+     */
+    val preferredSubtitleLanguage: String
+        get() = _preferredSubtitleLanguage.value
 
     /**
      * The music mini player's buttons, in the viewer's order (Flow:
@@ -1003,6 +1013,9 @@ object TubeSettingsStore {
             sp.getBoolean(K_MUSIC_SLEEP_TIMER_BUTTON, false)
         _transcriptLanguage.value =
             sp.getString(K_TRANSCRIPT_LANGUAGE, "") ?: ""
+        _preferredSubtitleLanguage.value =
+            sp.getString(K_PREFERRED_SUBTITLE_LANGUAGE, "none")
+                ?.takeIf { it.isNotBlank() } ?: "none"
         _miniBarButtons.value = parseMiniBarButtons(
             sp.getString(K_MINI_BAR_BUTTONS, null),
         )
@@ -1696,6 +1709,16 @@ object TubeSettingsStore {
         _miniBarProgress.value = progress
         if (::sp.isInitialized) {
             sp.edit().putString(K_MINI_BAR_PROGRESS, progress).apply()
+        }
+    }
+
+    fun setPreferredSubtitleLanguage(language: String) {
+        if (language.isBlank()) return
+        _preferredSubtitleLanguage.value = language
+        if (::sp.isInitialized) {
+            sp.edit()
+                .putString(K_PREFERRED_SUBTITLE_LANGUAGE, language)
+                .apply()
         }
     }
 
@@ -2439,6 +2462,8 @@ object TubeSettingsStore {
     private const val K_MUSIC_SLEEP_TIMER_BUTTON =
         "music_sleep_timer_button"
     private const val K_TRANSCRIPT_LANGUAGE = "transcript_language"
+    private const val K_PREFERRED_SUBTITLE_LANGUAGE =
+        "preferred_subtitle_language"
     private const val K_MINI_BAR_BUTTONS = "mini_bar_buttons"
     private const val K_MINI_COVER_TAP = "mini_cover_tap"
     private const val K_MINI_LONG_PRESS = "mini_long_press"

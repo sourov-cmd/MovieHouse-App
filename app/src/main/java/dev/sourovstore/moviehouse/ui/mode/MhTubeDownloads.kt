@@ -542,10 +542,10 @@ fun TubeDownloadSheet(
                     if (audioOnly == null && playback.captions.isNotEmpty()) {
                         TubeDownloadDropdown(
                             label = "Subtitles",
-                            value = subtitleChoice?.label ?: "Off",
+                            value = subtitleChoice?.pickerLabel ?: "Off",
                             options = listOf("Off" to { subtitleChoice = null }) +
                                 playback.captions.map { track ->
-                                    track.label to { subtitleChoice = track }
+                                    track.pickerLabel to { subtitleChoice = track }
                                 },
                             modifier = Modifier.padding(
                                 start = 16.dp, end = 16.dp, top = 12.dp,
