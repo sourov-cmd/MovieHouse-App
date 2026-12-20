@@ -559,6 +559,15 @@ fun TubeSettingsScreen(
                     )
                 }
                 TubeSettingsSwitchRow(
+                    title = "Return YouTube Dislike",
+                    body = "Show dislike counts from " +
+                        "Return YouTube Dislike",
+                    checked = TubeSettingsStore.dislikesEnabled,
+                    onChange = {
+                        TubeSettingsStore.setDislikesEnabled(it)
+                    },
+                )
+                TubeSettingsSwitchRow(
                     title = "SponsorBlock",
                     body = "Skip sponsored segments",
                     checked = TubeSettingsStore.sponsorBlockEnabled,

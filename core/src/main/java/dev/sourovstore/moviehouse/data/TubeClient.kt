@@ -455,7 +455,9 @@ object TubeClient {
     /** The watch page's remainder (related videos). Token for the next page. */
 
     /** Dislike count via Return YouTube Dislike, as Flow does. Null on any failure. */
-    suspend fun dislikeCount(videoId: String): Long? = withContext(Dispatchers.IO) {
+    suspend fun dislikeCount(videoId: String): Long? {
+        if (!TubeSettingsStore.dislikesEnabled) return null
+        return withContext(Dispatchers.IO) {
         try {
             val req = okhttp3.Request.Builder()
                 .url("https://returnyoutubedislikeapi.com/votes?videoId=" + videoId)
@@ -468,6 +470,7 @@ object TubeClient {
                 obj?.get("dislikes")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() }
             }
         } catch (e: Exception) { null }
+        }
     }
 
     /**
@@ -4065,3 +4068,4 @@ object TubeClient {
         return first.obj("navigationEndpoint")?.obj("browseEndpoint")?.str("browseId")
     }
 }
+

@@ -66,6 +66,7 @@ object TubeSettingsStore {
     private val _preferredAudioLanguage = mutableStateOf("original")
     private val _sponsorBlockEnabled = mutableStateOf(false)
     private val _deArrowEnabled = mutableStateOf(false)
+    private val _dislikesEnabled = mutableStateOf(true)
     private val _deArrowBadge = mutableStateOf(false)
     private val _deArrowRandomFrame = mutableStateOf(true)
     private val _deArrowThumbnailsOnly = mutableStateOf(false)
@@ -242,6 +243,9 @@ object TubeSettingsStore {
 
     /** DeArrow community titles/thumbnails (Flow's switch, off). */
     val deArrowEnabled: Boolean get() = _deArrowEnabled.value
+
+    /** Return YouTube Dislike counts (Flow's switch, on). */
+    val dislikesEnabled: Boolean get() = _dislikesEnabled.value
 
     /** A DeArrow badge on corrected thumbnails (Flow's, off). */
     val deArrowBadge: Boolean get() = _deArrowBadge.value
@@ -708,6 +712,8 @@ object TubeSettingsStore {
             sp.getBoolean(K_SPONSOR_BLOCK, false)
         _deArrowEnabled.value =
             sp.getBoolean(K_DEARROW, false)
+        _dislikesEnabled.value =
+            sp.getBoolean(K_DISLIKES, true)
         _deArrowBadge.value =
             sp.getBoolean(K_DEARROW_BADGE, false)
         _deArrowRandomFrame.value =
@@ -1039,6 +1045,13 @@ object TubeSettingsStore {
             sp.edit()
                 .putString(K_PREFERRED_AUDIO_LANGUAGE, language)
                 .apply()
+        }
+    }
+
+    fun setDislikesEnabled(on: Boolean) {
+        _dislikesEnabled.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_DISLIKES, on).apply()
         }
     }
 
@@ -2153,6 +2166,7 @@ object TubeSettingsStore {
         "preferred_audio_language"
     private const val K_SPONSOR_BLOCK = "sponsor_block_enabled"
     private const val K_DEARROW = "dearrow_enabled"
+    private const val K_DISLIKES = "rytd_enabled"
     private const val K_DEARROW_BADGE = "dearrow_badge"
     private const val K_DEARROW_RANDOM_FRAME = "dearrow_random_frame"
     private const val K_DEARROW_THUMBNAILS_ONLY =
