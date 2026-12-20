@@ -142,6 +142,16 @@ object TubeMusicSaveStore {
      */
     fun toggleLiked(song: TubeSong): Boolean {
         if (song.videoId.isBlank()) return false
+        val liked = toggleLikedInner(song)
+        // Love liked songs (Flow): the like mirrors as a love.
+        TubeScrobble.enqueueLove(
+            song.artist.removeSuffix(" - Topic").trim(),
+            song.title, liked, song.videoId,
+        )
+        return liked
+    }
+
+    private fun toggleLikedInner(song: TubeSong): Boolean {
         return if (isLiked(song.videoId)) {
             likedSongs = likedSongs.filterNot { it.videoId == song.videoId }
             likedAt = likedAt - song.videoId

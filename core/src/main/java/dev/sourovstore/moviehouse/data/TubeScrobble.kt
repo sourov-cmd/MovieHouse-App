@@ -1,8 +1,13 @@
 package dev.sourovstore.moviehouse.data
 
+import android.content.Context
+import android.content.SharedPreferences
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -24,6 +29,14 @@ object TubeScrobble {
 
     private const val MIN_DURATION_MS = 30_000L
     private const val MAX_THRESHOLD_MS = 4 * 60_000L
+
+    private lateinit var sp: SharedPreferences
+
+    fun init(context: Context) {
+        sp = context.getSharedPreferences(
+            "mh_tube_scrobble_queue", Context.MODE_PRIVATE,
+        )
+    }
 
     fun counts(durationMs: Long, playedMs: Long): Boolean {
         if (durationMs <= MIN_DURATION_MS) return false
@@ -183,6 +196,7 @@ object TubeScrobble {
         videoId: String,
         thumbnailUrl: String?,
         nowPlaying: Boolean,
+        loved: Boolean? = null,
     ): Boolean = withContext(Dispatchers.IO) {
         fun esc(value: String): String = value
             .replace("\\", "\\\\").replace("\"", "\\\"")
@@ -192,7 +206,11 @@ object TubeScrobble {
             } else {
                 "\"" + esc(value) + "\""
             }
-        val event = if (nowPlaying) "nowplaying" else "scrobble"
+        val event = when {
+            loved != null -> "loved"
+            nowPlaying -> "nowplaying"
+            else -> "scrobble"
+        }
         val body = buildString {
             append("{\"eventName\":\"").append(event)
             append("\",\"time\":")
@@ -221,7 +239,11 @@ object TubeScrobble {
             append("},\"metadata\":{\"startTimestamp\":")
                 .append(timestampSec)
             append("},\"flags\":null")
-            append(",\"connectorLabel\":\"MovieHouse\"}}}}")
+            append(",\"connectorLabel\":\"MovieHouse\"}")
+            if (loved != null) {
+                append(",\"isLoved\":").append(loved)
+            }
+            append("}}")
         }
         runCatching {
             client.newCall(
@@ -314,5 +336,280 @@ object TubeScrobble {
                     .build(),
             ).execute().use { it.isSuccessful }
         }.getOrDefault(false)
+    }
+
+    /** track.love / track.unlove, signed like a scrobble. */
+    suspend fun audioscrobblerLove(
+        endpoint: String,
+        apiKey: String,
+        secret: String,
+        sessionKey: String,
+        artist: String,
+        title: String,
+        loved: Boolean,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val params = mapOf(
+            "method" to if (loved) "track.love" else "track.unlove",
+            "artist" to artist,
+            "track" to title,
+            "api_key" to apiKey,
+            "sk" to sessionKey,
+        )
+        postForm(
+            endpoint,
+            params + mapOf(
+                "api_sig" to signature(params, secret),
+                "format" to "json",
+            ),
+        ) != null
+    }
+
+    // ---- The waiting queue (Flow): finished listens and loves
+    // are queued on the device first, oldest first per target,
+    // so listening offline loses nothing. A failed send keeps
+    // its place and stops that target, so the order holds.
+
+    private data class QueuedListen(
+        val artist: String,
+        val title: String,
+        val album: String,
+        val durationSec: Int,
+        val timestampSec: Long,
+        val videoId: String,
+        val thumbnailUrl: String,
+    )
+
+    private data class QueuedLove(
+        val artist: String,
+        val title: String,
+        val loved: Boolean,
+        val videoId: String,
+    )
+
+    private val flushScope =
+        CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private fun clean(value: String): String =
+        value.replace('\t', ' ').replace('\n', ' ')
+
+    /** Signed-in targets, in Flow's flush order. */
+    private fun targets(): List<String> {
+        val out = mutableListOf<String>()
+        if (TubeSettingsStore.lastFmApiKey.isNotBlank() &&
+            TubeSettingsStore.lastFmSecret.isNotBlank() &&
+            TubeSettingsStore.lastFmSession.isNotBlank()
+        ) {
+            out += "lastfm"
+        }
+        if (TubeSettingsStore.libreFmSession.isNotBlank()) {
+            out += "libre"
+        }
+        if (TubeSettingsStore.listenBrainzToken.isNotBlank()) {
+            out += "listenbrainz"
+        }
+        if (TubeSettingsStore.scrobbleWebhook.isNotBlank()) {
+            out += "webhook"
+        }
+        return out
+    }
+
+    private fun pendingListens(target: String): MutableList<QueuedListen> {
+        if (!::sp.isInitialized) return mutableListOf()
+        return sp.getString("listens_" + target, null)
+            ?.split('\n')?.filter { it.isNotBlank() }
+            ?.mapNotNull { line ->
+                val p = line.split('\t')
+                if (p.size < 7) {
+                    null
+                } else {
+                    QueuedListen(
+                        p[0], p[1], p[2],
+                        p[3].toIntOrNull() ?: 0,
+                        p[4].toLongOrNull() ?: 0L,
+                        p[5], p[6],
+                    )
+                }
+            }?.toMutableList() ?: mutableListOf()
+    }
+
+    private fun pendingLoves(target: String): MutableList<QueuedLove> {
+        if (!::sp.isInitialized) return mutableListOf()
+        return sp.getString("loves_" + target, null)
+            ?.split('\n')?.filter { it.isNotBlank() }
+            ?.mapNotNull { line ->
+                val p = line.split('\t')
+                if (p.size < 4) {
+                    null
+                } else {
+                    QueuedLove(p[0], p[1], p[2] == "1", p[3])
+                }
+            }?.toMutableList() ?: mutableListOf()
+    }
+
+    private fun saveListens(target: String, list: List<QueuedListen>) {
+        if (!::sp.isInitialized) return
+        sp.edit().putString(
+            "listens_" + target,
+            list.joinToString("\n") {
+                listOf(
+                    clean(it.artist), clean(it.title),
+                    clean(it.album), it.durationSec.toString(),
+                    it.timestampSec.toString(), clean(it.videoId),
+                    clean(it.thumbnailUrl),
+                ).joinToString("\t")
+            },
+        ).apply()
+    }
+
+    private fun saveLoves(target: String, list: List<QueuedLove>) {
+        if (!::sp.isInitialized) return
+        sp.edit().putString(
+            "loves_" + target,
+            list.joinToString("\n") {
+                listOf(
+                    clean(it.artist), clean(it.title),
+                    if (it.loved) "1" else "0", clean(it.videoId),
+                ).joinToString("\t")
+            },
+        ).apply()
+    }
+
+    /** Queue a finished listen for every signed-in target. */
+    fun enqueueListen(
+        artist: String,
+        title: String,
+        album: String,
+        durationSec: Int,
+        timestampSec: Long,
+        videoId: String,
+        thumbnailUrl: String?,
+    ) {
+        val entry = QueuedListen(
+            artist, title, album, durationSec, timestampSec,
+            videoId, thumbnailUrl.orEmpty(),
+        )
+        targets().forEach { target ->
+            val list = pendingListens(target)
+            list += entry
+            saveListens(target, list)
+        }
+        flushAsync()
+    }
+
+    /**
+     * Mirror a like as a love (Flow): Last.fm, Libre.fm and the
+     * webhook; ListenBrainz needs MusicBrainz ids instead.
+     */
+    fun enqueueLove(
+        artist: String,
+        title: String,
+        loved: Boolean,
+        videoId: String,
+    ) {
+        if (!TubeSettingsStore.scrobbleSendLikes) return
+        val entry = QueuedLove(artist, title, loved, videoId)
+        targets().filter { it != "listenbrainz" }
+            .forEach { target ->
+                val list = pendingLoves(target)
+                list += entry
+                saveLoves(target, list)
+            }
+        flushAsync()
+    }
+
+    /** Signing out drops what is waiting for that service. */
+    fun dropTarget(target: String) {
+        if (!::sp.isInitialized) return
+        sp.edit().remove("listens_" + target)
+            .remove("loves_" + target).apply()
+    }
+
+    fun flushAsync() {
+        flushScope.launch { flush() }
+    }
+
+    /** Send every queued love then listen, oldest first. */
+    suspend fun flush() {
+        for (target in targets()) {
+            val loves = pendingLoves(target)
+            while (loves.isNotEmpty()) {
+                if (!sendLove(target, loves.first())) break
+                loves.removeAt(0)
+                saveLoves(target, loves)
+            }
+            val listens = pendingListens(target)
+            while (listens.isNotEmpty()) {
+                if (!sendListen(target, listens.first())) break
+                listens.removeAt(0)
+                saveListens(target, listens)
+            }
+        }
+    }
+
+    private suspend fun sendLove(
+        target: String,
+        love: QueuedLove,
+    ): Boolean = when (target) {
+        "lastfm" -> audioscrobblerLove(
+            "https://ws.audioscrobbler.com/2.0/",
+            TubeSettingsStore.lastFmApiKey,
+            TubeSettingsStore.lastFmSecret,
+            TubeSettingsStore.lastFmSession,
+            love.artist, love.title, love.loved,
+        )
+        "libre" -> {
+            val key = "f10wf10wf10wf10wf10wf10wf10wf10w"
+            audioscrobblerLove(
+                "https://libre.fm/2.0/", key, key,
+                TubeSettingsStore.libreFmSession,
+                love.artist, love.title, love.loved,
+            )
+        }
+        "webhook" -> webhook(
+            TubeSettingsStore.scrobbleWebhook,
+            love.artist, love.title, "", 0, 0L,
+            love.videoId, null, nowPlaying = false,
+            loved = love.loved,
+        )
+        else -> true
+    }
+
+    private suspend fun sendListen(
+        target: String,
+        entry: QueuedListen,
+    ): Boolean = when (target) {
+        "lastfm" -> audioscrobblerScrobble(
+            "https://ws.audioscrobbler.com/2.0/",
+            TubeSettingsStore.lastFmApiKey,
+            TubeSettingsStore.lastFmSecret,
+            TubeSettingsStore.lastFmSession,
+            entry.artist, entry.title, entry.album,
+            entry.durationSec, entry.timestampSec,
+            nowPlaying = false,
+        )
+        "libre" -> {
+            val key = "f10wf10wf10wf10wf10wf10wf10wf10w"
+            audioscrobblerScrobble(
+                "https://libre.fm/2.0/", key, key,
+                TubeSettingsStore.libreFmSession,
+                entry.artist, entry.title, entry.album,
+                entry.durationSec, entry.timestampSec,
+                nowPlaying = false,
+            )
+        }
+        "listenbrainz" -> listenBrainzSubmit(
+            TubeSettingsStore.listenBrainzToken,
+            entry.artist, entry.title, entry.album,
+            entry.durationSec, entry.timestampSec,
+            nowPlaying = false,
+        )
+        "webhook" -> webhook(
+            TubeSettingsStore.scrobbleWebhook,
+            entry.artist, entry.title, entry.album,
+            entry.durationSec, entry.timestampSec,
+            entry.videoId, entry.thumbnailUrl.ifBlank { null },
+            nowPlaying = false,
+        )
+        else -> true
     }
 }

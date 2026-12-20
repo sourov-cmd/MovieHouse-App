@@ -877,6 +877,7 @@ fun TubeAudioMiniPlayer(
         val s = song ?: return@LaunchedEffect
         scrobbleStartedAt = System.currentTimeMillis()
         scrobbleSent = false
+        TubeScrobble.flushAsync()
         if (!TubeSettingsStore.scrobbleNowPlaying) {
             return@LaunchedEffect
         }
@@ -934,46 +935,12 @@ fun TubeAudioMiniPlayer(
         if (artist.isBlank() || s.title.isBlank()) {
             return@LaunchedEffect
         }
-        val token = TubeSettingsStore.listenBrainzToken
-        if (token.isNotBlank()) {
-            TubeScrobble.listenBrainzSubmit(
-                token, artist, s.title, s.album.orEmpty(),
-                (durationMs / 1000).toInt(),
-                scrobbleStartedAt / 1000, nowPlaying = false,
-            )
-        }
-        val apiKey = TubeSettingsStore.lastFmApiKey
-        val secret = TubeSettingsStore.lastFmSecret
-        val session = TubeSettingsStore.lastFmSession
-        if (apiKey.isNotBlank() && secret.isNotBlank() &&
-            session.isNotBlank()
-        ) {
-            TubeScrobble.audioscrobblerScrobble(
-                "https://ws.audioscrobbler.com/2.0/",
-                apiKey, secret, session, artist, s.title,
-                s.album.orEmpty(), (durationMs / 1000).toInt(),
-                scrobbleStartedAt / 1000, nowPlaying = false,
-            )
-        }
-        val libreSession = TubeSettingsStore.libreFmSession
-        if (libreSession.isNotBlank()) {
-            val key = "f10wf10wf10wf10wf10wf10wf10wf10w"
-            TubeScrobble.audioscrobblerScrobble(
-                "https://libre.fm/2.0/",
-                key, key, libreSession, artist, s.title,
-                s.album.orEmpty(), (durationMs / 1000).toInt(),
-                scrobbleStartedAt / 1000, nowPlaying = false,
-            )
-        }
-        val webhookUrl = TubeSettingsStore.scrobbleWebhook
-        if (webhookUrl.isNotBlank()) {
-            TubeScrobble.webhook(
-                webhookUrl, artist, s.title, s.album.orEmpty(),
-                (durationMs / 1000).toInt(),
-                scrobbleStartedAt / 1000, s.videoId,
-                s.thumbnailUrl, nowPlaying = false,
-            )
-        }
+        // Queued first, then sent (Flow): offline loses nothing.
+        TubeScrobble.enqueueListen(
+            artist, s.title, s.album.orEmpty(),
+            (durationMs / 1000).toInt(),
+            scrobbleStartedAt / 1000, s.videoId, s.thumbnailUrl,
+        )
     }
 
     // A new song: the song before it is written into the recap's ledger

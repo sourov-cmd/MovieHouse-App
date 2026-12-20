@@ -71,6 +71,7 @@ object TubeSettingsStore {
     private val _aiListWarn = mutableStateOf(false)
     private val _aiMusicBlock = mutableStateOf(false)
     private val _scrobbleNowPlaying = mutableStateOf(true)
+    private val _scrobbleSendLikes = mutableStateOf(false)
     private val _listenBrainzToken = mutableStateOf("")
     private val _lastFmApiKey = mutableStateOf("")
     private val _lastFmSecret = mutableStateOf("")
@@ -271,6 +272,10 @@ object TubeSettingsStore {
     /** Services see the song while it plays (Flow's, on). */
     val scrobbleNowPlaying: Boolean
         get() = _scrobbleNowPlaying.value
+
+    /** Likes show as loved tracks (Flow's switch, off). */
+    val scrobbleSendLikes: Boolean
+        get() = _scrobbleSendLikes.value
 
     val listenBrainzToken: String get() = _listenBrainzToken.value
     val lastFmApiKey: String get() = _lastFmApiKey.value
@@ -756,6 +761,8 @@ object TubeSettingsStore {
             sp.getBoolean(K_AI_MUSIC_BLOCK, false)
         _scrobbleNowPlaying.value =
             sp.getBoolean(K_SCROBBLE_NOW_PLAYING, true)
+        _scrobbleSendLikes.value =
+            sp.getBoolean(K_SCROBBLE_SEND_LIKES, false)
         _listenBrainzToken.value =
             sp.getString(K_LISTENBRAINZ_TOKEN, "") ?: ""
         _lastFmApiKey.value =
@@ -1110,6 +1117,13 @@ object TubeSettingsStore {
         _scrobbleNowPlaying.value = on
         if (::sp.isInitialized) {
             sp.edit().putBoolean(K_SCROBBLE_NOW_PLAYING, on).apply()
+        }
+    }
+
+    fun setScrobbleSendLikes(on: Boolean) {
+        _scrobbleSendLikes.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_SCROBBLE_SEND_LIKES, on).apply()
         }
     }
 
@@ -2315,6 +2329,7 @@ object TubeSettingsStore {
     private const val K_AI_LIST_WARN = "ai_list_warn"
     private const val K_AI_MUSIC_BLOCK = "ai_music_block"
     private const val K_SCROBBLE_NOW_PLAYING = "scrobble_now_playing"
+    private const val K_SCROBBLE_SEND_LIKES = "scrobble_send_likes"
     private const val K_LISTENBRAINZ_TOKEN = "listenbrainz_token"
     private const val K_LASTFM_API_KEY = "lastfm_api_key"
     private const val K_LASTFM_SECRET = "lastfm_secret"

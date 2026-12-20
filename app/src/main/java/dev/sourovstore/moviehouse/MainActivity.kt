@@ -535,6 +535,8 @@ class MainActivity : FragmentActivity() {
         // own preferences, so the screens read the saved values.
         TubeSettingsStore.init(applicationContext)
         TubeAiList.init(applicationContext)
+        dev.sourovstore.moviehouse.data.TubeScrobble
+            .init(applicationContext)
         // MH Tube's animated artwork (Music re-audit): the kept
         // album-loop / Canvas answers, so each album is asked once.
         TubeAnimatedArtwork.init(applicationContext)

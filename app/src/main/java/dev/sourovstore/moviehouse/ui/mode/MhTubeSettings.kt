@@ -241,6 +241,7 @@ fun TubeSettingsScreen(
     var aiReportNameOpen by rememberSaveable { mutableStateOf(false) }
     var aiSourceOpen by rememberSaveable { mutableStateOf(false) }
     var aiHiddenOpen by rememberSaveable { mutableStateOf(false) }
+    var scrobbleSignOut by rememberSaveable { mutableStateOf("") }
     var aiListTick by rememberSaveable { mutableStateOf(0) }
     val page = TubeSettingsPage.entries.firstOrNull { it.name == pageName }
         ?: TubeSettingsPage.INDEX
@@ -581,6 +582,15 @@ fun TubeSettingsScreen(
                         TubeSettingsStore.setScrobbleNowPlaying(it)
                     },
                 )
+                TubeSettingsSwitchRow(
+                    title = "Love liked songs",
+                    body = "Likes show as loved tracks on " +
+                        "Last.fm and Libre.fm",
+                    checked = TubeSettingsStore.scrobbleSendLikes,
+                    onChange = {
+                        TubeSettingsStore.setScrobbleSendLikes(it)
+                    },
+                )
                 TubeSettingsNavRow(
                     title = "ListenBrainz",
                     body = if (
@@ -590,7 +600,15 @@ fun TubeSettingsScreen(
                     } else {
                         "Signed in"
                     },
-                    onTap = { listenBrainzOpen = true },
+                    onTap = {
+                        if (TubeSettingsStore.listenBrainzToken
+                                .isBlank()
+                        ) {
+                            listenBrainzOpen = true
+                        } else {
+                            scrobbleSignOut = "ListenBrainz"
+                        }
+                    },
                 )
                 TubeSettingsNavRow(
                     title = "Last.fm",
@@ -606,7 +624,11 @@ fun TubeSettingsScreen(
                         "Signed in"
                     },
                     onTap = {
-                        if (TubeSettingsStore.lastFmApiKey
+                        if (TubeSettingsStore.lastFmSession
+                                .isNotBlank()
+                        ) {
+                            scrobbleSignOut = "Last.fm"
+                        } else if (TubeSettingsStore.lastFmApiKey
                                 .isBlank()
                         ) {
                             lastFmKeysOpen = true
@@ -624,12 +646,28 @@ fun TubeSettingsScreen(
                     } else {
                         "Signed in"
                     },
-                    onTap = { libreFmOpen = true },
+                    onTap = {
+                        if (TubeSettingsStore.libreFmSession
+                                .isBlank()
+                        ) {
+                            libreFmOpen = true
+                        } else {
+                            scrobbleSignOut = "Libre.fm"
+                        }
+                    },
                 )
                 TubeSettingsNavRow(
                     title = "Add webhook",
                     body = "Send listens to your own server or app",
-                    onTap = { webhookOpen = true },
+                    onTap = {
+                        if (TubeSettingsStore.scrobbleWebhook
+                                .isBlank()
+                        ) {
+                            webhookOpen = true
+                        } else {
+                            scrobbleSignOut = "webhook"
+                        }
+                    },
                 )
                 TubeSettingsNavRow(
                     title = "Use your own API key",
@@ -2315,6 +2353,78 @@ fun TubeSettingsScreen(
             dismissButton = {
                 TextButton(
                     onClick = { aiReportNameOpen = false },
+                ) {
+                    Text("Cancel", color = MhTextPrimary)
+                }
+            },
+        )
+    }
+    if (scrobbleSignOut.isNotEmpty()) {
+        val service = scrobbleSignOut
+        AlertDialog(
+            onDismissRequest = { scrobbleSignOut = "" },
+            containerColor = MhCard,
+            title = {
+                Text(
+                    if (service == "webhook") {
+                        "Remove webhook?"
+                    } else {
+                        "Sign out of " + service + "?"
+                    },
+                    color = MhTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    "Listens waiting to be sent are dropped.",
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        when (service) {
+                            "ListenBrainz" -> {
+                                TubeSettingsStore
+                                    .setListenBrainzToken("")
+                                TubeScrobble
+                                    .dropTarget("listenbrainz")
+                            }
+                            "Last.fm" -> {
+                                TubeSettingsStore
+                                    .setLastFmSession("")
+                                TubeScrobble.dropTarget("lastfm")
+                            }
+                            "Libre.fm" -> {
+                                TubeSettingsStore
+                                    .setLibreFmSession("")
+                                TubeScrobble.dropTarget("libre")
+                            }
+                            else -> {
+                                TubeSettingsStore
+                                    .setScrobbleWebhook("")
+                                TubeScrobble
+                                    .dropTarget("webhook")
+                            }
+                        }
+                        scrobbleSignOut = ""
+                    },
+                ) {
+                    Text(
+                        if (service == "webhook") {
+                            "Remove"
+                        } else {
+                            "Sign out"
+                        },
+                        color = MhTextPrimary,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { scrobbleSignOut = "" },
                 ) {
                     Text("Cancel", color = MhTextPrimary)
                 }
