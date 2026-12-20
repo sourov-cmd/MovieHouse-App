@@ -150,6 +150,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
     implementation(libs.androidx.palette)
+    implementation(libs.compose.reorderable)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     // "Sign in on TV" (2026-10-05): the camera reads the TV's QR code inside the app.

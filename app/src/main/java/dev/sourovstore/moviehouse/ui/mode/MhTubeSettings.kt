@@ -26,6 +26,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -39,6 +43,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Forward10
@@ -51,6 +57,10 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
@@ -62,6 +72,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,7 +85,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
@@ -2264,190 +2278,257 @@ private fun tubeMiniBarButtonIcon(button: String) =
 
 /**
  * The music mini player's buttons, as Flow stands the sheet: a
- * preview bar at the top, the ones in use first in their order,
- * the rest switched on below, up to three. Own code; order moves
- * by the arrows here (Flow drags — named gap).
+ * preview bar at the top, the ones in use dragged into order by
+ * their handle, the rest switched on below, up to three. Measures
+ * are Flow's (preview 64dp tall, 32dp corner, 44dp cover, 40dp
+ * button circles, rows 12dp corner with 12/10 padding, 2dp gaps,
+ * 12dp spacer, header 16dp sides and 6dp below, divider at 0.2);
+ * colours are the brand's. Own code.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TubeMiniButtonsDialog(
     chosen: List<String>,
     onChange: (List<String>) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
+    // Filled at once, as Flow does, so rows do not sit above the
+    // one the list anchors on.
+    val order = remember {
+        mutableStateListOf<String>().apply { addAll(chosen) }
+    }
+    LaunchedEffect(chosen) {
+        if (order.toList() != chosen) {
+            order.clear()
+            order.addAll(chosen)
+        }
+    }
+    val listState = rememberLazyListState()
+    val reorderState =
+        sh.calvin.reorderable.rememberReorderableLazyListState(
+            listState,
+        ) { from, to ->
+            val fromIndex = order.indexOfFirst {
+                "on:$it" == from.key
+            }
+            val toIndex = order.indexOfFirst { "on:$it" == to.key }
+            if (fromIndex >= 0 && toIndex >= 0) {
+                order.add(toIndex, order.removeAt(fromIndex))
+                haptics.performHapticFeedback(
+                    HapticFeedbackType.SegmentFrequentTick,
+                )
+            }
+        }
+    LaunchedEffect(reorderState.isAnyItemDragging) {
+        if (!reorderState.isAnyItemDragging &&
+            order.toList() != chosen
+        ) {
+            onChange(order.toList())
+        }
+    }
     val unused = TubeSettingsStore.MINI_BAR_BUTTONS
-        .filter { it !in chosen }
-    AlertDialog(
+        .filter { it !in order }
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+        ),
         containerColor = MhCard,
-        title = {
-            Column {
+    ) {
+        // Flow's sheet header: title, subtitle, close, divider.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
                 Text(
                     "Buttons",
                     color = MhTextPrimary,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
                     "Up to three, in the order you set; " +
                         "wide screens add Previous",
                     color = MhTextSecondary,
-                    fontSize = 13.sp,
+                    fontSize = 11.sp,
                 )
             }
-        },
-        text = {
-            Column {
-                // The bar as it will look.
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MhBg)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(MhTubeAccent),
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = "Close",
+                    tint = MhTextPrimary,
+                )
+            }
+        }
+        HorizontalDivider(
+            color = MhTextSecondary.copy(alpha = 0.2f),
+        )
+        // The bar as it will look.
+        Row(
+            Modifier
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(RoundedCornerShape(32.dp))
+                .background(MhBg)
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(MhTubeAccent),
+            )
+            Box(Modifier.weight(1f)) {
+                if (order.isEmpty()) {
+                    Text(
+                        "No buttons",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
                     )
-                    Spacer(Modifier.weight(1f))
-                    if (chosen.isEmpty()) {
-                        Text(
-                            "No buttons",
-                            color = MhTextSecondary,
-                            fontSize = 14.sp,
-                        )
-                    }
-                    chosen.forEach { button ->
-                        Box(
-                            Modifier.size(40.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                tubeMiniBarButtonIcon(button),
-                                contentDescription =
-                                    tubeMiniBarButtonLabel(button),
-                                tint = MhTextPrimary,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                    }
                 }
-                Spacer(Modifier.height(12.dp))
-                LazyColumn(
-                    Modifier.heightIn(max = 420.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+            }
+            order.forEach { button ->
+                val filled = button == "PLAY_PAUSE"
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (filled) MhTubeAccent else MhBg,
+                        ),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    items(chosen) { button ->
-                        val index = chosen.indexOf(button)
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MhBg)
-                                .padding(
-                                    horizontal = 12.dp, vertical = 6.dp,
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                tubeMiniBarButtonIcon(button),
-                                contentDescription = null,
-                                tint = MhTextSecondary,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                tubeMiniBarButtonLabel(button),
-                                color = MhTextPrimary,
-                                fontSize = 16.sp,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                onClick = {
-                                    val moved = chosen.toMutableList()
-                                    moved.removeAt(index)
-                                    moved.add(index - 1, button)
-                                    onChange(moved)
-                                },
-                                enabled = index > 0,
-                            ) {
-                                Icon(
-                                    Icons.Filled.KeyboardArrowUp,
-                                    contentDescription = "Move up",
-                                    tint = MhTextSecondary,
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    val moved = chosen.toMutableList()
-                                    moved.removeAt(index)
-                                    moved.add(index + 1, button)
-                                    onChange(moved)
-                                },
-                                enabled = index < chosen.lastIndex,
-                            ) {
-                                Icon(
-                                    Icons.Filled.KeyboardArrowDown,
-                                    contentDescription = "Move down",
-                                    tint = MhTextSecondary,
-                                )
-                            }
-                            Switch(
-                                checked = true,
-                                onCheckedChange = {
-                                    onChange(chosen - button)
-                                },
-                            )
-                        }
-                    }
-                    items(unused) { button ->
-                        val enabled = chosen.size <
-                            TubeSettingsStore.MAX_MINI_BAR_BUTTONS
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MhBg)
-                                .padding(
-                                    horizontal = 12.dp, vertical = 6.dp,
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                tubeMiniBarButtonIcon(button),
-                                contentDescription = null,
-                                tint = MhTextSecondary,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                tubeMiniBarButtonLabel(button),
-                                color = if (enabled) {
-                                    MhTextPrimary
-                                } else {
-                                    MhTextSecondary
-                                },
-                                fontSize = 16.sp,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Switch(
-                                checked = false,
-                                onCheckedChange = {
-                                    onChange(chosen + button)
-                                },
-                                enabled = enabled,
-                            )
-                        }
-                    }
+                    Icon(
+                        tubeMiniBarButtonIcon(button),
+                        contentDescription =
+                            tubeMiniBarButtonLabel(button),
+                        tint = if (filled) {
+                            Color.White
+                        } else {
+                            MhTextSecondary
+                        },
+                        modifier = Modifier.size(24.dp),
+                    )
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Done", color = MhTubeAccent)
+        }
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                bottom = WindowInsets.navigationBars
+                    .asPaddingValues()
+                    .calculateBottomPadding() + 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            items(order.toList(), key = { "on:$it" }) { button ->
+                sh.calvin.reorderable.ReorderableItem(
+                    reorderState,
+                    key = "on:$button",
+                ) {
+                    TubeMiniButtonRow(
+                        button = button,
+                        checked = true,
+                        enabled = true,
+                        onCheckedChange = {
+                            onChange(order.toList() - button)
+                        },
+                        handle = Modifier.draggableHandle(),
+                    )
+                }
             }
-        },
-    )
+            item(key = "spacer") { Spacer(Modifier.height(12.dp)) }
+            items(unused, key = { "off:$it" }) { button ->
+                TubeMiniButtonRow(
+                    button = button,
+                    checked = false,
+                    enabled = order.size <
+                        TubeSettingsStore.MAX_MINI_BAR_BUTTONS,
+                    onCheckedChange = {
+                        onChange(order.toList() + button)
+                    },
+                    handle = null,
+                )
+            }
+        }
+    }
+}
+
+/** One row of the mini-bar buttons sheet, Flow's row measures. */
+@Composable
+private fun TubeMiniButtonRow(
+    button: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    handle: Modifier?,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MhBg)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (handle != null) {
+            Icon(
+                Icons.Rounded.DragIndicator,
+                contentDescription = null,
+                tint = MhTextSecondary,
+                modifier = handle,
+            )
+        }
+        Icon(
+            tubeMiniBarButtonIcon(button),
+            contentDescription = null,
+            tint = MhTextSecondary,
+        )
+        Text(
+            tubeMiniBarButtonLabel(button),
+            color = if (enabled || checked) {
+                MhTextPrimary
+            } else {
+                MhTextSecondary
+            },
+            fontSize = 16.sp,
+            modifier = Modifier.weight(1f),
+        )
+        // Flow's switch: check on the thumb when on, cross when off.
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+            thumbContent = {
+                Icon(
+                    if (checked) {
+                        Icons.Rounded.Check
+                    } else {
+                        Icons.Rounded.Close
+                    },
+                    contentDescription = null,
+                    modifier = Modifier.size(
+                        SwitchDefaults.IconSize,
+                    ),
+                )
+            },
+        )
+    }
 }
 
 @Composable
