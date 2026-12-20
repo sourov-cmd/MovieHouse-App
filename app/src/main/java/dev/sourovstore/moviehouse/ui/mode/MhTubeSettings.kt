@@ -929,6 +929,21 @@ fun TubeSettingsScreen(
                         onDismiss = { miniButtonsOpen = false },
                     )
                 }
+                TubeSettingsChoiceRow(
+                    title = "Tap the cover",
+                    body = "What a tap on the music mini player's " +
+                        "cover does.",
+                    options = TubeSettingsStore.MINI_COVER_TAP_OPTIONS,
+                    selected = TubeSettingsStore.miniCoverTap,
+                    onPick = { TubeSettingsStore.setMiniCoverTap(it) },
+                )
+                TubeSettingsChoiceRow(
+                    title = "Long press",
+                    body = "What holding the music mini player does.",
+                    options = TubeSettingsStore.MINI_LONG_PRESS_OPTIONS,
+                    selected = TubeSettingsStore.miniLongPress,
+                    onPick = { TubeSettingsStore.setMiniLongPress(it) },
+                )
                 TubeSettingsSwitchRow(
                     title = "Mini player skip controls",
                     body = "Skip back and forward 10 seconds along the foot " +

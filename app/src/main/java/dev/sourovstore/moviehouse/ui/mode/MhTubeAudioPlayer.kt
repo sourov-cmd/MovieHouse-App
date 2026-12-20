@@ -2,7 +2,9 @@ package dev.sourovstore.moviehouse.ui.mode
 
 import android.app.Activity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import android.view.SurfaceView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -224,6 +226,7 @@ private class TubeCrossfadeRun {
  * skin. Both are this phone's keeps only — no YouTube account stands
  * behind either, and neither pretends otherwise.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TubeAudioMiniPlayer(
     song: TubeSong?,
@@ -1124,7 +1127,17 @@ fun TubeAudioMiniPlayer(
                     .size(48.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(MhBg)
-                    .clickable { fullOpen = true },
+                    // Flow: the cover tap is the viewer's pick —
+                    // open the player, or play and pause.
+                    .clickable {
+                        if (TubeSettingsStore.miniCoverTap ==
+                            TubeSettingsStore.MINI_COVER_TAP_PLAY
+                        ) {
+                            togglePlayPause()
+                        } else {
+                            fullOpen = true
+                        }
+                    },
             ) {
                 if (!s.thumbnailUrl.isNullOrBlank()) {
                     AsyncImage(
@@ -1136,7 +1149,31 @@ fun TubeAudioMiniPlayer(
                 }
             }
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f).clickable { fullOpen = true }) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    // Flow: holding the mini player is the viewer's
+                    // pick — nothing, options, like, or the queue.
+                    .combinedClickable(
+                        onClick = { fullOpen = true },
+                        onLongClick = {
+                            when (TubeSettingsStore.miniLongPress) {
+                                TubeSettingsStore
+                                    .MINI_LONG_PRESS_LIKE ->
+                                    TubeMusicSaveStore.toggleLiked(s)
+                                TubeSettingsStore
+                                    .MINI_LONG_PRESS_QUEUE -> {
+                                    fullOpenQueue = true
+                                    fullOpen = true
+                                }
+                                TubeSettingsStore
+                                    .MINI_LONG_PRESS_OPTIONS_PICK ->
+                                    saveOpen = true
+                                else -> Unit
+                            }
+                        },
+                    ),
+            ) {
                 Text(
                     text = if (songError) "Could not play this song" else s.title,
                     color = MhTextPrimary,

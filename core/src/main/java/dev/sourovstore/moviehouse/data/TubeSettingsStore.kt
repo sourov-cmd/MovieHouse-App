@@ -167,6 +167,8 @@ object TubeSettingsStore {
     private val _transcriptLanguage = mutableStateOf("")
     private val _miniBarButtons =
         mutableStateOf(listOf("PLAY_PAUSE", "NEXT"))
+    private val _miniCoverTap = mutableStateOf(MINI_COVER_TAP_OPEN)
+    private val _miniLongPress = mutableStateOf(MINI_LONG_PRESS_NOTHING)
     private val _showHistoryShelf = mutableStateOf(true)
     private val _showPlaylistsShelf = mutableStateOf(true)
     private val _showWatchLaterShelf = mutableStateOf(true)
@@ -436,6 +438,12 @@ object TubeSettingsStore {
      */
     val miniBarButtons: List<String>
         get() = _miniBarButtons.value
+
+    /** What a tap on the music mini player's cover does (Flow). */
+    val miniCoverTap: String get() = _miniCoverTap.value
+
+    /** What holding the music mini player does (Flow). */
+    val miniLongPress: String get() = _miniLongPress.value
 
     /** Library shelves shown or hidden (Flow's library settings). */
     val showHistoryShelf: Boolean get() = _showHistoryShelf.value
@@ -878,6 +886,12 @@ object TubeSettingsStore {
         _miniBarButtons.value = parseMiniBarButtons(
             sp.getString(K_MINI_BAR_BUTTONS, null),
         )
+        _miniCoverTap.value = sp.getString(K_MINI_COVER_TAP, null)
+            ?.takeIf { it in MINI_COVER_TAP_OPTIONS }
+            ?: MINI_COVER_TAP_OPEN
+        _miniLongPress.value = sp.getString(K_MINI_LONG_PRESS, null)
+            ?.takeIf { it in MINI_LONG_PRESS_OPTIONS }
+            ?: MINI_LONG_PRESS_NOTHING
         _showHistoryShelf.value = sp.getBoolean(K_SHELF_HISTORY, true)
         _showPlaylistsShelf.value = sp.getBoolean(K_SHELF_PLAYLISTS, true)
         _showWatchLaterShelf.value = sp.getBoolean(K_SHELF_WATCH_LATER, true)
@@ -1387,6 +1401,22 @@ object TubeSettingsStore {
             sp.edit().putString(
                 K_MINI_BAR_BUTTONS, kept.joinToString(","),
             ).apply()
+        }
+    }
+
+    fun setMiniCoverTap(tap: String) {
+        if (tap !in MINI_COVER_TAP_OPTIONS) return
+        _miniCoverTap.value = tap
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_MINI_COVER_TAP, tap).apply()
+        }
+    }
+
+    fun setMiniLongPress(press: String) {
+        if (press !in MINI_LONG_PRESS_OPTIONS) return
+        _miniLongPress.value = press
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_MINI_LONG_PRESS, press).apply()
         }
     }
 
@@ -2102,6 +2132,21 @@ object TubeSettingsStore {
         "music_sleep_timer_button"
     private const val K_TRANSCRIPT_LANGUAGE = "transcript_language"
     private const val K_MINI_BAR_BUTTONS = "mini_bar_buttons"
+    private const val K_MINI_COVER_TAP = "mini_cover_tap"
+    private const val K_MINI_LONG_PRESS = "mini_long_press"
+
+    const val MINI_COVER_TAP_OPEN = "Open player"
+    const val MINI_COVER_TAP_PLAY = "Play or pause"
+    val MINI_COVER_TAP_OPTIONS =
+        listOf(MINI_COVER_TAP_OPEN, MINI_COVER_TAP_PLAY)
+    const val MINI_LONG_PRESS_NOTHING = "Nothing"
+    const val MINI_LONG_PRESS_OPTIONS_PICK = "Options"
+    const val MINI_LONG_PRESS_LIKE = "Like"
+    const val MINI_LONG_PRESS_QUEUE = "Queue"
+    val MINI_LONG_PRESS_OPTIONS = listOf(
+        MINI_LONG_PRESS_NOTHING, MINI_LONG_PRESS_OPTIONS_PICK,
+        MINI_LONG_PRESS_LIKE, MINI_LONG_PRESS_QUEUE,
+    )
 
     /** Flow's thirteen mini-bar buttons, in its list order. */
     val MINI_BAR_BUTTONS = listOf(
