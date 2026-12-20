@@ -123,6 +123,7 @@ import dev.sourovstore.moviehouse.ui.mode.TubeSyncScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeRecognitionScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeShortsMemory
 import dev.sourovstore.moviehouse.ui.mode.TubeWatchScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeSearchMemory
 import dev.sourovstore.moviehouse.ui.mode.MySpaceScreen
 import dev.sourovstore.moviehouse.ui.music.MusicScreen
 import dev.sourovstore.moviehouse.ui.nav.BottomBar
@@ -1284,6 +1285,19 @@ class MainActivity : FragmentActivity() {
                         onOpenChannel = { id, name -> push(Screen.MhTubeChannel(id, name)) },
                         onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
                         onOpenEqualizer = { push(Screen.MhTubeEqualizer) },
+                        onOpenSearch = { query ->
+                            // Flow's hashtag door: back to the shell,
+                            // which stands on Search with these words.
+                            TubeSearchMemory.pendingQuery = query
+                            if (stack.any { it == Screen.MhTubeShell }) {
+                                while (stack.last() != Screen.MhTubeShell) {
+                                    screenState.removeState(navKey(stack.last()))
+                                    stack.removeAt(stack.lastIndex)
+                                }
+                            } else {
+                                replace(Screen.MhTubeShell)
+                            }
+                        },
                         onPlayAsShort = { video ->
                             // Flow closes the player and opens the
                             // reel at this video; here every watch

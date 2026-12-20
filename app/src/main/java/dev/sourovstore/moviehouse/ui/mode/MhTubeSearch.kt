@@ -557,6 +557,12 @@ fun TubeSearchScreen(
     // Typeahead, debounced a little: the suggest host is a light call, so
     // it waits less than a search would. An answer for words already typed
     // past is thrown away, never shown under the new words.
+    // A hashtag tap elsewhere asked for these words (Flow).
+    LaunchedEffect(TubeSearchMemory.pendingQuery) {
+        val want = TubeSearchMemory.pendingQuery ?: return@LaunchedEffect
+        TubeSearchMemory.pendingQuery = null
+        submit(want)
+    }
     LaunchedEffect(query, panelOpen) {
         val q = query.trim()
         if (!panelOpen || q.length < 2) {
@@ -2757,6 +2763,13 @@ private fun TubeSearchCorrectionRow(
 }
 
 internal object TubeSearchMemory {
+    /**
+     * A search asked for from elsewhere (a description hashtag,
+     * Flow's openSearch): the shell opens Search and the page runs
+     * these words once, then clears them.
+     */
+    var pendingQuery by mutableStateOf<String?>(null)
+
     var query: String = ""
         private set
     var items: List<TubeFeedItem> = emptyList()

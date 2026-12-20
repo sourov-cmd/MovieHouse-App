@@ -488,6 +488,8 @@ data class TubePlayback(
     val description: String = "",
     /** The video's category (`playerMicroformatRenderer.category`). */
     val category: String? = null,
+    /** The video's own tags (`videoDetails.keywords`, Flow's Tags). */
+    val tags: List<String> = emptyList(),
     // The answer's `playerConfig.audioConfig` loudness fields, as
     // Flow reads them for Normalize volume; all null when absent.
     val audioLoudnessDb: Double? = null,
@@ -712,6 +714,9 @@ data class TubeWatchNext(
      *  (Flow's description sheet); empty/null when unsent. */
     val descriptionFactoids: List<TubeDescriptionFactoid> = emptyList(),
     val descriptionChannel: TubeDescriptionChannel? = null,
+    /** The description's Music section and disclosure (Flow). */
+    val descriptionMusic: TubeDescriptionMusic? = null,
+    val descriptionDisclosure: TubeDescriptionDisclosure? = null,
 )
 
 /** One figure above the description, as the server worded it. */
@@ -727,6 +732,32 @@ data class TubeDescriptionChannel(
     val avatarUrl: String,
     val channelId: String,
     val links: List<TubeDescriptionLink> = emptyList(),
+)
+
+/** A song the video uses, as the Music section credits it (Flow). */
+data class TubeDescriptionSong(
+    val title: String,
+    val artist: String,
+    val album: String? = null,
+    val thumbnailUrl: String? = null,
+    /** Where a tap goes, when the card names a destination at all. */
+    val videoId: String? = null,
+    val channelId: String? = null,
+    val playlistId: String? = null,
+    val url: String? = null,
+)
+
+/** The Music section: its title as the server words it, and its songs. */
+data class TubeDescriptionMusic(
+    val title: String?,
+    val songs: List<TubeDescriptionSong>,
+)
+
+/** The "How this was made" disclosure, in the server's own words. */
+data class TubeDescriptionDisclosure(
+    val title: String?,
+    val header: String?,
+    val body: String?,
 )
 
 /** One chapter of a video: where it starts, and its frame if served. */

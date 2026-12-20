@@ -1357,6 +1357,9 @@ object TubeClient {
             description = details.str("shortDescription") ?: "",
             category = root.obj("microformat")
                 ?.obj("playerMicroformatRenderer")?.str("category"),
+            tags = details.arr("keywords").orEmpty()
+                .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+                .filter { it.isNotBlank() },
             audioLoudnessDb = root.obj("playerConfig")?.obj("audioConfig")
                 ?.dbl("loudnessDb"),
             audioPerceptualLoudnessDb = root.obj("playerConfig")
@@ -1488,6 +1491,78 @@ object TubeClient {
                             },
                     )
                 },
+            descriptionMusic = descriptionMusic(root),
+            descriptionDisclosure = descriptionDisclosure(root),
+        )
+    }
+
+    /**
+     * The description's Music section (Flow): the panel's card list
+     * of attributed items under the server's own title. A card opens
+     * only when it names a destination; most carry none and stay
+     * plain credits.
+     */
+    private fun descriptionMusic(root: JsonObject): TubeDescriptionMusic? {
+        val list = descriptionItems(root).firstNotNullOfOrNull {
+            it.obj("horizontalCardListRenderer")
+        } ?: return null
+        val songs = list.arr("cards").orEmpty().mapNotNull { entry ->
+            val card = (entry as? JsonObject)
+                ?.obj("videoAttributeViewModel") ?: return@mapNotNull null
+            val title = card.obj("title")?.text()
+                ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val command = card.obj("onTap")?.obj("innertubeCommand")
+            val browseId = command?.obj("browseEndpoint")?.str("browseId")
+            TubeDescriptionSong(
+                title = title,
+                artist = card.obj("subtitle")?.text().orEmpty(),
+                album = card.obj("secondarySubtitle")?.text()
+                    ?.takeIf { it.isNotBlank() },
+                thumbnailUrl = card.obj("image")?.let { image ->
+                    image.bestThumb()
+                        ?: image.arr("sources").orEmpty()
+                            .mapNotNull { it as? JsonObject }
+                            .maxByOrNull { it.int("width") ?: 0 }
+                            ?.str("url")
+                        ?: image.str("url")
+                }?.takeIf { it.isNotBlank() },
+                videoId = command?.obj("watchEndpoint")?.str("videoId"),
+                channelId = browseId?.takeIf { it.startsWith("UC") },
+                playlistId = command?.obj("watchEndpoint")?.str("playlistId")
+                    ?: browseId?.removePrefix("VL")
+                        ?.takeIf { browseId.startsWith("VL") },
+                url = command?.obj("urlEndpoint")?.str("url")
+                    ?.let { unwrapRedirect(it) },
+            )
+        }
+        if (songs.isEmpty()) return null
+        return TubeDescriptionMusic(
+            title = list.obj("header")?.obj("richListHeaderRenderer")
+                ?.obj("title")?.text()?.takeIf { it.isNotBlank() },
+            songs = songs,
+        )
+    }
+
+    /**
+     * The "How this was made" disclosure (Flow): an altered,
+     * synthetic or auto-dubbed content notice, server-worded.
+     */
+    private fun descriptionDisclosure(
+        root: JsonObject,
+    ): TubeDescriptionDisclosure? {
+        val section = descriptionItems(root).firstNotNullOfOrNull {
+            it.obj("howThisWasMadeSectionViewModel")
+        } ?: return null
+        val header = section.obj("bodyHeader")?.text()
+            ?.takeIf { it.isNotBlank() }
+        val body = section.obj("bodyText")?.text()
+            ?.takeIf { it.isNotBlank() }
+        if (header == null && body == null) return null
+        return TubeDescriptionDisclosure(
+            title = section.obj("sectionTitle")?.text()
+                ?.takeIf { it.isNotBlank() },
+            header = header,
+            body = body,
         )
     }
 

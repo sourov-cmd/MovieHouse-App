@@ -87,6 +87,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.rounded.Check
@@ -223,7 +224,9 @@ import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeComment
 import dev.sourovstore.moviehouse.data.TubeCommentSortOption
 import dev.sourovstore.moviehouse.data.TubeDescriptionChannel
+import dev.sourovstore.moviehouse.data.TubeDescriptionDisclosure
 import dev.sourovstore.moviehouse.data.TubeDescriptionFactoid
+import dev.sourovstore.moviehouse.data.TubeDescriptionMusic
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeEqStore
 import dev.sourovstore.moviehouse.data.TubeFeedItem
@@ -412,6 +415,7 @@ fun TubeWatchScreen(
     onOpenPlaylist: (playlistId: String, title: String) -> Unit = { _, _ -> },
     onOpenEqualizer: () -> Unit = {},
     onPlayAsShort: (TubeVideo) -> Unit = {},
+    onOpenSearch: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -461,6 +465,12 @@ fun TubeWatchScreen(
     }
     var descChannel by remember(videoId) {
         mutableStateOf<TubeDescriptionChannel?>(null)
+    }
+    var descMusic by remember(videoId) {
+        mutableStateOf<TubeDescriptionMusic?>(null)
+    }
+    var descDisclosure by remember(videoId) {
+        mutableStateOf<TubeDescriptionDisclosure?>(null)
     }
     var dislikeCount by remember(videoId) { mutableStateOf<Long?>(null) }
     var comments by remember(videoId) { mutableStateOf<List<TubeComment>>(emptyList()) }
@@ -783,6 +793,8 @@ fun TubeWatchScreen(
         nextSubscriberText = next?.subscriberText
         descFactoids = next?.descriptionFactoids.orEmpty()
         descChannel = next?.descriptionChannel
+        descMusic = next?.descriptionMusic
+        descDisclosure = next?.descriptionDisclosure
         commentsJob?.cancel()
         commentsGeneration++
         comments = emptyList()
@@ -2080,6 +2092,38 @@ fun TubeWatchScreen(
             likeCountText = likeCountText,
             factoids = descFactoids,
             descChannel = descChannel,
+            descMusic = descMusic,
+            descDisclosure = descDisclosure,
+            chapterCount = chapters.size,
+            onChaptersClick = if (chapters.isEmpty()) null else {
+                {
+                    closeTubeSheets()
+                    chaptersOpen = true
+                }
+            },
+            noteText = TubeNoteStore.noteFor(TubeNoteKind.VIDEO, videoId)?.text,
+            onEditNote = {
+                descriptionOpen = false
+                noteOpen = true
+            },
+            tags = (listOfNotNull(playback?.category) +
+                playback?.tags.orEmpty()).distinct(),
+            onHashtagClick = { tag ->
+                descriptionOpen = false
+                onOpenSearch("#$tag")
+            },
+            onOpenSongVideo = { id, title ->
+                descriptionOpen = false
+                onOpenVideo(id, title)
+            },
+            onOpenSongChannel = { id, name ->
+                descriptionOpen = false
+                onOpenChannel(id, name)
+            },
+            onOpenSongPlaylist = { id, title ->
+                descriptionOpen = false
+                onOpenPlaylist(id, title)
+            },
             onOpenDescChannel = { id, name ->
                 descriptionOpen = false
                 onOpenChannel(id, name)
@@ -8591,6 +8635,42 @@ private fun TubeFullscreenDrawer(
     androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
 )
 @Composable
+/** Flow's description section row: title, subtitle, chevron. */
+@Composable
+private fun TubeDescriptionSectionRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MhCard)
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = subtitle,
+                color = MhTextSecondary,
+                fontSize = 12.sp,
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MhTextSecondary,
+        )
+    }
+}
+
 private fun TubeDescriptionSheet(
     title: String,
     viewsText: String?,
@@ -8599,6 +8679,17 @@ private fun TubeDescriptionSheet(
     factoids: List<TubeDescriptionFactoid>,
     descChannel: TubeDescriptionChannel?,
     onOpenDescChannel: (String, String) -> Unit,
+    descMusic: TubeDescriptionMusic? = null,
+    descDisclosure: TubeDescriptionDisclosure? = null,
+    chapterCount: Int = 0,
+    onChaptersClick: (() -> Unit)? = null,
+    noteText: String? = null,
+    onEditNote: (() -> Unit)? = null,
+    tags: List<String> = emptyList(),
+    onHashtagClick: ((String) -> Unit)? = null,
+    onOpenSongVideo: (String, String) -> Unit = { _, _ -> },
+    onOpenSongChannel: (String, String) -> Unit = { _, _ -> },
+    onOpenSongPlaylist: (String, String) -> Unit = { _, _ -> },
     description: String,
     inFullscreenPanel: Boolean,
     inPane: Boolean = false,
@@ -8862,20 +8953,278 @@ private fun TubeDescriptionSheet(
                                 color = MhTubeAccent,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
-                                modifier = Modifier.clip(CircleShape)
-                                    .clickable {
+                                modifier = if (onHashtagClick == null) {
+                                    Modifier
+                                } else {
+                                    Modifier.clip(CircleShape).clickable {
+                                        onHashtagClick(tag.removePrefix("#"))
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                // Flow's Music section: the songs the video
+                // credits, label over cards, 8dp between, song row
+                // 12dp padding, 56dp artwork with 8dp corners.
+                descMusic?.let { music ->
+                    Spacer(Modifier.height(16.dp))
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = music.title ?: "Music",
+                            color = MhTextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        music.songs.forEach { song ->
+                            val openSong: (() -> Unit)? = when {
+                                song.videoId != null -> {
+                                    { onOpenSongVideo(song.videoId, song.title) }
+                                }
+                                song.channelId != null -> {
+                                    { onOpenSongChannel(song.channelId, song.artist) }
+                                }
+                                song.playlistId != null -> {
+                                    { onOpenSongPlaylist(song.playlistId, song.title) }
+                                }
+                                song.url != null -> {
+                                    {
                                         runCatching {
                                             context.startActivity(
                                                 Intent(
                                                     Intent.ACTION_VIEW,
-                                                    android.net.Uri.parse(
-                                                        "https://www.youtube.com/hashtag/" +
-                                                            tag.removePrefix("#"),
-                                                    ),
+                                                    android.net.Uri.parse(song.url),
                                                 ),
                                             )
                                         }
+                                        Unit
+                                    }
+                                }
+                                else -> null
+                            }
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MhCard)
+                                    .then(
+                                        if (openSong == null) Modifier
+                                        else Modifier.clickable { openSong() },
+                                    )
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(12.dp),
+                            ) {
+                                if (song.thumbnailUrl != null) {
+                                    AsyncImage(
+                                        model = song.thumbnailUrl,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(56.dp)
+                                            .clip(RoundedCornerShape(8.dp)),
+                                    )
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = song.title,
+                                        color = MhTextPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    listOfNotNull(
+                                        song.artist.takeIf { it.isNotBlank() },
+                                        song.album,
+                                    ).forEach { line ->
+                                        Text(
+                                            text = line,
+                                            color = MhTextSecondary,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // Flow's "How this was made" disclosure: label over
+                // a 16dp-padded card, header semibold, body under it.
+                descDisclosure?.let { disclosure ->
+                    Spacer(Modifier.height(16.dp))
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = disclosure.title ?: "How this was made",
+                            color = MhTextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MhCard)
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            disclosure.header?.let { header ->
+                                Text(
+                                    text = header,
+                                    color = MhTextPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            disclosure.body?.let { body ->
+                                val annotated = remember(body) {
+                                    tubeDescriptionText(body)
+                                }
+                                ClickableText(
+                                    text = annotated,
+                                    style = TextStyle(
+                                        color = MhTextPrimary,
+                                        fontSize = 14.sp,
+                                        lineHeight = 20.sp,
+                                    ),
+                                    onClick = { offset ->
+                                        annotated.getStringAnnotations(
+                                            "seek", offset, offset,
+                                        ).firstOrNull()?.item?.toLongOrNull()
+                                            ?.let { onSeekMs(it * 1_000L) }
+                                        annotated.getStringAnnotations(
+                                            "url", offset, offset,
+                                        ).firstOrNull()?.item?.let { url ->
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(
+                                                        Intent.ACTION_VIEW,
+                                                        android.net.Uri.parse(url),
+                                                    ),
+                                                )
+                                            }
+                                        }
                                     },
+                                )
+                            }
+                        }
+                    }
+                }
+                // Flow's Chapters row, only with chapters to show.
+                if (chapterCount > 0 && onChaptersClick != null) {
+                    Spacer(Modifier.height(16.dp))
+                    TubeDescriptionSectionRow(
+                        title = "Chapters",
+                        subtitle = if (chapterCount == 1) {
+                            "1 chapter"
+                        } else {
+                            "$chapterCount chapters"
+                        },
+                        onClick = onChaptersClick,
+                    )
+                }
+                if (onTranscriptClick != null) {
+                    // Flow's section row: title, subtitle, chevron,
+                    // 16dp sides and 14dp top/bottom inside.
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MhCard)
+                            .clickable { onTranscriptClick() }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "Transcript",
+                                color = MhTextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "Follow along using the transcript.",
+                                color = MhTextSecondary,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MhTextSecondary,
+                        )
+                    }
+                }
+                // Flow's Note: the row while no note stands, the
+                // note card itself once one does.
+                if (onEditNote != null) {
+                    Spacer(Modifier.height(16.dp))
+                    if (noteText.isNullOrBlank()) {
+                        TubeDescriptionSectionRow(
+                            title = "Note",
+                            subtitle = "Add note",
+                            onClick = onEditNote,
+                        )
+                    } else {
+                        var noteExpanded by remember(noteText) {
+                            mutableStateOf(false)
+                        }
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MhCard)
+                                .clickable { noteExpanded = !noteExpanded }
+                                .padding(
+                                    start = 16.dp, end = 4.dp,
+                                    top = 12.dp, bottom = 14.dp,
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Outlined.StickyNote2,
+                                    contentDescription = null,
+                                    tint = MhTextPrimary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Note",
+                                    color = MhTextPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                        .padding(start = 8.dp),
+                                )
+                                Box(
+                                    Modifier.size(40.dp).clip(CircleShape)
+                                        .clickable { onEditNote() },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.EditNote,
+                                        contentDescription = "Edit note",
+                                        tint = MhTextPrimary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = noteText,
+                                color = MhTextPrimary,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                maxLines = if (noteExpanded) {
+                                    Int.MAX_VALUE
+                                } else {
+                                    3
+                                },
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(end = 12.dp),
                             )
                         }
                     }
@@ -8989,37 +9338,42 @@ private fun TubeDescriptionSheet(
                         }
                     }
                 }
-                if (onTranscriptClick != null) {
-                    // Flow's section row: title, subtitle, chevron,
-                    // 16dp sides and 14dp top/bottom inside.
+                // Flow's Tags: category first, then the video's
+                // own tags sorted, plain chips (no tap in Flow's
+                // player sheet), 12/6 padding, 8dp gaps.
+                if (tags.isNotEmpty()) {
                     Spacer(Modifier.height(16.dp))
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MhCard)
-                            .clickable { onTranscriptClick() }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = "Transcript",
-                                color = MhTextPrimary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = "Follow along using the transcript.",
-                                color = MhTextSecondary,
-                                fontSize = 12.sp,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = MhTextSecondary,
+                        Text(
+                            text = "Tags",
+                            color = MhTextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
                         )
+                        androidx.compose.foundation.layout.FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            tags.sortedWith(
+                                compareBy(String.CASE_INSENSITIVE_ORDER) { it },
+                            ).forEach { tag ->
+                                Text(
+                                    text = tag,
+                                    color = MhTextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.clip(CircleShape)
+                                        .background(MhCard)
+                                        .padding(
+                                            horizontal = 12.dp,
+                                            vertical = 6.dp,
+                                        ),
+                                )
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(32.dp))

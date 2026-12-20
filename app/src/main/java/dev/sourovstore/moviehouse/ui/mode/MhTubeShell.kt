@@ -210,6 +210,12 @@ fun MhTubeShellScreen(
     // The watch page's Shorts-player suggestion was accepted: stand
     // on the reel at that video (TubeShortsMemory.requestOpen has
     // already placed it), tab hidden or not.
+    // A description hashtag asked for a search (Flow's openSearch):
+    // stand on Search; the page itself runs the words.
+    LaunchedEffect(TubeSearchMemory.pendingQuery) {
+        if (TubeSearchMemory.pendingQuery != null) searchOpen = true
+    }
+
     LaunchedEffect(TubeShortsMemory.pendingTabOpen) {
         if (!TubeShortsMemory.pendingTabOpen) return@LaunchedEffect
         TubeShortsMemory.pendingTabOpen = false
