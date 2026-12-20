@@ -106,6 +106,7 @@ import dev.sourovstore.moviehouse.data.TubePlayback
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubeRepeatMode
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.TubeScrobble
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.data.TubeVideo
@@ -859,6 +860,82 @@ fun TubeAudioMiniPlayer(
             positionMs = player.currentPosition.coerceAtLeast(0)
             durationMs = player.duration.coerceAtLeast(0)
             delay(500)
+        }
+    }
+
+    // Scrobbling (Flow): now playing at the song's start when
+    // that pick is on, the listen itself once the song has
+    // played half its length or four minutes. One send per
+    // song per service; no account, no send.
+    var scrobbleStartedAt by remember(song?.videoId) {
+        mutableLongStateOf(System.currentTimeMillis())
+    }
+    var scrobbleSent by remember(song?.videoId) {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(song?.videoId) {
+        val s = song ?: return@LaunchedEffect
+        scrobbleStartedAt = System.currentTimeMillis()
+        scrobbleSent = false
+        if (!TubeSettingsStore.scrobbleNowPlaying) {
+            return@LaunchedEffect
+        }
+        val artist = s.artist.removeSuffix(" - Topic").trim()
+        if (artist.isBlank() || s.title.isBlank()) {
+            return@LaunchedEffect
+        }
+        val token = TubeSettingsStore.listenBrainzToken
+        if (token.isNotBlank()) {
+            TubeScrobble.listenBrainzSubmit(
+                token, artist, s.title, s.album.orEmpty(),
+                0, scrobbleStartedAt / 1000, nowPlaying = true,
+            )
+        }
+        val apiKey = TubeSettingsStore.lastFmApiKey
+        val secret = TubeSettingsStore.lastFmSecret
+        val session = TubeSettingsStore.lastFmSession
+        if (apiKey.isNotBlank() && secret.isNotBlank() &&
+            session.isNotBlank()
+        ) {
+            TubeScrobble.audioscrobblerScrobble(
+                "https://ws.audioscrobbler.com/2.0/",
+                apiKey, secret, session, artist, s.title,
+                s.album.orEmpty(), 0, scrobbleStartedAt / 1000,
+                nowPlaying = true,
+            )
+        }
+    }
+    LaunchedEffect(positionMs, durationMs, song?.videoId) {
+        val s = song ?: return@LaunchedEffect
+        if (scrobbleSent) return@LaunchedEffect
+        if (!TubeScrobble.counts(durationMs, positionMs)) {
+            return@LaunchedEffect
+        }
+        scrobbleSent = true
+        val artist = s.artist.removeSuffix(" - Topic").trim()
+        if (artist.isBlank() || s.title.isBlank()) {
+            return@LaunchedEffect
+        }
+        val token = TubeSettingsStore.listenBrainzToken
+        if (token.isNotBlank()) {
+            TubeScrobble.listenBrainzSubmit(
+                token, artist, s.title, s.album.orEmpty(),
+                (durationMs / 1000).toInt(),
+                scrobbleStartedAt / 1000, nowPlaying = false,
+            )
+        }
+        val apiKey = TubeSettingsStore.lastFmApiKey
+        val secret = TubeSettingsStore.lastFmSecret
+        val session = TubeSettingsStore.lastFmSession
+        if (apiKey.isNotBlank() && secret.isNotBlank() &&
+            session.isNotBlank()
+        ) {
+            TubeScrobble.audioscrobblerScrobble(
+                "https://ws.audioscrobbler.com/2.0/",
+                apiKey, secret, session, artist, s.title,
+                s.album.orEmpty(), (durationMs / 1000).toInt(),
+                scrobbleStartedAt / 1000, nowPlaying = false,
+            )
         }
     }
 
