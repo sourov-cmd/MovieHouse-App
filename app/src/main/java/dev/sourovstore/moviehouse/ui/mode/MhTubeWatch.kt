@@ -2156,6 +2156,7 @@ fun TubeWatchScreen(
                 onOpenChannel(id, name)
             },
             description = playback?.description.orEmpty(),
+            artworkUrl = playback?.thumbnailUrl,
             ownVideoId = videoId,
             inFullscreenPanel = fullscreen && !inPane,
             inPane = inPane,
@@ -8795,6 +8796,7 @@ private fun TubeDescriptionSheet(
     onOpenSongChannel: (String, String) -> Unit = { _, _ -> },
     onOpenSongPlaylist: (String, String) -> Unit = { _, _ -> },
     description: String,
+    artworkUrl: String? = null,
     ownVideoId: String = "",
     inFullscreenPanel: Boolean,
     inPane: Boolean = false,
@@ -8803,6 +8805,9 @@ private fun TubeDescriptionSheet(
     onTranscriptClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    // Flow tints the description cards from the video artwork.
+    val artwork = rememberTubeArtworkColors(artworkUrl)
+    val cardColor = artwork?.container ?: MhCard
     var translated by remember(title, description) {
         mutableStateOf<TubeTitledTranslation?>(null)
     }
@@ -8939,7 +8944,7 @@ private fun TubeDescriptionSheet(
                             Column(
                                 Modifier.weight(1f)
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(MhCard)
+                                    .background(cardColor)
                                     .padding(vertical = 14.dp, horizontal = 8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
@@ -8970,7 +8975,7 @@ private fun TubeDescriptionSheet(
                 Column(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(MhCard)
+                        .background(cardColor)
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -9195,7 +9200,7 @@ private fun TubeDescriptionSheet(
                             Row(
                                 Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(MhCard)
+                                    .background(cardColor)
                                     .then(
                                         if (openSong == null) Modifier
                                         else Modifier.clickable { openSong() },
@@ -9256,7 +9261,7 @@ private fun TubeDescriptionSheet(
                         Column(
                             Modifier.fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(MhCard)
+                                .background(cardColor)
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
@@ -9345,7 +9350,7 @@ private fun TubeDescriptionSheet(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(MhCard)
+                            .background(cardColor)
                             .clickable { onTranscriptClick() }
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -9387,7 +9392,7 @@ private fun TubeDescriptionSheet(
                         Column(
                             Modifier.fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(MhCard)
+                                .background(cardColor)
                                 .clickable { noteExpanded = !noteExpanded }
                                 .padding(
                                     start = 16.dp, end = 4.dp,
@@ -9458,7 +9463,7 @@ private fun TubeDescriptionSheet(
                     Column(
                         Modifier.fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(MhCard)
+                            .background(cardColor)
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -9588,7 +9593,7 @@ private fun TubeDescriptionSheet(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier.clip(CircleShape)
-                                        .background(MhCard)
+                                        .background(cardColor)
                                         .padding(
                                             horizontal = 12.dp,
                                             vertical = 6.dp,
@@ -10695,4 +10700,5 @@ private fun TubeSubtitleColorRow(
         }
     }
 }
+
 
