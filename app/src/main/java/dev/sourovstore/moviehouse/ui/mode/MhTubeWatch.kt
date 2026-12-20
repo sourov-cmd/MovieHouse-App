@@ -543,6 +543,9 @@ fun TubeWatchScreen(
     var showRemainingTime by remember(videoId) { mutableStateOf(false) }
     var liveChatSeed by remember(videoId) { mutableStateOf<String?>(null) }
     var liveChatIsReplay by remember(videoId) { mutableStateOf(false) }
+    // The wide pane's chat panel (Flow): the preview card opens
+    // it, its close returns the pane to the related list.
+    var showLiveChatPanel by remember(videoId) { mutableStateOf(false) }
     // Replies (night queue 1): one entry per comment whose replies were
     // opened, keyed by comment id, so closing and reopening a thread
     // shows what already loaded instead of asking YouTube again.
@@ -1804,8 +1807,10 @@ fun TubeWatchScreen(
     BackHandler(
         enabled = wideLayout &&
             (chaptersOpen || downloadOpen || playerSettingsOpen ||
-                sleepOpen || queueOpen || transcriptOpen),
+                sleepOpen || queueOpen || transcriptOpen ||
+                showLiveChatPanel),
     ) {
+        showLiveChatPanel = false
         chaptersOpen = false
         transcriptOpen = false
         downloadOpen = false
@@ -1816,10 +1821,46 @@ fun TubeWatchScreen(
 
     // The related section of the page, one copy for the
     // single-column list and the wide supporting pane.
+    // The related placeholder (Flow): only with the skeleton
+    // gradient on, only while the related list is still empty
+    // and unfailed, held a moment after loading ends since the
+    // list can land just behind the video.
+    val relatedSkeletonWanted = TubeSettingsStore.skeletonGradient &&
+        related.isEmpty() && !failed
+    var relatedSkeletonVisible by remember(videoId) {
+        mutableStateOf(true)
+    }
+    LaunchedEffect(videoId, loading, relatedSkeletonWanted) {
+        if (!relatedSkeletonWanted) {
+            relatedSkeletonVisible = false
+        } else if (loading) {
+            relatedSkeletonVisible = true
+        } else if (relatedSkeletonVisible) {
+            delay(3_000)
+            relatedSkeletonVisible = false
+        }
+    }
+    val showsRelatedSkeleton =
+        relatedSkeletonWanted && relatedSkeletonVisible
+
     fun androidx.compose.foundation.lazy.LazyListScope.tubeSideItems(
         pb: TubePlayback?,
         sideWidthDp: Float,
     ) {
+                        if (showsRelatedSkeleton &&
+                            TubeSettingsStore.showRelatedVideos
+                        ) {
+                            item(key = "related_skeleton") {
+                                TubeRelatedSkeleton(
+                                    compact = TubeSettingsStore
+                                        .relatedCardStyle ==
+                                        TubeSettingsStore
+                                            .RELATED_CARD_COMPACT,
+                                )
+                            }
+                            item { Spacer(Modifier.height(8.dp)) }
+                            return
+                        }
                         if (TubeSettingsStore.showRelatedVideos) {
                         // Playlists, Mixes and the Shorts shelf stand
                         // among the related videos at the place YouTube
@@ -4054,7 +4095,10 @@ fun TubeWatchScreen(
                             }
                         }
                         val chatSeed = liveChatSeed
-                        if (chatSeed != null) {
+                        // In the wide layout the chat stands in
+                        // the pane instead (preview, then panel),
+                        // never in the main column as well.
+                        if (chatSeed != null && !wideLayout) {
                             item {
                                 TubeLiveChatSection(
                                     seed = chatSeed,
@@ -4301,13 +4345,20 @@ fun TubeWatchScreen(
                 sleepOpen -> tubeSleepHost(inPane = true)
                 queueOpen && playlistQueue != null ->
                     tubeQueueHost(inPane = true)
-                loading -> Box(
-                    Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(
-                        color = MhTubeAccent, strokeWidth = 2.dp,
-                    )
+                // The chat panel takes the resting pane over
+                // (Flow), above the related-off resting rule.
+                liveChatSeed != null && showLiveChatPanel -> {
+                    val chatSeed = liveChatSeed
+                    if (chatSeed != null) {
+                        TubeLiveChatSection(
+                            seed = chatSeed,
+                            isReplay = liveChatIsReplay,
+                            positionMs = positionMs,
+                            onOpenChannel = onOpenChannel,
+                            inPane = true,
+                            onClose = { showLiveChatPanel = false },
+                        )
+                    }
                 }
                 // Related videos off and no queue: the pane keeps
                 // its place and rests on the comments, or the
@@ -4349,6 +4400,14 @@ fun TubeWatchScreen(
                                     },
                                 )
                             }
+                        }
+                    }
+                    if (liveChatSeed != null) {
+                        item(key = "live_chat_preview") {
+                            TubeLiveChatPreview(
+                                isReplay = liveChatIsReplay,
+                                onClick = { showLiveChatPanel = true },
+                            )
                         }
                     }
                     tubeSideItems(playback, 360f)

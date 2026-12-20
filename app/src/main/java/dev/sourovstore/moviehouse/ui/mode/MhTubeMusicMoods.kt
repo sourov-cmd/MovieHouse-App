@@ -152,7 +152,7 @@ fun TubeMusicMoodsScreen(
             contentAlignment = Alignment.Center,
         ) {
             when {
-                loading -> CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+                loading -> TubeMoodsSkeleton(Modifier.fillMaxSize())
                 failed -> TubeMusicError(
                     title = "Could not load moods & genres",
                     onRetry = { scope.launch { loadMoods() } },
@@ -393,7 +393,7 @@ fun TubeMusicBrowseScreen(
         ) {
             when {
                 loading && shelves.isEmpty() ->
-                    CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+                    TubeMusicBrowseSkeleton(Modifier.fillMaxSize())
                 failed && shelves.isEmpty() -> TubeMusicError(
                     title = "Could not load this page",
                     onRetry = { scope.launch { loadBrowse() } },

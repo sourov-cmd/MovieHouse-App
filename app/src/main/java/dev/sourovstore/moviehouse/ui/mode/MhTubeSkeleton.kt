@@ -308,3 +308,221 @@ internal fun TubeShortsGridSkeleton(modifier: Modifier = Modifier) {
         }
     }
 }
+
+/**
+ * The related list's placeholder while a video loads (Flow holds
+ * three card skeletons, stacked or thumbnail-left by the related
+ * card style, 12dp apart).
+ */
+@Composable
+internal fun TubeRelatedSkeleton(compact: Boolean, modifier: Modifier = Modifier) {
+    val elapsed = rememberSkeletonElapsed()
+    Column(
+        modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        repeat(3) {
+            if (compact) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    TubeBone(
+                        elapsed,
+                        Modifier.width(168.dp).aspectRatio(16f / 9f),
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    TubeSkeletonTextLines(elapsed, Modifier.weight(1f))
+                }
+            } else {
+                TubeStackedCardSkeleton(elapsed)
+            }
+        }
+    }
+}
+
+/** A section title's placeholder: title bone and a smaller one opposite. */
+@Composable
+private fun TubeSkeletonSectionTitle(elapsed: State<Float>) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        TubeBone(elapsed, Modifier.width(130.dp).height(18.dp))
+        TubeBone(elapsed, Modifier.width(50.dp).height(14.dp), delayMillis = 100)
+    }
+}
+
+/**
+ * The Music page's loading shape (Flow mirrors its layout: filter
+ * chips, quick-pick rows with art both sides, then two card rows).
+ */
+@Composable
+internal fun TubeMusicSkeleton(modifier: Modifier = Modifier) {
+    val elapsed = rememberSkeletonElapsed()
+    Column(modifier.fillMaxSize()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            repeat(5) { index ->
+                TubeBone(
+                    elapsed,
+                    Modifier.width((60 + (index * 12) % 40).dp).height(32.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    delayMillis = index * 60,
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        TubeSkeletonSectionTitle(elapsed)
+        repeat(4) { index ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                TubeBone(
+                    elapsed,
+                    Modifier.size(56.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    delayMillis = index * 40,
+                )
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TubeBone(
+                        elapsed,
+                        Modifier.fillMaxWidth(0.8f).height(13.dp),
+                        delayMillis = 60 + index * 40,
+                    )
+                    TubeBone(
+                        elapsed,
+                        Modifier.fillMaxWidth(0.5f).height(11.dp),
+                        delayMillis = 100 + index * 40,
+                    )
+                }
+                TubeBone(
+                    elapsed,
+                    Modifier.size(56.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    delayMillis = 120 + index * 40,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        repeat(2) { section ->
+            TubeSkeletonSectionTitle(elapsed)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                repeat(3) { index ->
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TubeBone(
+                            elapsed,
+                            Modifier.fillMaxWidth().aspectRatio(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            delayMillis = index * 60,
+                        )
+                        TubeBone(
+                            elapsed,
+                            Modifier.fillMaxWidth(0.9f).height(12.dp),
+                            delayMillis = 40 + index * 60,
+                        )
+                        TubeBone(
+                            elapsed,
+                            Modifier.fillMaxWidth(0.65f).height(10.dp),
+                            delayMillis = 80 + index * 60,
+                        )
+                    }
+                }
+            }
+            if (section == 0) Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+/** Moods & genres loading: section titles over two-column button bones. */
+@Composable
+internal fun TubeMoodsSkeleton(modifier: Modifier = Modifier) {
+    val elapsed = rememberSkeletonElapsed()
+    Column(modifier.fillMaxSize()) {
+        repeat(2) {
+            TubeSkeletonSectionTitle(elapsed)
+            repeat(4) { row ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    repeat(2) { col ->
+                        TubeBone(
+                            elapsed,
+                            Modifier.weight(1f).height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            delayMillis = (row * 2 + col) * 40,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A music browse page loading: section titles over square-card rows. */
+@Composable
+internal fun TubeMusicBrowseSkeleton(modifier: Modifier = Modifier) {
+    val elapsed = rememberSkeletonElapsed()
+    Column(modifier.fillMaxSize()) {
+        repeat(2) {
+            TubeSkeletonSectionTitle(elapsed)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                repeat(3) { index ->
+                    Column(
+                        Modifier.weight(1f).padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TubeBone(
+                            elapsed,
+                            Modifier.fillMaxWidth().aspectRatio(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            delayMillis = index * 60,
+                        )
+                        TubeBone(
+                            elapsed,
+                            Modifier.fillMaxWidth(0.85f).height(13.dp),
+                            delayMillis = 80 + index * 60,
+                        )
+                        TubeBone(
+                            elapsed,
+                            Modifier.fillMaxWidth(0.55f).height(11.dp),
+                            delayMillis = 140 + index * 60,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

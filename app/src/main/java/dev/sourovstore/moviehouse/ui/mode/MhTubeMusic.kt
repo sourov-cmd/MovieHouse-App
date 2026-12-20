@@ -847,7 +847,7 @@ fun TubeMusicScreen(
                     onStartRadio = startSongRadio,
                     onWatchVideo = { song -> onOpenVideo(song.videoId, song.title) },
                 )
-                loading -> TubeRowSkeleton(Modifier.fillMaxSize())
+                loading -> TubeMusicSkeleton(Modifier.fillMaxSize())
                 failed -> TubeMusicError(onRetry = { scope.launch { loadMusic() } })
                 home == null || home?.shelves.isNullOrEmpty() -> {
                     if (moodTiles.isEmpty()) Text(

@@ -17,6 +17,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -82,6 +86,8 @@ internal fun TubeLiveChatSection(
     isReplay: Boolean,
     positionMs: Long,
     onOpenChannel: (channelId: String, name: String) -> Unit,
+    inPane: Boolean = false,
+    onClose: (() -> Unit)? = null,
 ) {
     var expanded by remember(seed) { mutableStateOf(true) }
     var messages by remember(seed) { mutableStateOf<List<TubeChatMessage>>(emptyList()) }
@@ -213,7 +219,10 @@ internal fun TubeLiveChatSection(
         }
     }
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(
+        (if (inPane) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -234,13 +243,30 @@ internal fun TubeLiveChatSection(
                 )
                 Spacer(Modifier.width(12.dp))
             }
-            Text(
-                text = if (expanded) "Hide" else "Show",
-                color = MhTubeAccent,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable { expanded = !expanded },
-            )
+            if (inPane && onClose != null) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { onClose() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    androidx.compose.material3.Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            } else {
+                Text(
+                    text = if (expanded) "Hide" else "Show",
+                    color = MhTubeAccent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { expanded = !expanded },
+                )
+            }
         }
         if (!expanded) return@Column
         Spacer(Modifier.height(8.dp))
@@ -289,7 +315,10 @@ internal fun TubeLiveChatSection(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(320.dp)
+                        .then(
+                            if (inPane) Modifier.weight(1f)
+                            else Modifier.height(320.dp),
+                        )
                         .clip(RoundedCornerShape(12.dp))
                         .background(MhCard)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -419,3 +448,53 @@ private const val REPLAY_SHOW_LEAD_MS = 2_000L
 private const val SEEK_JUMP_MS = 15_000L
 private const val REPLAY_TICK_MS = 1_000L
 private const val REPLAY_KEEP_BEHIND_MS = 300_000L
+
+/**
+ * The chat's resting card atop the wide pane's related list
+ * (Flow's preview: live dot, chat mark, title, arrow); tapping
+ * it stands the whole chat in the pane.
+ */
+@Composable
+internal fun TubeLiveChatPreview(
+    isReplay: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MhCard.copy(alpha = 0.5f))
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (!isReplay) {
+            Box(
+                Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(MhRed),
+            )
+            Spacer(Modifier.width(10.dp))
+        }
+        androidx.compose.material3.Icon(
+            imageVector = Icons.Outlined.ChatBubbleOutline,
+            contentDescription = null,
+            tint = MhTextSecondary,
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = if (isReplay) "Chat replay" else "Live chat",
+            color = MhTextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.weight(1f))
+        androidx.compose.material3.Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MhTextSecondary,
+        )
+    }
+}
