@@ -1228,6 +1228,15 @@ fun TubeDownloadsPage(
         )
     }
     var sortOpen by remember { mutableStateOf(false) }
+    var recoveryDismissed by remember { mutableStateOf(false) }
+    val recoveryLauncher = androidx.activity.compose
+        .rememberLauncherForActivityResult(
+            androidx.activity.result.contract
+                .ActivityResultContracts
+                .RequestMultiplePermissions(),
+        ) { granted ->
+            if (granted.values.any { it }) tick++
+        }
     var deleteTarget by remember { mutableStateOf<Download?>(null) }
     // Flow's selection mode: checklist button, "N selected" title,
     // select-all toggle, checkbox rows, floating delete toolbar.
@@ -1666,6 +1675,79 @@ fun TubeDownloadsPage(
                             onOpen = { openCollectionId = it.id },
                             onRemove = { removeCollectionId = it.id },
                         )
+                    }
+                }
+                if (downloads.isEmpty() && !recoveryDismissed) {
+                    item(key = "recovery") {
+                        // Flow's recovery card: offered on an empty
+                        // Downloads page, 16dp padding, 12dp gaps.
+                        Column(
+                            Modifier
+                                .padding(horizontal = 16.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MhCard)
+                                .padding(16.dp),
+                            verticalArrangement =
+                                Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(
+                                verticalAlignment =
+                                    Alignment.CenterVertically,
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Outlined
+                                        .ManageSearch,
+                                    contentDescription = null,
+                                    tint = MhTubeAccent,
+                                )
+                                Text(
+                                    text = "Find downloads from an " +
+                                        "earlier install",
+                                    color = MhTextPrimary,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Text(
+                                text = "To list the files an earlier " +
+                                    "install saved on this phone, " +
+                                    "allow access to videos and audio.",
+                                color = MhTextSecondary,
+                                fontSize = 14.sp,
+                            )
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(
+                                        12.dp, Alignment.End,
+                                    ),
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        recoveryDismissed = true
+                                    },
+                                ) {
+                                    Text(
+                                        "Not now",
+                                        color = MhTubeAccent,
+                                    )
+                                }
+                                Button(onClick = {
+                                    recoveryLauncher.launch(
+                                        arrayOf(
+                                            android.Manifest.permission
+                                                .READ_MEDIA_VIDEO,
+                                            android.Manifest.permission
+                                                .READ_MEDIA_AUDIO,
+                                        ),
+                                    )
+                                }) {
+                                    Text("Allow access")
+                                }
+                            }
+                        }
                     }
                 }
                 if (shown.isEmpty()) {
