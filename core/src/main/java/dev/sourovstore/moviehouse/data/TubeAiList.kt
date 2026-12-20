@@ -312,7 +312,10 @@ object TubeAiList {
     }
 
     fun verdict(channelId: String?, handle: String?): Int {
-        if (channelId != null && channelId in allowedIds) {
+        if (channelId != null &&
+            (channelId in allowedIds ||
+                channelId in TubeFollowStore.followedIds)
+        ) {
             return 0
         }
         val h = handle?.trim()?.lowercase()?.removePrefix("@")
@@ -332,7 +335,22 @@ object TubeAiList {
     /** Whether this artist is on the AI music list. */
     fun musicBlocked(artistId: String?): Boolean =
         artistId != null && artistId !in allowedIds &&
+            artistId !in TubeFollowStore.followedIds &&
             artistId in musicBlockIds
+
+    /**
+     * Flow's blocksChannel: with Hide AI channels on, a block-list
+     * channel is left out of the surface asking, and the hide is
+     * counted against that channel (distinct ids once). A
+     * subscribed or allowed channel is never hidden. Labels and
+     * banners use [verdict] instead and never count.
+     */
+    fun hidesChannel(channelId: String?, channelName: String): Boolean {
+        if (!TubeSettingsStore.aiListBlock) return false
+        if (verdict(channelId, null) != 2) return false
+        recordChannel(channelId, channelName)
+        return true
+    }
 
     /**
      * Report a channel to AiSList with a video as evidence
@@ -573,3 +591,4 @@ object TubeAiList {
         return manifest
     }
 }
+

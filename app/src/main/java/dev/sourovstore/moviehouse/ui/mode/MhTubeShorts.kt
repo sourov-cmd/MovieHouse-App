@@ -108,6 +108,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.common.util.UnstableApi
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.download.TubeDecoderCheck
+import dev.sourovstore.moviehouse.data.TubeAiList
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeFeedItem
@@ -250,7 +251,8 @@ fun TubeShortsScreen(
         val page = TubeClient.shortsSequence(chainToken) ?: return false
         val have = shorts.map { it.videoId }.toSet()
         shorts = shorts + page.shorts.filter {
-            it.videoId !in have && !TubeHiddenStore.isHidden(it)
+            it.videoId !in have && !TubeHiddenStore.isHidden(it) &&
+                !TubeAiList.hidesChannel(it.channelId, it.channelName)
         }
         chainToken = page.continuation
         if (chainToken == null) chainDone = true
@@ -276,7 +278,11 @@ fun TubeShortsScreen(
         val fresh = feed.items
             .filterIsInstance<TubeFeedItem.Video>()
             .map { it.video }
-            .filter { it.isShort && it.videoId !in have && !TubeHiddenStore.isHidden(it) }
+            .filter {
+                it.isShort && it.videoId !in have &&
+                    !TubeHiddenStore.isHidden(it) &&
+                    !TubeAiList.hidesChannel(it.channelId, it.channelName)
+            }
         shorts = shorts + fresh
         homeToken = feed.continuation
         save()
@@ -367,6 +373,17 @@ fun TubeShortsScreen(
         }
         save()
         if (shorts.size < 4) scope.launch { loadMore() }
+    }
+
+    LaunchedEffect(
+        TubeSettingsStore.aiListBlock,
+        TubeSettingsStore.aiListWarn,
+    ) {
+        if (TubeSettingsStore.aiListBlock ||
+            TubeSettingsStore.aiListWarn
+        ) {
+            TubeAiList.refreshIfDue()
+        }
     }
 
     LaunchedEffect(Unit) { loadFirst() }
@@ -628,7 +645,12 @@ private fun TubeShortPage(
     LaunchedEffect(isCurrent, playback?.channelId) {
         val channelId = playback?.channelId
         if (isCurrent && video.videoId != TubeShortsMemory.explicitOpenId &&
-            TubeHiddenStore.isChannelHidden(channelId)
+            (TubeHiddenStore.isChannelHidden(channelId) ||
+                TubeAiList.hidesChannel(
+                    channelId,
+                    playback?.channelName?.takeIf { it.isNotBlank() }
+                        ?: video.channelName,
+                ))
         ) {
             onHide(video.videoId, channelId)
         }
@@ -2401,3 +2423,4 @@ private fun TubeShortSubscribeToggle(channelId: String, channelName: String) {
         }
     }
 }
+
