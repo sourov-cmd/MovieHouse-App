@@ -84,6 +84,7 @@ import dev.sourovstore.moviehouse.data.TubeRecentSearchStore
 import dev.sourovstore.moviehouse.data.TubeRecognitionStore
 import dev.sourovstore.moviehouse.data.TubeReactionStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.TubeAiList
 import dev.sourovstore.moviehouse.data.TubeEqStore
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.isMovieBox
@@ -533,6 +534,7 @@ class MainActivity : FragmentActivity() {
         // MH Tube's settings (queue step 5, settings screen): the mode's
         // own preferences, so the screens read the saved values.
         TubeSettingsStore.init(applicationContext)
+        TubeAiList.init(applicationContext)
         // MH Tube's animated artwork (Music re-audit): the kept
         // album-loop / Canvas answers, so each album is asked once.
         TubeAnimatedArtwork.init(applicationContext)

@@ -11,6 +11,7 @@ splashscreen = "1.2.0"
 media3 = "1.11.0"
 coil = "3.5.0"
 okhttp = "5.2.0"
+bouncycastle = "1.86"
 serialization = "1.11.0"
 datastore = "1.2.1"
 junit = "4.13.2"
@@ -63,6 +64,7 @@ coil-network = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", versi
 # Cover colours for MH Tube artwork tints (playlist sheets first), as Flow derives them.
 androidx-palette = { group = "androidx.palette", name = "palette-ktx", version = "1.0.0" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+bouncycastle-bcprov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serialization" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }

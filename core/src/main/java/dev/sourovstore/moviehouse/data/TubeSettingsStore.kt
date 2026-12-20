@@ -67,6 +67,9 @@ object TubeSettingsStore {
     private val _sponsorBlockEnabled = mutableStateOf(false)
     private val _deArrowEnabled = mutableStateOf(false)
     private val _dislikesEnabled = mutableStateOf(true)
+    private val _aiListBlock = mutableStateOf(false)
+    private val _aiListWarn = mutableStateOf(false)
+    private val _aiMusicBlock = mutableStateOf(false)
     private val _deArrowBadge = mutableStateOf(false)
     private val _deArrowRandomFrame = mutableStateOf(true)
     private val _deArrowThumbnailsOnly = mutableStateOf(false)
@@ -246,6 +249,15 @@ object TubeSettingsStore {
 
     /** Return YouTube Dislike counts (Flow's switch, on). */
     val dislikesEnabled: Boolean get() = _dislikesEnabled.value
+
+    /** Hide AiSList AI channels (Flow's switch, off). */
+    val aiListBlock: Boolean get() = _aiListBlock.value
+
+    /** Label suspected AI channels (Flow's switch, off). */
+    val aiListWarn: Boolean get() = _aiListWarn.value
+
+    /** Hide AiSList AI music artists (Flow's switch, off). */
+    val aiMusicBlock: Boolean get() = _aiMusicBlock.value
 
     /** A DeArrow badge on corrected thumbnails (Flow's, off). */
     val deArrowBadge: Boolean get() = _deArrowBadge.value
@@ -714,6 +726,12 @@ object TubeSettingsStore {
             sp.getBoolean(K_DEARROW, false)
         _dislikesEnabled.value =
             sp.getBoolean(K_DISLIKES, true)
+        _aiListBlock.value =
+            sp.getBoolean(K_AI_LIST_BLOCK, false)
+        _aiListWarn.value =
+            sp.getBoolean(K_AI_LIST_WARN, false)
+        _aiMusicBlock.value =
+            sp.getBoolean(K_AI_MUSIC_BLOCK, false)
         _deArrowBadge.value =
             sp.getBoolean(K_DEARROW_BADGE, false)
         _deArrowRandomFrame.value =
@@ -1045,6 +1063,27 @@ object TubeSettingsStore {
             sp.edit()
                 .putString(K_PREFERRED_AUDIO_LANGUAGE, language)
                 .apply()
+        }
+    }
+
+    fun setAiListBlock(on: Boolean) {
+        _aiListBlock.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_AI_LIST_BLOCK, on).apply()
+        }
+    }
+
+    fun setAiListWarn(on: Boolean) {
+        _aiListWarn.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_AI_LIST_WARN, on).apply()
+        }
+    }
+
+    fun setAiMusicBlock(on: Boolean) {
+        _aiMusicBlock.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_AI_MUSIC_BLOCK, on).apply()
         }
     }
 
@@ -2167,6 +2206,9 @@ object TubeSettingsStore {
     private const val K_SPONSOR_BLOCK = "sponsor_block_enabled"
     private const val K_DEARROW = "dearrow_enabled"
     private const val K_DISLIKES = "rytd_enabled"
+    private const val K_AI_LIST_BLOCK = "ai_list_block"
+    private const val K_AI_LIST_WARN = "ai_list_warn"
+    private const val K_AI_MUSIC_BLOCK = "ai_music_block"
     private const val K_DEARROW_BADGE = "dearrow_badge"
     private const val K_DEARROW_RANDOM_FRAME = "dearrow_random_frame"
     private const val K_DEARROW_THUMBNAILS_ONLY =

@@ -81,6 +81,7 @@ import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeArtworkMatch
 import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.data.TubeDeArrow
+import dev.sourovstore.moviehouse.data.TubeAiList
 import dev.sourovstore.moviehouse.data.TubeDeArrowResult
 import dev.sourovstore.moviehouse.data.TubeChannel
 import dev.sourovstore.moviehouse.data.TubeClient
@@ -1332,6 +1333,19 @@ internal fun TubeVideoRow(
     var menuOpen by remember(video.videoId) { mutableStateOf(false) }
     var saveOpen by remember(video.videoId) { mutableStateOf(false) }
     val deArrow = rememberTubeDeArrow(video)
+    // AiSList (Flow): blocked channels hide, warned ones label.
+    val aiVerdict = TubeAiList.verdict(video.channelId, null)
+    LaunchedEffect(
+        TubeSettingsStore.aiListBlock,
+        TubeSettingsStore.aiListWarn,
+    ) {
+        if (TubeSettingsStore.aiListBlock ||
+            TubeSettingsStore.aiListWarn
+        ) {
+            TubeAiList.refreshIfDue()
+        }
+    }
+    if (TubeSettingsStore.aiListBlock && aiVerdict == 2) return
     val context = LocalContext.current
     val channelId = video.channelId?.takeIf { it.isNotBlank() }
     Column(
@@ -1357,6 +1371,21 @@ internal fun TubeVideoRow(
                     contentDescription = video.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (TubeSettingsStore.aiListWarn && aiVerdict >= 1) {
+                Text(
+                    text = "Suspected AI",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.8f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
                 )
             }
             if (TubeSettingsStore.deArrowEnabled &&

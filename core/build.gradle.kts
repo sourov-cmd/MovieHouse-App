@@ -57,5 +57,6 @@ dependencies {
     api(libs.media3.exoplayer.dash)
     api(libs.media3.datasource)
     api(libs.okhttp)
+    api(libs.bouncycastle.bcprov)
     api(libs.kotlinx.serialization.json)
 }

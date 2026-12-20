@@ -559,6 +559,23 @@ fun TubeSettingsScreen(
                     )
                 }
                 TubeSettingsSwitchRow(
+                    title = "Hide AI channels",
+                    body = "Uses the community list AiSList",
+                    checked = TubeSettingsStore.aiListBlock,
+                    onChange = {
+                        TubeSettingsStore.setAiListBlock(it)
+                    },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Label suspected AI channels",
+                    body = "Marks their videos instead of " +
+                        "hiding them",
+                    checked = TubeSettingsStore.aiListWarn,
+                    onChange = {
+                        TubeSettingsStore.setAiListWarn(it)
+                    },
+                )
+                TubeSettingsSwitchRow(
                     title = "Return YouTube Dislike",
                     body = "Show dislike counts from " +
                         "Return YouTube Dislike",
