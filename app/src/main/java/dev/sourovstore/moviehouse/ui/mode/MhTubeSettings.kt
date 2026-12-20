@@ -99,6 +99,7 @@ import dev.sourovstore.moviehouse.CrashTrap
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import dev.sourovstore.moviehouse.data.TubeDeepFlow
+import dev.sourovstore.moviehouse.data.TubeAiList
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeEqStore
 import dev.sourovstore.moviehouse.data.TubeFollowStore
@@ -618,6 +619,31 @@ fun TubeSettingsScreen(
                     onChange = {
                         TubeSettingsStore.setAiListWarn(it)
                     },
+                )
+                TubeSettingsNavRow(
+                    title = "List",
+                    body = if (TubeAiList.channelCount == 0) {
+                        "Not downloaded yet"
+                    } else {
+                        TubeAiList.channelCount.toString() +
+                            " channels"
+                    },
+                    onTap = {},
+                )
+                TubeSettingsNavRow(
+                    title = "List by AiSList",
+                    body = "CC BY-NC 4.0",
+                    onTap = {},
+                )
+                TubeSettingsNavRow(
+                    title = "Music list by Soul Over AI",
+                    body = "CC BY 4.0, changed by Flow",
+                    onTap = {},
+                )
+                TubeSettingsNavRow(
+                    title = "Music list by Spotify AI Blocker",
+                    body = "MIT, \u00A9 CennoxX",
+                    onTap = {},
                 )
                 TubeSettingsSwitchRow(
                     title = "Return YouTube Dislike",
