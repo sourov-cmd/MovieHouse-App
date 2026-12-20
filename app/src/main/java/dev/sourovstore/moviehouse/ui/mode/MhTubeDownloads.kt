@@ -937,7 +937,7 @@ fun TubeDownloadsSection(
                 .background(MhCard),
         ) {
             Text(
-                text = "No downloads yet — tap Download on a video to save it for offline.",
+                text = "No downloads yet",
                 color = MhTextSecondary,
                 fontSize = 14.sp,
                 modifier = Modifier.padding(16.dp),

@@ -679,6 +679,7 @@ fun MhTubeShellScreen(
                     },
                     onOpenLocalPlaylist = { id, name -> onOpenLocalPlaylist(id, name) },
                     onOpenNotes = onOpenNotes,
+                    onOpenSettings = onOpenSettings,
                     onOpenRecap = onOpenRecap,
                     onOpenMusicArtist = { id, name -> onOpenMusicArtist(id, name) },
                     onOpenMusicAlbum = { id, title -> onOpenMusicAlbum(id, title) },

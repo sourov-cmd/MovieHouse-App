@@ -32,9 +32,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.PermMedia
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.WatchLater
@@ -53,23 +54,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
+import dev.sourovstore.moviehouse.download.Downloads
+import dev.sourovstore.moviehouse.download.TubeDownloads
 import dev.sourovstore.moviehouse.data.TubeMusicSaveStore
-import dev.sourovstore.moviehouse.data.TubeNoteKind
 import dev.sourovstore.moviehouse.data.TubeNoteStore
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
-import dev.sourovstore.moviehouse.data.TubeRecapPeriod
 import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.data.TubeVideo
-import dev.sourovstore.moviehouse.data.TubeWatchStats
-import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
@@ -109,6 +110,7 @@ fun TubeLibraryScreen(
     onOpenVideo: (video: TubeVideo) -> Unit,
     onOpenLocalPlaylist: (playlistId: String, name: String) -> Unit = { _, _ -> },
     onOpenNotes: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onOpenRecap: () -> Unit = {},
     onOpenMusicArtist: (browseId: String, name: String) -> Unit = { _, _ -> },
     onOpenMusicAlbum: (browseId: String, title: String) -> Unit = { _, _ -> },
@@ -121,10 +123,24 @@ fun TubeLibraryScreen(
     val likedSongs = TubeMusicSaveStore.likedSongs
     val savedCollections = TubeMusicSaveStore.collections
     val playlists = TubePlaylistStore.playlists
-    val notes = TubeNoteStore.notes
-    val monthRecap = TubeWatchStats.summarize(
-        TubeWatchStatsStore.sessions, TubeRecapPeriod.MONTH,
+    val watchLater = TubePlaylistStore.videosOf(
+        TubePlaylistStore.WATCH_LATER_ID,
     )
+    val likedVideos = TubePlaylistStore.videosOf(
+        TubePlaylistStore.LIKED_VIDEOS_ID,
+    )
+    val libraryContext = LocalContext.current
+    val downloadsRevision = Downloads.revision
+    val libraryDownloads = remember(downloadsRevision) {
+        TubeDownloads.all(libraryContext)
+    }
+    // Flow: the library is empty only when every section count is
+    // zero, downloads included; then no shelves stand at all.
+    val libraryEmpty = history.isEmpty() && playlists.isEmpty() &&
+        savedCollections.isEmpty() && watchLater.isEmpty() &&
+        likedVideos.isEmpty() && likedSongs.isEmpty() &&
+        libraryDownloads.isEmpty() && savedShorts.isEmpty()
+    val notes = TubeNoteStore.notes
     var createOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
     var playlistsOpen by remember { mutableStateOf(false) }
@@ -205,13 +221,8 @@ fun TubeLibraryScreen(
         ) {
             // Recap entry card, Flow's top card.
             item {
-                val recapLine = if (monthRecap.sessions == 0) {
-                    "Your watch and listening recap"
-                } else {
-                    "This month: ${TubeWatchStats.formatWatchTime(monthRecap.totalSeconds)} watched • " +
-                        "${monthRecap.distinctVideos} ${if (monthRecap.distinctVideos == 1) "video" else "videos"}" +
-                        if (monthRecap.distinctSongs > 0) " • ${monthRecap.distinctSongs} songs" else ""
-                }
+                val recapLine =
+                    "What you watched and listened to, month by month"
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -250,8 +261,6 @@ fun TubeLibraryScreen(
                             text = recapLine,
                             color = MhTextSecondary,
                             fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Icon(
@@ -262,7 +271,7 @@ fun TubeLibraryScreen(
                 }
             }
 
-            if (!shelvesReady) {
+            if (!shelvesReady && !libraryEmpty) {
                 if (TubeSettingsStore.showHistoryShelf) item {
                     TubeLibraryShelfHeader(
                         icon = Icons.Outlined.History,
@@ -305,9 +314,11 @@ fun TubeLibraryScreen(
                     )
                     TubeLibraryShelfSkeleton(portrait = true)
                 }
+            } else if (libraryEmpty) {
+                item { TubeLibraryEmptyState() }
             } else {
             // History shelf.
-            if (TubeSettingsStore.showHistoryShelf) item {
+            if (TubeSettingsStore.showHistoryShelf && history.isNotEmpty()) item {
                 TubeLibraryShelfHeader(
                     icon = Icons.Outlined.History,
                     title = "History",
@@ -336,7 +347,9 @@ fun TubeLibraryScreen(
             }
 
             // Playlists shelf: local lists first, then saved albums/playlists.
-            if (TubeSettingsStore.showPlaylistsShelf) item {
+            if (TubeSettingsStore.showPlaylistsShelf &&
+                (playlists.isNotEmpty() || savedCollections.isNotEmpty())
+            ) item {
                 TubeLibraryShelfHeader(
                     icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
                     title = "Playlists",
@@ -397,10 +410,9 @@ fun TubeLibraryScreen(
             }
 
             // Watch Later shelf (Flow's order: after Playlists).
-            if (TubeSettingsStore.showWatchLaterShelf) item {
-                val watchLater = TubePlaylistStore.videosOf(
-                    TubePlaylistStore.WATCH_LATER_ID,
-                )
+            if (TubeSettingsStore.showWatchLaterShelf &&
+                watchLater.isNotEmpty()
+            ) item {
                 TubeLibraryShelfHeader(
                     icon = Icons.Outlined.WatchLater,
                     title = "Watch Later",
@@ -438,10 +450,9 @@ fun TubeLibraryScreen(
             }
 
             // Liked videos shelf (Flow's order: before Liked music).
-            if (TubeSettingsStore.showLikedVideosShelf) item {
-                val likedVideos = TubePlaylistStore.videosOf(
-                    TubePlaylistStore.LIKED_VIDEOS_ID,
-                )
+            if (TubeSettingsStore.showLikedVideosShelf &&
+                likedVideos.isNotEmpty()
+            ) item {
                 TubeLibraryShelfHeader(
                     icon = Icons.Outlined.ThumbUp,
                     title = "Liked videos",
@@ -477,7 +488,9 @@ fun TubeLibraryScreen(
             }
 
             // Liked music shelf: square album cards, a tap plays audio only.
-            if (TubeSettingsStore.showLikedMusicShelf) item {
+            if (TubeSettingsStore.showLikedMusicShelf &&
+                likedSongs.isNotEmpty()
+            ) item {
                 TubeLibraryShelfHeader(
                     icon = Icons.Outlined.FavoriteBorder,
                     title = "Liked music",
@@ -523,7 +536,9 @@ fun TubeLibraryScreen(
             }
 
             // Saved Shorts shelf: portrait cards.
-            if (TubeSettingsStore.effectiveSavedShortsShelf) item {
+            if (TubeSettingsStore.effectiveSavedShortsShelf &&
+                savedShorts.isNotEmpty()
+            ) item {
                 TubeLibraryShelfHeader(
                     icon = Icons.Outlined.VideoLibrary,
                     title = "Saved Shorts",
@@ -558,39 +573,46 @@ fun TubeLibraryScreen(
             }
 
             }
-            // Local media shelf door (Flow): phone videos and songs.
-            item {
-                Column(Modifier.padding(horizontal = 16.dp)) {
-                    TubeLibraryNavRow(
-                        icon = Icons.Outlined.FolderOpen,
-                        title = "Local media",
-                        subtitle = "Videos and songs on this phone",
-                        onClick = { localMediaOpen = true },
-                    )
-                }
-            }
-
-            // Settings & Data: navigation rows, Flow's bottom block.
+            // Settings & Data (Flow): Local media, Notes, Settings;
+            // an empty library also keeps its Downloads door here.
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     Text(
                         text = "Settings & Data",
-                        color = MhTextPrimary,
+                        color = MhTubeAccent,
                         fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(vertical = 8.dp),
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                    )
+                    if (libraryEmpty && TubeSettingsStore.showDownloadsShelf) {
+                        TubeLibraryNavRow(
+                            icon = Icons.Outlined.Download,
+                            title = "Downloads",
+                            subtitle = "No downloads yet",
+                            onClick = { downloadsOpen = true },
+                        )
+                    }
+                    TubeLibraryNavRow(
+                        icon = Icons.Outlined.PermMedia,
+                        title = "Local media",
+                        subtitle = "Play videos and music on this device",
+                        onClick = { localMediaOpen = true },
                     )
                     TubeLibraryNavRow(
                         icon = Icons.Outlined.StickyNote2,
                         title = "Notes",
                         subtitle = if (notes.isEmpty()) {
-                            "Notes on videos and channels"
+                            "Your notes on videos and channels"
                         } else {
-                            "${notes.size} ${if (notes.size == 1) "note" else "notes"} • " +
-                                "${notes.count { it.kind == TubeNoteKind.VIDEO }} on videos, " +
-                                "${notes.count { it.kind == TubeNoteKind.CHANNEL }} on channels"
+                            "${notes.size} ${if (notes.size == 1) "note" else "notes"}"
                         },
                         onClick = onOpenNotes,
+                    )
+                    TubeLibraryNavRow(
+                        icon = Icons.Outlined.Settings,
+                        title = "Settings",
+                        subtitle = "Playback, downloads, appearance and data",
+                        onClick = onOpenSettings,
                     )
                     Spacer(Modifier.height(8.dp))
                 }
@@ -607,6 +629,50 @@ fun TubeLibraryScreen(
             onOpenArtist = { id -> onOpenMusicArtist(id, currentSong?.artist.orEmpty()) },
             onOpenAlbum = { id -> onOpenMusicAlbum(id, currentSong?.album.orEmpty()) },
         )
+    }
+}
+
+/** Flow's whole-library empty state: 96dp icon container, centred words. */
+@Composable
+private fun TubeLibraryEmptyState() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(32.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(96.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(MhCard),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.VideoLibrary,
+                    contentDescription = null,
+                    tint = MhTextSecondary,
+                    modifier = Modifier.size(44.dp),
+                )
+            }
+            Text(
+                text = "Your library is empty",
+                color = MhTextSecondary,
+                fontSize = 16.sp,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = "Videos and music you watch, like, save or " +
+                    "download will collect here.",
+                color = MhTextSecondary,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
