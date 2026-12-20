@@ -3850,6 +3850,8 @@ object TubeClient {
         val o = el as? JsonObject ?: return null
         val itag = o.int("itag") ?: return null
         val mime = o.str("mimeType") ?: return null
+        val tags = decodeAudioTags(o.str("xtags"))
+        val track = o.obj("audioTrack")
         return TubeStream(
             itag = itag,
             mimeType = mime,
@@ -3867,11 +3869,18 @@ object TubeClient {
             ),
             loudnessDb = o.dbl("loudnessDb"),
             trackAbsoluteLoudnessLkfs = o.dbl("trackAbsoluteLoudnessLkfs"),
-            audioTrackId = o.obj("audioTrack")?.str("id")
+            audioTrackId = track?.str("id")?.takeIf { it.isNotBlank() },
+            audioTrackName = track?.str("displayName")
                 ?.takeIf { it.isNotBlank() },
-            isDrc = o.bool("isDrc") == true ||
-                decodeAudioTags(o.str("xtags"))["drc"] == "1",
-            audioTagKeys = decodeAudioTags(o.str("xtags")).keys,
+            audioIsDefault = track?.bool("audioIsDefault"),
+            isAutoDubbed = track?.bool("isAutoDubbed"),
+            audioContent = tags["acont"]?.takeIf { it.isNotBlank() },
+            audioLanguageTag = tags["lang"]?.takeIf { it.isNotBlank() }
+                ?: track?.str("id")
+                    ?.substringBeforeLast('.', missingDelimiterValue = "")
+                    ?.takeIf { it.isNotBlank() },
+            isDrc = o.bool("isDrc") == true || tags["drc"] == "1",
+            audioTagKeys = tags.keys,
         )
     }
 

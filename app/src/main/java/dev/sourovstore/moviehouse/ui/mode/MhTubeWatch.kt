@@ -42,6 +42,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.animation.AnimatedVisibility
@@ -457,6 +458,11 @@ fun TubeWatchScreen(
     var speedPicked by remember(videoId) { mutableStateOf(false) }
     var speedBoosting by remember(videoId) { mutableStateOf(false) }
     var captionTrack by remember(videoId) { mutableStateOf<TubeCaptionTrack?>(null) }
+    // The picked audio track's key (Flow's Audio Track page); null
+    // opens on the original track, as Flow's default does.
+    var chosenAudioTrackKey by remember(videoId) {
+        mutableStateOf<String?>(null)
+    }
     var cueText by remember(videoId) { mutableStateOf("") }
     // Small-player gear panel + sleep timer (Flow gap 4, 2026-12-11):
     // the panel holds the quality/speed/subtitle/sleep picks over the
@@ -1140,7 +1146,7 @@ fun TubeWatchScreen(
     // named, is full volume. A muxed pick carries its own level;
     // an adaptive picture takes the sound copy's.
     LaunchedEffect(
-        playback, chosenQuality,
+        playback, chosenQuality, chosenAudioTrackKey,
         TubeSettingsStore.videoNormalizeVolume,
         TubeSettingsStore.stableVolume,
     ) {
@@ -1150,20 +1156,27 @@ fun TubeWatchScreen(
         ) {
             1f
         } else {
-            val stream = chosenQuality?.takeIf { it.isMuxed }
-                ?: pb.bestAudioFor(TubeSettingsStore.stableVolume)
+            val stream = chosenQuality?.takeIf {
+                it.isMuxed && chosenAudioTrackKey == null
+            } ?: pb.bestAudioFor(
+                TubeSettingsStore.stableVolume, chosenAudioTrackKey,
+            )
             pb.loudnessVolume(stream)
         }
     }
     LaunchedEffect(
         playback, chosenQuality, captionTrack, offlineCopy,
+        chosenAudioTrackKey,
         TubeSettingsStore.stableVolume,
     ) {
         val pb = playback ?: return@LaunchedEffect
         // Auto with a finished saved copy plays the file itself, never
-        // the network (night queue 1). A quality or caption pick is the
-        // viewer asking for the network stream, so it wins.
-        val saved = if (offlineCopy && chosenQuality == null && captionTrack == null) {
+        // the network (night queue 1). A quality, caption or audio
+        // track pick is the viewer asking for the network stream,
+        // so it wins.
+        val saved = if (offlineCopy && chosenQuality == null &&
+            captionTrack == null && chosenAudioTrackKey == null
+        ) {
             TubeDownloads.completedFor(context, videoId)
         } else null
         val source = (saved?.let {
@@ -1171,7 +1184,10 @@ fun TubeWatchScreen(
                 context, it, TubeDownloads.savedSubtitle(context, videoId),
             )
         }
-            ?: tubeMediaSource(pb, chosenQuality, captionTrack, context)) ?: run {
+            ?: tubeMediaSource(
+                pb, chosenQuality, captionTrack, context,
+                audioTrackKey = chosenAudioTrackKey,
+            )) ?: run {
             playError = true
             return@LaunchedEffect
         }
@@ -2229,6 +2245,22 @@ fun TubeWatchScreen(
                                     playback?.captions?.getOrNull(idx - 1)
                                 }
                             },
+                            audioTrackLabels = tubeAudioTrackLabels(
+                                playback, TubeSettingsStore.stableVolume,
+                            ),
+                            audioTrackLanguages = playback
+                                ?.audioTracks(TubeSettingsStore.stableVolume)
+                                .orEmpty().map { it.language ?: "" },
+                            audioTrackIndex = tubeAudioTrackIndex(
+                                playback, TubeSettingsStore.stableVolume,
+                                chosenAudioTrackKey,
+                            ),
+                            onAudioTrackPick = { idx ->
+                                chosenAudioTrackKey = playback
+                                    ?.audioTracks(
+                                        TubeSettingsStore.stableVolume,
+                                    )?.getOrNull(idx)?.key
+                            },
                             sleepMinutes = sleepMinutes,
                             onSleep = { cycleSleep() },
                             onCast = {
@@ -2630,6 +2662,22 @@ fun TubeWatchScreen(
                                 } else {
                                     playback?.captions?.getOrNull(idx - 1)
                                 }
+                            },
+                            audioTrackLabels = tubeAudioTrackLabels(
+                                playback, TubeSettingsStore.stableVolume,
+                            ),
+                            audioTrackLanguages = playback
+                                ?.audioTracks(TubeSettingsStore.stableVolume)
+                                .orEmpty().map { it.language ?: "" },
+                            audioTrackIndex = tubeAudioTrackIndex(
+                                playback, TubeSettingsStore.stableVolume,
+                                chosenAudioTrackKey,
+                            ),
+                            onAudioTrackPick = { idx ->
+                                chosenAudioTrackKey = playback
+                                    ?.audioTracks(
+                                        TubeSettingsStore.stableVolume,
+                                    )?.getOrNull(idx)?.key
                             },
                             sleepMinutes = sleepMinutes,
                             onSleep = { cycleSleep() },
@@ -3512,6 +3560,7 @@ internal fun tubeMediaSource(
     chosen: TubeStream?,
     caption: TubeCaptionTrack? = null,
     context: android.content.Context? = null,
+    audioTrackKey: String? = null,
 ): androidx.media3.exoplayer.source.MediaSource? {
     val factory = ProgressiveMediaSource.Factory(DefaultHttpDataSource.Factory())
     fun single(url: String) = factory.createMediaSource(MediaItem.fromUri(url))
@@ -3578,18 +3627,37 @@ internal fun tubeMediaSource(
         } else {
             pool
         }).maxByOrNull { it.height }
+    val pickedAudio = audioTrackKey?.let {
+        pb.bestAudioFor(TubeSettingsStore.stableVolume, it)
+    }
     val video = chosen ?: autoPick(pb.muxedStreams)
     if (video != null && video.playable) {
-        val videoSource = picture(video.url!!)
-        if (video.isMuxed) return videoSource
-        val audio = pb.bestAudioFor(TubeSettingsStore.stableVolume)
+        if (video.isMuxed && pickedAudio == null) {
+            return picture(video.url!!)
+        }
+        // A picked track cannot ride inside a muxed file — its
+        // sound is already baked in — so the picture-only copy at
+        // the same height carries the picked sound instead, as
+        // Flow reloads picture and sound separately on a switch.
+        val pictureStream = if (video.isMuxed) {
+            pb.videoStreams.filter { !it.isMuxed }
+                .minByOrNull { kotlin.math.abs(it.height - video.height) }
+                ?: video
+        } else {
+            video
+        }
+        val videoSource = picture(pictureStream.url!!)
+        if (pictureStream.isMuxed) return videoSource
+        val audio = pickedAudio
+            ?: pb.bestAudioFor(TubeSettingsStore.stableVolume)
             ?: return videoSource
         return MergingMediaSource(videoSource, single(audio.url!!))
     }
     // No muxed stream at all: best separate picture + sound.
     val v = autoPick(pb.videoStreams.filter { !it.isMuxed }) ?: return null
     val videoSource = picture(v.url!!)
-    val audio = pb.bestAudioFor(TubeSettingsStore.stableVolume)
+    val audio = pickedAudio
+        ?: pb.bestAudioFor(TubeSettingsStore.stableVolume)
         ?: return videoSource
     return MergingMediaSource(videoSource, single(audio.url!!))
 }
@@ -3702,6 +3770,31 @@ private fun TubePlayerSettingsSheet(
 }
 
 
+/** Flow's track rows: the printed name, else "Audio Track N". */
+private fun tubeAudioTrackLabels(
+    playback: TubePlayback?,
+    stable: Boolean,
+): List<String> = playback?.audioTracks(stable).orEmpty()
+    .mapIndexed { idx, track ->
+        track.label?.takeIf { it.isNotBlank() } ?: "Audio Track ${idx + 1}"
+    }
+
+/**
+ * Which track row stands picked: the viewer's pick, else the
+ * original track (the opening sound), else the first row.
+ */
+private fun tubeAudioTrackIndex(
+    playback: TubePlayback?,
+    stable: Boolean,
+    chosenKey: String?,
+): Int {
+    val tracks = playback?.audioTracks(stable).orEmpty()
+    if (tracks.isEmpty()) return 0
+    val picked = tracks.indexOfFirst { it.key == chosenKey }
+    if (picked >= 0) return picked
+    return tracks.indexOfFirst { it.isOriginal }.coerceAtLeast(0)
+}
+
 /** Flow's equalizer summary: Off, else the standing preset's name. */
 @Composable
 private fun tubeEqualizerSummary(): String {
@@ -3737,6 +3830,10 @@ private fun TubeFullscreenSettingsPanel(
     captionLabels: List<String>,
     captionIndex: Int,
     onCaptionPick: (Int) -> Unit,
+    audioTrackLabels: List<String> = emptyList(),
+    audioTrackLanguages: List<String> = emptyList(),
+    audioTrackIndex: Int = 0,
+    onAudioTrackPick: (Int) -> Unit = {},
     sleepMinutes: Int,
     onSleep: () -> Unit,
     onCast: () -> Unit,
@@ -3777,6 +3874,7 @@ private fun TubeFullscreenSettingsPanel(
                 text = when (page) {
                     "quality" -> "Quality"
                     "speed" -> "Playback speed"
+                    "audio" -> "Audio Track"
                     "captions" -> "Subtitles"
                     else -> "Player settings"
                 },
@@ -3879,6 +3977,16 @@ private fun TubeFullscreenSettingsPanel(
                     }
                 }
             }
+            "audio" -> audioTrackLabels.forEachIndexed { idx, label ->
+                TubeSettingsPickRow(
+                    label, idx == audioTrackIndex,
+                    supporting = audioTrackLanguages.getOrElse(idx) { "" }
+                        .takeIf { it.isNotBlank() && it != label },
+                ) {
+                    onAudioTrackPick(idx)
+                    page = "main"
+                }
+            }
             "captions" -> captionLabels.forEachIndexed { idx, label ->
                 TubeSettingsPickRow(label, idx == captionIndex) {
                     onCaptionPick(idx)
@@ -3904,10 +4012,15 @@ private fun TubeFullscreenSettingsPanel(
                     autoplayNext && !loopVideo, onAutoplay,
                     enabled = !loopVideo,
                 )
+                TubeSettingsSection("Audio Settings")
+                TubeSettingsNavRow(
+                    Icons.Filled.AudioFile, "Audio Track",
+                    audioTrackLabels.getOrElse(audioTrackIndex) { "" },
+                ) { page = "audio" }
                 TubeSettingsSection("Captions")
                 TubeSettingsNavRow(
                     Icons.Rounded.Subtitles, "Subtitles",
-                    captionLabels.getOrElse(captionIndex) { "Off" },
+                    if (captionIndex > 0) "On" else "Off",
                 ) { page = "captions" }
                 TubeSettingsSection("Overlay controls")
                 TubeSettingsNavRow(Icons.Rounded.Cast, "Cast to TV", "") { onCast() }
@@ -4051,7 +4164,12 @@ private fun TubeSettingsSwitchRow(
 }
 
 @Composable
-private fun TubeSettingsPickRow(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun TubeSettingsPickRow(
+    label: String,
+    selected: Boolean,
+    supporting: String? = null,
+    onClick: () -> Unit,
+) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -4059,8 +4177,16 @@ private fun TubeSettingsPickRow(label: String, selected: Boolean, onClick: () ->
             .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, color = Color.White, fontSize = 14.sp,
-            modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(label, color = Color.White, fontSize = 14.sp)
+            if (supporting != null) {
+                Text(
+                    supporting,
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = 12.sp,
+                )
+            }
+        }
         if (selected) {
             Icon(
                 Icons.Rounded.Check, contentDescription = "Selected",

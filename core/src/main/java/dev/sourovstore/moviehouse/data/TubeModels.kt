@@ -245,6 +245,16 @@ data class TubeStream(
     val trackAbsoluteLoudnessLkfs: Double? = null,
     /** The audio track this copy belongs to (`audioTrack.id`), when named. */
     val audioTrackId: String? = null,
+    /** The track's printed name (`audioTrack.displayName`), e.g. "English (US) original". */
+    val audioTrackName: String? = null,
+    /** `audioTrack.audioIsDefault` — YouTube's own default track flag. */
+    val audioIsDefault: Boolean? = null,
+    /** `audioTrack.isAutoDubbed` — a machine-made dub, never the original. */
+    val isAutoDubbed: Boolean? = null,
+    /** The `acont` tag (`original` / `dubbed`), YouTube's authoritative role. */
+    val audioContent: String? = null,
+    /** The `lang` tag, else the language part of the track id. */
+    val audioLanguageTag: String? = null,
     /**
      * True for YouTube's dynamic-range-compressed copy of this audio
      * (Flow's Stable volume): `isDrc`, or `drc=1` in the format's
@@ -258,6 +268,73 @@ data class TubeStream(
 ) {
     /** A stream the player can open as-is, with no deciphering step. */
     val playable: Boolean get() = !url.isNullOrBlank()
+
+    /**
+     * The logical track this copy belongs to, as Flow keys it: the
+     * track id first, else its name, else its language; a copy with
+     * no identity at all stands in the untagged bucket.
+     */
+    val audioTrackKey: String
+        get() = audioTrackId?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { "id:" + it.lowercase() }
+            ?: audioTrackName?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { "name:" + it.lowercase() }
+            ?: audioLanguageTag?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { "language:" + it.lowercase() }
+            ?: UNTAGGED_AUDIO_TRACK
+
+    /**
+     * True for the video's own sound, Flow's order: the `acont`
+     * tag decides first, then not-auto-dubbed, the default flag, a
+     * name saying original, and last the id's `.4` suffix.
+     */
+    val isOriginalAudio: Boolean
+        get() {
+            audioContent?.let {
+                return it.equals("original", ignoreCase = true)
+            }
+            if (isAutoDubbed == true) return false
+            audioIsDefault?.let { return it }
+            if (audioTrackName?.contains("original", ignoreCase = true) == true) {
+                return true
+            }
+            val id = audioTrackId ?: return true
+            return id.substringAfterLast('.', missingDelimiterValue = "4") == "4"
+        }
+
+    /**
+     * The track as the picker prints it: YouTube's own name first,
+     * else the language's display name, else the id read as a
+     * language; null when nothing names it (the picker numbers it).
+     */
+    val audioTrackLabel: String?
+        get() {
+            audioTrackName?.takeIf { it.isNotBlank() }?.let { return it }
+            val tag = audioLanguageTag?.takeIf { it.isNotBlank() }
+                ?: audioTrackId?.substringBeforeLast(
+                    '.', missingDelimiterValue = "",
+                )?.takeIf { it.isNotBlank() }
+                ?: return audioTrackId?.replaceFirstChar { it.uppercase() }
+            val locale = java.util.Locale.forLanguageTag(tag.replace('_', '-'))
+            val code = locale.language.takeIf { it.isNotBlank() }
+                ?: return tag
+            val display = locale.getDisplayLanguage(java.util.Locale.getDefault())
+            if (display.isBlank() || display.equals(code, ignoreCase = true)) {
+                return tag
+            }
+            return display.replaceFirstChar { it.titlecase() }
+        }
+
+    /** The language line under the track's name, when it can be named. */
+    val audioTrackLanguage: String?
+        get() {
+            val tag = audioLanguageTag?.takeIf { it.isNotBlank() } ?: return null
+            val locale = java.util.Locale.forLanguageTag(tag.replace('_', '-'))
+            val display = locale.getDisplayLanguage(java.util.Locale.getDefault())
+            return display.takeIf {
+                it.isNotBlank() && !it.equals(locale.language, ignoreCase = true)
+            }?.replaceFirstChar { it.titlecase() }
+        }
 
     /**
      * The quality as the viewer reads it: YouTube's label (else the
@@ -336,6 +413,23 @@ data class TubeCaptionTrack(
         else -> "$url?fmt=vtt"
     }
 }
+
+/** The untagged bucket: sound copies carrying no track identity. */
+const val UNTAGGED_AUDIO_TRACK = "default"
+
+/**
+ * One logical audio track of a video (Flow's audio selector row):
+ * the best sound copy of that track, its printed name (numbered
+ * by the picker when YouTube named none), its language line, and
+ * whether it is the video's own original sound.
+ */
+data class TubeAudioTrack(
+    val key: String,
+    val label: String?,
+    val language: String?,
+    val stream: TubeStream,
+    val isOriginal: Boolean,
+)
 
 /** Everything the watch page needs to start playback of one video. */
 data class TubePlayback(
@@ -442,9 +536,49 @@ data class TubePlayback(
     val bestVideoOnly: TubeStream? get() = videoStreams.filter { !it.isMuxed }.maxByOrNull { it.height }
     val bestAudio: TubeStream? get() = audioStreams.maxByOrNull { it.bitrate }
 
-    /** The best sound copy for the Stable-volume pick. */
-    fun bestAudioFor(stable: Boolean): TubeStream? =
-        audioStreamsFor(stable).maxByOrNull { it.bitrate }
+    /**
+     * The video's logical audio tracks, as Flow lists them: one
+     * best-bitrate copy per track, the untagged bucket dropped
+     * once named tracks exist (it is the same sound arriving
+     * unnamed), rows sorted by their printed name.
+     */
+    fun audioTracks(stable: Boolean): List<TubeAudioTrack> {
+        val grouped = audioStreamsFor(stable)
+            .sortedByDescending { it.bitrate }
+            .groupBy { it.audioTrackKey }
+        val kept = if (grouped.size > 1) {
+            grouped - UNTAGGED_AUDIO_TRACK
+        } else {
+            grouped
+        }
+        return kept.values.map { group ->
+            val best = group.first()
+            TubeAudioTrack(
+                key = best.audioTrackKey,
+                label = best.audioTrackLabel,
+                language = best.audioTrackLanguage,
+                stream = best,
+                isOriginal = group.any { it.isOriginalAudio },
+            )
+        }.sortedBy { it.label.orEmpty().lowercase() }
+    }
+
+    /**
+     * The best sound copy for the Stable-volume pick. With a
+     * track key, that track's best copy; without one, the
+     * original track's — a dub must never win the opening sound
+     * by a few bytes of bitrate.
+     */
+    fun bestAudioFor(stable: Boolean, trackKey: String? = null): TubeStream? {
+        val pool = audioStreamsFor(stable)
+        if (trackKey != null) {
+            return pool.filter { it.audioTrackKey == trackKey }
+                .maxByOrNull { it.bitrate }
+                ?: pool.maxByOrNull { it.bitrate }
+        }
+        val originals = pool.filter { it.isOriginalAudio }
+        return (originals.ifEmpty { pool }).maxByOrNull { it.bitrate }
+    }
 }
 
 /**
