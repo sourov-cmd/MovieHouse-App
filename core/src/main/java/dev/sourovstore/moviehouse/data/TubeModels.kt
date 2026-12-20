@@ -429,7 +429,26 @@ data class TubeAudioTrack(
     val language: String?,
     val stream: TubeStream,
     val isOriginal: Boolean,
+    /** The track's language tag (`lang`), when YouTube names one. */
+    val languageTag: String? = null,
 )
+
+/**
+ * True when a track's language tag is the preferred language or a
+ * regional form of it either way ("pt" takes "pt-BR", a picked
+ * "en-IN" still takes a plain "en" track), as Flow matches by tag
+ * and never by printed name. The old "iw" code reads as "he".
+ */
+fun tubeAudioLanguageMatches(tag: String?, preferred: String): Boolean {
+    val wanted = preferred.trim().lowercase().replace('_', '-')
+        .let { if (it == "iw") "he" else it }
+    if (wanted.isBlank() || wanted == "original") return false
+    val have = tag?.trim()?.lowercase()?.replace('_', '-')
+        ?.let { if (it == "iw") "he" else it }
+        ?.takeIf { it.isNotBlank() } ?: return false
+    return have == wanted || have.startsWith("$wanted-") ||
+        wanted.startsWith("$have-")
+}
 
 /** Everything the watch page needs to start playback of one video. */
 data class TubePlayback(
@@ -559,25 +578,60 @@ data class TubePlayback(
                 language = best.audioTrackLanguage,
                 stream = best,
                 isOriginal = group.any { it.isOriginalAudio },
+                languageTag = best.audioLanguageTag,
             )
         }.sortedBy { it.label.orEmpty().lowercase() }
     }
 
     /**
+     * The track the Preferred Audio Language setting opens, as
+     * Flow picks it: a track in the picked language when the
+     * video carries one, else the original. Null when the
+     * setting stands at Original or no track matches.
+     */
+    fun preferredAudioTrack(
+        stable: Boolean,
+        preferredLanguage: String,
+    ): TubeAudioTrack? = audioTracks(stable).firstOrNull {
+        tubeAudioLanguageMatches(it.languageTag, preferredLanguage)
+    }
+
+    /**
+     * The sound copies an opening pick may take: the preferred
+     * language's copies when it stands on this video, else the
+     * original track's — a dub must never win by bitrate alone.
+     */
+    fun preferredAudioPool(
+        stable: Boolean,
+        preferredLanguage: String,
+    ): List<TubeStream> {
+        val pool = audioStreamsFor(stable)
+        val wanted = pool.filter {
+            tubeAudioLanguageMatches(it.audioLanguageTag, preferredLanguage)
+        }
+        if (wanted.isNotEmpty()) return wanted
+        val originals = pool.filter { it.isOriginalAudio }
+        return originals.ifEmpty { pool }
+    }
+
+    /**
      * The best sound copy for the Stable-volume pick. With a
      * track key, that track's best copy; without one, the
-     * original track's — a dub must never win the opening sound
-     * by a few bytes of bitrate.
+     * preferred language's, else the original track's.
      */
-    fun bestAudioFor(stable: Boolean, trackKey: String? = null): TubeStream? {
+    fun bestAudioFor(
+        stable: Boolean,
+        trackKey: String? = null,
+        preferredLanguage: String = "original",
+    ): TubeStream? {
         val pool = audioStreamsFor(stable)
         if (trackKey != null) {
             return pool.filter { it.audioTrackKey == trackKey }
                 .maxByOrNull { it.bitrate }
                 ?: pool.maxByOrNull { it.bitrate }
         }
-        val originals = pool.filter { it.isOriginalAudio }
-        return (originals.ifEmpty { pool }).maxByOrNull { it.bitrate }
+        return preferredAudioPool(stable, preferredLanguage)
+            .maxByOrNull { it.bitrate }
     }
 }
 

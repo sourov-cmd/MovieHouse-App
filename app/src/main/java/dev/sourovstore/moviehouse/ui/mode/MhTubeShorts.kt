@@ -709,6 +709,7 @@ private fun TubeShortPage(
         playback,
         TubeSettingsStore.videoNormalizeVolume,
         TubeSettingsStore.stableVolume,
+        TubeSettingsStore.preferredAudioLanguage,
     ) {
         val pb = playback
         player.volume = if (pb == null ||
@@ -717,12 +718,19 @@ private fun TubeShortPage(
             1f
         } else {
             pb.loudnessVolume(
-                pb.bestAudioFor(TubeSettingsStore.stableVolume),
+                pb.bestAudioFor(
+                    TubeSettingsStore.stableVolume,
+                    preferredLanguage =
+                        TubeSettingsStore.preferredAudioLanguage,
+                ),
             )
         }
     }
     // A new answer starts the player; leaving the page, or a tap, pauses it.
-    LaunchedEffect(playback, captionTrack, TubeSettingsStore.stableVolume) {
+    LaunchedEffect(
+        playback, captionTrack, TubeSettingsStore.stableVolume,
+        TubeSettingsStore.preferredAudioLanguage,
+    ) {
         val pb = playback ?: return@LaunchedEffect
         val at = if (player.playbackState == Player.STATE_IDLE) {
             null

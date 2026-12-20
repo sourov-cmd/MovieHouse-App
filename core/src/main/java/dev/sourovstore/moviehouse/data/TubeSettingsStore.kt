@@ -59,6 +59,7 @@ object TubeSettingsStore {
     private val _videoNormalizeVolume = mutableStateOf(true)
     private val _stableVolume = mutableStateOf(false)
     private val _skipSilence = mutableStateOf(false)
+    private val _preferredAudioLanguage = mutableStateOf("original")
     private val _sponsorBlockEnabled = mutableStateOf(false)
     private val _sponsorBlockSkipNotice = mutableStateOf(true)
     private val _musicNormalizeVolume = mutableStateOf(true)
@@ -204,6 +205,14 @@ object TubeSettingsStore {
 
     /** Parts with no audio are skipped (Flow's Skip Silence, off). */
     val skipSilence: Boolean get() = _skipSilence.value
+
+    /**
+     * The audio language videos open in (Flow's Preferred Audio
+     * Language): "original" for the video's own track, else a
+     * language tag; the original stands when it is not offered.
+     */
+    val preferredAudioLanguage: String
+        get() = _preferredAudioLanguage.value
 
     /** SponsorBlock segments are skipped (Flow's switch, off). */
     val sponsorBlockEnabled: Boolean get() = _sponsorBlockEnabled.value
@@ -601,6 +610,12 @@ object TubeSettingsStore {
             sp.getBoolean(K_VIDEO_NORMALIZE_VOLUME, true)
         _stableVolume.value = sp.getBoolean(K_STABLE_VOLUME, false)
         _skipSilence.value = sp.getBoolean(K_SKIP_SILENCE, false)
+        _preferredAudioLanguage.value =
+            sp.getString(K_PREFERRED_AUDIO_LANGUAGE, "original")
+                ?.takeIf {
+                    it == "original" ||
+                        it in TUBE_CONTENT_LANGUAGE_TAGS
+                } ?: "original"
         _sponsorBlockEnabled.value =
             sp.getBoolean(K_SPONSOR_BLOCK, false)
         _sponsorBlockSkipNotice.value =
@@ -853,6 +868,20 @@ object TubeSettingsStore {
         _skipSilence.value = on
         if (::sp.isInitialized) {
             sp.edit().putBoolean(K_SKIP_SILENCE, on).apply()
+        }
+    }
+
+    fun setPreferredAudioLanguage(language: String) {
+        if (language != "original" &&
+            language !in TUBE_CONTENT_LANGUAGE_TAGS
+        ) {
+            return
+        }
+        _preferredAudioLanguage.value = language
+        if (::sp.isInitialized) {
+            sp.edit()
+                .putString(K_PREFERRED_AUDIO_LANGUAGE, language)
+                .apply()
         }
     }
 
@@ -1235,12 +1264,15 @@ object TubeSettingsStore {
      * The audio a song download takes, Flow's rule: High the best,
      * Medium nearest 128 kbps, Low the lightest.
      */
-    fun downloadAudioStream(pb: TubePlayback): TubeStream? = when (musicDownloadQuality) {
-        MUSIC_DOWNLOAD_MEDIUM -> pb.audioStreams.minByOrNull {
-            kotlin.math.abs(it.bitrate - 128_000)
+    fun downloadAudioStream(pb: TubePlayback): TubeStream? {
+        val pool = pb.preferredAudioPool(false, preferredAudioLanguage)
+        return when (musicDownloadQuality) {
+            MUSIC_DOWNLOAD_MEDIUM -> pool.minByOrNull {
+                kotlin.math.abs(it.bitrate - 128_000)
+            }
+            MUSIC_DOWNLOAD_LOW -> pool.minByOrNull { it.bitrate }
+            else -> pool.maxByOrNull { it.bitrate }
         }
-        MUSIC_DOWNLOAD_LOW -> pb.audioStreams.minByOrNull { it.bitrate }
-        else -> pb.bestAudio
     }
 
     /** Deep Flow on stamps the start its timer counts from; off clears it. */
@@ -1711,13 +1743,19 @@ object TubeSettingsStore {
             .firstOrNull { it.qualityLabel == preferredQuality }
     }
 
-    /** The audio stream the mini player opens: the best, or the lightest when saving data. */
-    fun preferredAudio(pb: TubePlayback): TubeStream? =
-        if (musicAudio == AUDIO_DATA_SAVER) {
-            pb.audioStreams.minByOrNull { it.bitrate }
+    /**
+     * The audio stream the mini player opens, in the preferred
+     * language (else the original): the best, or the lightest
+     * when saving data.
+     */
+    fun preferredAudio(pb: TubePlayback): TubeStream? {
+        val pool = pb.preferredAudioPool(false, preferredAudioLanguage)
+        return if (musicAudio == AUDIO_DATA_SAVER) {
+            pool.minByOrNull { it.bitrate }
         } else {
-            pb.bestAudio
+            pool.maxByOrNull { it.bitrate }
         }
+    }
 
     const val QUALITY_AUTO = "Auto"
     val QUALITIES: List<String> = listOf(QUALITY_AUTO, "1080p", "720p", "480p", "360p")
@@ -1777,6 +1815,8 @@ object TubeSettingsStore {
     private const val K_VIDEO_NORMALIZE_VOLUME = "video_normalize_volume"
     private const val K_STABLE_VOLUME = "stable_volume"
     private const val K_SKIP_SILENCE = "skip_silence"
+    private const val K_PREFERRED_AUDIO_LANGUAGE =
+        "preferred_audio_language"
     private const val K_SPONSOR_BLOCK = "sponsor_block_enabled"
     private const val K_SPONSOR_BLOCK_NOTICE =
         "sb_skip_notice_enabled"

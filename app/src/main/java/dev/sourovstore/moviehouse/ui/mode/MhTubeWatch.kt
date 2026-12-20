@@ -1272,6 +1272,7 @@ fun TubeWatchScreen(
         playback, chosenQuality, chosenAudioTrackKey,
         TubeSettingsStore.videoNormalizeVolume,
         TubeSettingsStore.stableVolume,
+        TubeSettingsStore.preferredAudioLanguage,
         sponsorMuted,
     ) {
         val pb = playback
@@ -1286,6 +1287,7 @@ fun TubeWatchScreen(
                 it.isMuxed && chosenAudioTrackKey == null
             } ?: pb.bestAudioFor(
                 TubeSettingsStore.stableVolume, chosenAudioTrackKey,
+                TubeSettingsStore.preferredAudioLanguage,
             )
             pb.loudnessVolume(stream)
         }
@@ -1294,6 +1296,7 @@ fun TubeWatchScreen(
         playback, chosenQuality, captionTrack, offlineCopy,
         chosenAudioTrackKey,
         TubeSettingsStore.stableVolume,
+        TubeSettingsStore.preferredAudioLanguage,
     ) {
         val pb = playback ?: return@LaunchedEffect
         // Auto with a finished saved copy plays the file itself, never
@@ -3914,9 +3917,20 @@ internal fun tubeMediaSource(
         } else {
             pool
         }).maxByOrNull { it.height }
+    // The Preferred Audio Language opens its track the same
+    // way a hand pick does, unless that track is the original
+    // already baked into a muxed file.
+    val preferredTrack = if (audioTrackKey == null) {
+        pb.preferredAudioTrack(
+            TubeSettingsStore.stableVolume,
+            TubeSettingsStore.preferredAudioLanguage,
+        )
+    } else {
+        null
+    }
     val pickedAudio = audioTrackKey?.let {
         pb.bestAudioFor(TubeSettingsStore.stableVolume, it)
-    }
+    } ?: preferredTrack?.takeIf { !it.isOriginal }?.stream
     val video = chosen ?: autoPick(pb.muxedStreams)
     if (video != null && video.playable) {
         if (video.isMuxed && pickedAudio == null) {
@@ -3936,7 +3950,11 @@ internal fun tubeMediaSource(
         val videoSource = picture(pictureStream.url!!)
         if (pictureStream.isMuxed) return videoSource
         val audio = pickedAudio
-            ?: pb.bestAudioFor(TubeSettingsStore.stableVolume)
+            ?: pb.bestAudioFor(
+                TubeSettingsStore.stableVolume,
+                preferredLanguage =
+                    TubeSettingsStore.preferredAudioLanguage,
+            )
             ?: return videoSource
         return MergingMediaSource(videoSource, single(audio.url!!))
     }
@@ -3944,7 +3962,10 @@ internal fun tubeMediaSource(
     val v = autoPick(pb.videoStreams.filter { !it.isMuxed }) ?: return null
     val videoSource = picture(v.url!!)
     val audio = pickedAudio
-        ?: pb.bestAudioFor(TubeSettingsStore.stableVolume)
+        ?: pb.bestAudioFor(
+            TubeSettingsStore.stableVolume,
+            preferredLanguage = TubeSettingsStore.preferredAudioLanguage,
+        )
         ?: return videoSource
     return MergingMediaSource(videoSource, single(audio.url!!))
 }
@@ -4110,7 +4131,8 @@ private fun tubeAudioTrackLabels(
 
 /**
  * Which track row stands picked: the viewer's pick, else the
- * original track (the opening sound), else the first row.
+ * preferred language's track, else the original track (the
+ * opening sound), else the first row.
  */
 private fun tubeAudioTrackIndex(
     playback: TubePlayback?,
@@ -4121,6 +4143,13 @@ private fun tubeAudioTrackIndex(
     if (tracks.isEmpty()) return 0
     val picked = tracks.indexOfFirst { it.key == chosenKey }
     if (picked >= 0) return picked
+    val preferred = tracks.indexOfFirst {
+        dev.sourovstore.moviehouse.data.tubeAudioLanguageMatches(
+            it.languageTag,
+            TubeSettingsStore.preferredAudioLanguage,
+        )
+    }
+    if (preferred >= 0) return preferred
     return tracks.indexOfFirst { it.isOriginal }.coerceAtLeast(0)
 }
 

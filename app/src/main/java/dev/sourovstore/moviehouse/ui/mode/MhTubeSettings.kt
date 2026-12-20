@@ -173,6 +173,9 @@ fun TubeSettingsScreen(
     var translateWithOpen by rememberSaveable { mutableStateOf(false) }
     var translationServerOpen by rememberSaveable { mutableStateOf(false) }
     var translateToOpen by rememberSaveable { mutableStateOf(false) }
+    var audioLanguagePickerOpen by rememberSaveable {
+        mutableStateOf(false)
+    }
     val page = TubeSettingsPage.entries.firstOrNull { it.name == pageName }
         ?: TubeSettingsPage.INDEX
 
@@ -480,6 +483,21 @@ fun TubeSettingsScreen(
                         },
                     )
                 }
+                TubeSettingsNavRow(
+                    title = "Preferred Audio Language",
+                    body = (if (
+                        TubeSettingsStore.preferredAudioLanguage ==
+                            "original"
+                    ) {
+                        "Original (Native)"
+                    } else {
+                        tubeContentLanguageLabel(
+                            TubeSettingsStore.preferredAudioLanguage,
+                        )
+                    }) + " \u2014 Your preferred audio language. " +
+                        "The original is used when it's not available.",
+                    onTap = { audioLanguagePickerOpen = true },
+                )
                 TubeSettingsSwitchRow(
                     title = "Loop Shorts",
                     body = "Play each Short again until you swipe on.",
@@ -1344,6 +1362,20 @@ fun TubeSettingsScreen(
             onDismiss = { translationServerOpen = false },
         )
     }
+    if (audioLanguagePickerOpen) {
+        TubeContentLanguageDialog(
+            selected = TubeSettingsStore.preferredAudioLanguage,
+            title = "Audio Language",
+            firstLabel = "Original (Native)",
+            firstDetail = "Uses the video's native audio track",
+            firstValue = "original",
+            onDismiss = { audioLanguagePickerOpen = false },
+            onSelect = {
+                TubeSettingsStore.setPreferredAudioLanguage(it)
+                audioLanguagePickerOpen = false
+            },
+        )
+    }
     if (translateToOpen) {
         TubeContentLanguageDialog(
             selected = TubeSettingsStore.translationTarget,
@@ -1491,6 +1523,7 @@ private fun TubeContentLanguageDialog(
     onSelect: (String) -> Unit,
     title: String = "Select content language",
     firstLabel: String = "Follow app language",
+    firstDetail: String? = null,
     firstValue: String = TUBE_CONTENT_LANGUAGE_FOLLOW_APP,
 ) {
     var query by remember { mutableStateOf("") }
@@ -1520,7 +1553,7 @@ private fun TubeContentLanguageDialog(
                         item(key = "first:" + firstValue) {
                             TubePickerRow(
                                 label = firstLabel,
-                                detail = null,
+                                detail = firstDetail,
                                 checked = selected == firstValue,
                             ) { onSelect(firstValue) }
                         }
