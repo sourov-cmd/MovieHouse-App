@@ -20,7 +20,6 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
@@ -228,17 +227,18 @@ private fun TubeEqQuickPanel(onEdit: () -> Unit) {
                 androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
         ) {
             itemsIndexed(names) { i, name ->
-                FilterChip(
+                TubeFlowFilterChip(
+                    label = name,
                     selected = preset == i,
                     onClick = {
                         TubeEqStore.setPreset(i)
                         TubeEq.refreshAll()
                     },
-                    label = { Text(name) },
                 )
             }
             item {
-                FilterChip(
+                TubeFlowFilterChip(
+                    label = "Custom",
                     selected = preset == TubeEqStore.PRESET_CUSTOM,
                     onClick = {
                         val seeded = TubeEq.seedCustomLevels(probe?.freqsHz?.size ?: 0)
@@ -246,7 +246,6 @@ private fun TubeEqQuickPanel(onEdit: () -> Unit) {
                         TubeEqStore.setPreset(TubeEqStore.PRESET_CUSTOM)
                         TubeEq.refreshAll()
                     },
-                    label = { Text("Custom") },
                 )
             }
         }

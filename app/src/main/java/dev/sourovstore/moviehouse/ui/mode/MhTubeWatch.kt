@@ -151,7 +151,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.HorizontalDivider
@@ -498,6 +497,9 @@ fun TubeWatchScreen(
     var descDisclosure by remember(videoId) {
         mutableStateOf<TubeDescriptionDisclosure?>(null)
     }
+    var descAttributed by remember(videoId) {
+        mutableStateOf<TubeDescriptionDisclosure?>(null)
+    }
     var dislikeCount by remember(videoId) { mutableStateOf<Long?>(null) }
     var comments by remember(videoId) { mutableStateOf<List<TubeComment>>(emptyList()) }
     var commentsToken by remember(videoId) { mutableStateOf<String?>(null) }
@@ -821,6 +823,7 @@ fun TubeWatchScreen(
         descChannel = next?.descriptionChannel
         descMusic = next?.descriptionMusic
         descDisclosure = next?.descriptionDisclosure
+        descAttributed = next?.descriptionAttributed
         commentsJob?.cancel()
         commentsGeneration++
         comments = emptyList()
@@ -2123,6 +2126,7 @@ fun TubeWatchScreen(
             descChannel = descChannel,
             descMusic = descMusic,
             descDisclosure = descDisclosure,
+            descAttributed = descAttributed,
             chapterCount = chapters.size,
             onChaptersClick = if (chapters.isEmpty()) null else {
                 {
@@ -8792,6 +8796,7 @@ private fun TubeDescriptionSheet(
     onOpenDescChannel: (String, String) -> Unit,
     descMusic: TubeDescriptionMusic? = null,
     descDisclosure: TubeDescriptionDisclosure? = null,
+    descAttributed: TubeDescriptionDisclosure? = null,
     chapterCount: Int = 0,
     onChaptersClick: (() -> Unit)? = null,
     noteText: String? = null,
@@ -8998,8 +9003,21 @@ private fun TubeDescriptionSheet(
                         // Flow's blocks: a video link ending its line
                         // lifts out into a card; collapsed shows up
                         // to the first text block, See more the rest.
-                        val blocks = remember(shownDescription, ownVideoId) {
-                            tubeDescriptionBlocks(shownDescription, ownVideoId)
+                        val blocks = remember(
+                            shownDescription, ownVideoId, descAttributed,
+                            translated,
+                        ) {
+                            val rich = descAttributed?.takeIf {
+                                translated == null &&
+                                    !it.body.isNullOrBlank()
+                            }
+                            if (rich != null) {
+                                tubeRichDescriptionBlocks(rich, ownVideoId)
+                            } else {
+                                tubeDescriptionBlocks(
+                                    shownDescription, ownVideoId,
+                                )
+                            }
                         }
                         var bodyExpanded by remember(shownDescription) {
                             mutableStateOf(false)
@@ -9020,8 +9038,18 @@ private fun TubeDescriptionSheet(
                         shownBlocks.forEach { block ->
                             when (block) {
                                 is TubeDescBlock.Text -> {
-                                    val annotated = remember(block.text) {
-                                        tubeDescriptionText(block.text)
+                                    val annotated = remember(block) {
+                                        val rich = block.rich
+                                        if (rich != null) {
+                                            tubeDisclosureText(
+                                                rich,
+                                                block.richStart,
+                                                block.richStart +
+                                                    block.text.length,
+                                            )
+                                        } else {
+                                            tubeDescriptionText(block.text)
+                                        }
                                     }
                                     ClickableText(
                                         text = annotated,
@@ -9047,6 +9075,32 @@ private fun TubeDescriptionSheet(
                                             ).firstOrNull()?.item
                                                 ?.toLongOrNull()
                                                 ?.let { onSeekMs(it * 1_000L) }
+                                            annotated.getStringAnnotations(
+                                                "video", offset, offset,
+                                            ).firstOrNull()?.item
+                                                ?.let { id ->
+                                                    val start = annotated
+                                                        .getStringAnnotations(
+                                                            "videoStart",
+                                                            offset, offset,
+                                                        ).firstOrNull()?.item
+                                                        ?.toLongOrNull() ?: 0L
+                                                    onOpenVideoAt(
+                                                        id, "", start * 1_000L,
+                                                    )
+                                                }
+                                            annotated.getStringAnnotations(
+                                                "channel", offset, offset,
+                                            ).firstOrNull()?.item
+                                                ?.let { id ->
+                                                    onOpenSongChannel(id, "")
+                                                }
+                                            annotated.getStringAnnotations(
+                                                "hashtag", offset, offset,
+                                            ).firstOrNull()?.item
+                                                ?.let { tag ->
+                                                    onHashtagClick?.invoke(tag)
+                                                }
                                             annotated.getStringAnnotations(
                                                 "url", offset, offset,
                                             ).firstOrNull()?.item
@@ -9634,7 +9688,11 @@ private fun TubeDescriptionSheet(
 
 /** One piece of a description: words, or a lifted video card. */
 private sealed interface TubeDescBlock {
-    data class Text(val text: String) : TubeDescBlock
+    data class Text(
+        val text: String,
+        val rich: TubeDescriptionDisclosure? = null,
+        val richStart: Int = 0,
+    ) : TubeDescBlock
     data class VideoCard(
         val videoId: String,
         val title: String,
@@ -9701,6 +9759,62 @@ private fun tubeDescriptionBlocks(
     return blocks
 }
 
+/**
+ * Flow's blocks from the server-marked body: a link to another
+ * video that ends its line lifts out into a card named by the
+ * link's own printed title (the server prints it as a bullet and
+ * the title cut short, padded with non-breaking spaces; the card
+ * ellipsizes itself), whatever precedes it on the line staying
+ * text above the card. A link with words after it stays in the
+ * sentence, and a link back to this video is a position.
+ */
+private fun tubeRichDescriptionBlocks(
+    rich: TubeDescriptionDisclosure,
+    ownVideoId: String,
+): List<TubeDescBlock> {
+    val body = rich.body.orEmpty()
+    val blocks = mutableListOf<TubeDescBlock>()
+    var cursor = 0
+    fun addText(from: Int, to: Int) {
+        var start = from
+        var end = to
+        while (start < end && body[start].isWhitespace()) start++
+        while (end > start && body[end - 1].isWhitespace()) end--
+        if (start < end) {
+            blocks += TubeDescBlock.Text(
+                body.substring(start, end), rich, start,
+            )
+        }
+    }
+    rich.spans.sortedBy { it.start }.forEach { span ->
+        val videoId = span.videoId ?: return@forEach
+        val end = span.start + span.length
+        if (videoId == ownVideoId || span.start < cursor ||
+            end > body.length
+        ) {
+            return@forEach
+        }
+        val lineEnd = body.indexOf('\n', end)
+            .let { if (it < 0) body.length else it }
+        if (body.substring(end, lineEnd).isNotBlank()) return@forEach
+        val title = body.substring(span.start, end)
+            .trim().removePrefix("\u2022").trim()
+            .removeSuffix("...").removeSuffix("\u2026").trim()
+            .replace('\u00A0', ' ')
+        if (title.isEmpty()) return@forEach
+        addText(cursor, span.start)
+        blocks += TubeDescBlock.VideoCard(
+            videoId, title, span.videoStartSeconds ?: 0L,
+        )
+        cursor = minOf(lineEnd + 1, body.length)
+    }
+    if (blocks.isEmpty()) {
+        return listOf(TubeDescBlock.Text(body, rich, 0))
+    }
+    addText(cursor, body.length)
+    return blocks
+}
+
 /** Description text with timestamps and links marked for tapping. */
 /**
  * The disclosure body with the server's own marks (Flow): a
@@ -9711,16 +9825,27 @@ private fun tubeDescriptionBlocks(
  */
 private fun tubeDisclosureText(
     disclosure: TubeDescriptionDisclosure,
+    from: Int = 0,
+    to: Int = disclosure.body.orEmpty().length,
 ) = buildAnnotatedString {
     val body = disclosure.body.orEmpty()
-    append(body)
+    append(body.substring(from, to))
     disclosure.highlights.forEach { (start, length) ->
-        addStyle(
-            SpanStyle(background = MhTubeAccent.copy(alpha = 0.12f)),
-            start, start + length,
-        )
+        val s0 = maxOf(start, from)
+        val e0 = minOf(start + length, to)
+        if (s0 < e0) {
+            addStyle(
+                SpanStyle(background = MhTubeAccent.copy(alpha = 0.12f)),
+                s0 - from, e0 - from,
+            )
+        }
     }
     disclosure.styles.forEach { style ->
+        if (maxOf(style.start, from) >=
+            minOf(style.start + style.length, to)
+        ) {
+            return@forEach
+        }
         addStyle(
             SpanStyle(
                 fontWeight = if (style.bold) FontWeight.Bold else null,
@@ -9731,10 +9856,14 @@ private fun tubeDisclosureText(
                     androidx.compose.ui.text.style.TextDecoration.LineThrough
                 } else null,
             ),
-            style.start, style.start + style.length,
+            maxOf(style.start, from) - from,
+            minOf(style.start + style.length, to) - from,
         )
     }
     disclosure.spans.forEach { span ->
+        if (span.start + span.length <= from || span.start >= to) {
+            return@forEach
+        }
         val end = span.start + span.length
         val chipped = disclosure.highlights.any { (start, length) ->
             span.start >= start && end <= start + length
@@ -9753,22 +9882,30 @@ private fun tubeDisclosureText(
                     androidx.compose.ui.text.style.TextDecoration.Underline,
             )
         }
-        addStyle(look, span.start, end)
+        val s0 = maxOf(span.start, from) - from
+        val e0 = minOf(end, to) - from
+        addStyle(look, s0, e0)
         when {
             span.seekSeconds != null -> addStringAnnotation(
-                "seek", span.seekSeconds.toString(), span.start, end,
+                "seek", span.seekSeconds.toString(), s0, e0,
             )
-            span.videoId != null -> addStringAnnotation(
-                "video", span.videoId.orEmpty(), span.start, end,
-            )
+            span.videoId != null -> {
+                addStringAnnotation(
+                    "video", span.videoId.orEmpty(), s0, e0,
+                )
+                addStringAnnotation(
+                    "videoStart",
+                    (span.videoStartSeconds ?: 0L).toString(), s0, e0,
+                )
+            }
             span.channelId != null -> addStringAnnotation(
-                "channel", span.channelId.orEmpty(), span.start, end,
+                "channel", span.channelId.orEmpty(), s0, e0,
             )
             span.hashtag != null -> addStringAnnotation(
-                "hashtag", span.hashtag.orEmpty().removePrefix("#"), span.start, end,
+                "hashtag", span.hashtag.orEmpty().removePrefix("#"), s0, e0,
             )
             span.url != null -> addStringAnnotation(
-                "url", span.url.orEmpty(), span.start, end,
+                "url", span.url.orEmpty(), s0, e0,
             )
         }
     }
@@ -10160,27 +10297,13 @@ private fun TubeTranscriptSheet(
                         var langOpen by remember { mutableStateOf(false) }
                         Box {
                             // Flow's dropdown filter chip: the
-                            // expressive FilterChip shape, selected
-                            // while a track stands, chevron trailing.
-                            FilterChip(
+                            // expressive corners with the pressed
+                            // morph, selected while a track stands,
+                            // chevron trailing.
+                            TubeFlowFilterChip(
+                                label = selectedTrack?.label ?: "Language",
                                 selected = selectedTrack != null,
                                 onClick = { langOpen = true },
-                                label = {
-                                    Text(
-                                        text = selectedTrack?.label
-                                            ?: "Language",
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                                // ChipsTokens corners: 12dp, full
-                                // when selected (pressed 8dp morph
-                                // needs the expressive shapes API).
-                                shape = if (selectedTrack != null) {
-                                    CircleShape
-                                } else {
-                                    RoundedCornerShape(12.dp)
-                                },
                                 trailingIcon = {
                                     Icon(
                                         imageVector =

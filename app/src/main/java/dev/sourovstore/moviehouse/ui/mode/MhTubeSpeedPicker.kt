@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -213,14 +212,12 @@ internal fun TubeSpeedSlider(
             ),
         ) {
             TubeSettingsStore.sliderSpeedPresets().forEach { preset ->
-                FilterChip(
+                TubeFlowFilterChip(
+                    label = TubeSettingsStore.speedLabel(preset),
                     selected = abs(shown - preset) < 0.01f,
                     onClick = {
                         pick(preset)
                         onFinished(preset)
-                    },
-                    label = {
-                        Text(TubeSettingsStore.speedLabel(preset))
                     },
                 )
             }

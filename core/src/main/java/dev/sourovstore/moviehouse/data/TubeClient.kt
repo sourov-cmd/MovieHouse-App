@@ -1537,6 +1537,7 @@ object TubeClient {
                 },
             descriptionMusic = descriptionMusic(root),
             descriptionDisclosure = descriptionDisclosure(root, ownVideoId),
+            descriptionAttributed = descriptionAttributed(root, ownVideoId),
         )
     }
 
@@ -1608,10 +1609,66 @@ object TubeClient {
         val body = (bodyObj?.str("content") ?: bodyObj?.text())
             ?.takeIf { it.isNotBlank() }
         if (header == null && body == null) return null
+        val (spans, styles, highlights) = if (body != null && bodyObj != null) {
+            attributedRuns(bodyObj, body, ownVideoId)
+        } else {
+            Triple(emptyList(), emptyList(), emptyList())
+        }
+        return TubeDescriptionDisclosure(
+            title = section.obj("sectionTitle")?.text()
+                ?.takeIf { it.isNotBlank() },
+            header = header,
+            body = body,
+            spans = spans,
+            styles = styles,
+            highlights = highlights,
+        )
+    }
+
+
+    /**
+     * The description body as the server marked it (Flow): the
+     * secondary info's attributedDescription, else the structured
+     * panel's attributed body text. Null when neither stands.
+     */
+    private fun descriptionAttributed(
+        root: JsonObject,
+        ownVideoId: String?,
+    ): TubeDescriptionDisclosure? {
+        val bodyObj = findObject(root, "videoSecondaryInfoRenderer")
+            ?.obj("attributedDescription")
+            ?: descriptionItems(root).firstNotNullOfOrNull { item ->
+                item.obj("expandableVideoDescriptionBodyRenderer")
+                    ?.obj("attributedDescriptionBodyText")
+            }
+            ?: return null
+        val body = bodyObj.str("content")?.takeIf { it.isNotBlank() }
+            ?: return null
+        val (spans, styles, highlights) =
+            attributedRuns(bodyObj, body, ownVideoId)
+        return TubeDescriptionDisclosure(
+            title = null,
+            header = null,
+            body = body,
+            spans = spans,
+            styles = styles,
+            highlights = highlights,
+        )
+    }
+
+    /** The marked runs of one attributed text: links, faces, chips. */
+    private fun attributedRuns(
+        bodyObj: JsonObject,
+        body: String,
+        ownVideoId: String?,
+    ): Triple<
+        List<TubeDisclosureSpan>,
+        List<TubeDisclosureStyle>,
+        List<Pair<Int, Int>>,
+        > {
         val spans = mutableListOf<TubeDisclosureSpan>()
         val styles = mutableListOf<TubeDisclosureStyle>()
         val highlights = mutableListOf<Pair<Int, Int>>()
-        if (body != null && bodyObj != null) {
             fun range(run: JsonObject): Pair<Int, Int>? {
                 val start = run.int("startIndex") ?: return null
                 val length = run.int("length") ?: return null
@@ -1661,16 +1718,7 @@ object TubeClient {
                     ?.obj("highlightTextDecorator") ?: return@forEach
                 range(highlight)?.let { highlights += it }
             }
-        }
-        return TubeDescriptionDisclosure(
-            title = section.obj("sectionTitle")?.text()
-                ?.takeIf { it.isNotBlank() },
-            header = header,
-            body = body,
-            spans = spans,
-            styles = styles,
-            highlights = highlights,
-        )
+        return Triple(spans, styles, highlights)
     }
 
     /** Where one marked stretch of disclosure text leads (Flow). */

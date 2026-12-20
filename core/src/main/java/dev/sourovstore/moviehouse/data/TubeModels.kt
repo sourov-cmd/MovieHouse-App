@@ -727,6 +727,14 @@ data class TubeWatchNext(
     /** The description's Music section and disclosure (Flow). */
     val descriptionMusic: TubeDescriptionMusic? = null,
     val descriptionDisclosure: TubeDescriptionDisclosure? = null,
+    /**
+     * The description body as the server marked it (Flow's
+     * attributedDescription): its words plus the typed spans, so a
+     * video link's own printed title can name its card. Null when
+     * the answer carries no attributed body; the plain description
+     * stands then.
+     */
+    val descriptionAttributed: TubeDescriptionDisclosure? = null,
 )
 
 /** One figure above the description, as the server worded it. */

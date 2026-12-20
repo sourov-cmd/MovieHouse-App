@@ -394,6 +394,23 @@ class TubeClientParseTest {
     }
 
     @Test
+    fun `watch next parses the attributed description and its video span`() {
+        val next = TubeClient.parseNext(obj(NEXT_ATTRIBUTED_JSON), "own1")
+        val rich = next?.descriptionAttributed
+        assertEquals(
+            "Intro\n\u2022 Other title\u2026\nAfter",
+            rich?.body,
+        )
+        val span = rich?.spans?.single()
+        assertEquals("other1", span?.videoId)
+        assertEquals(42L, span?.videoStartSeconds)
+        // An answer without an attributed body invents none.
+        assertNull(
+            TubeClient.parseNext(obj(NEXT_JSON))?.descriptionAttributed,
+        )
+    }
+
+    @Test
     fun `live chat parses text, paid and membership lines and the next token`() {
         val page = TubeClient.parseLiveChat(obj(LIVE_CHAT_JSON))
         // Three lines in the fixture; the placeholder is skipped.
@@ -2258,6 +2275,27 @@ const val MUSIC_MOODS_JSON = """
           }},
           {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"NEXT_TOKEN"}}}}
         ]}}}}}
+        """
+
+        const val NEXT_ATTRIBUTED_JSON = """
+        {"contents":{"twoColumnWatchNextResults":{
+          "results":{"results":{"contents":[
+            {"videoSecondaryInfoRenderer":{"attributedDescription":{
+              "content":"Intro\n\u2022 Other title\u2026\nAfter",
+              "commandRuns":[{"startIndex":6,"length":15,
+                "onTap":{"innertubeCommand":{"watchEndpoint":{
+                  "videoId":"other1","startTimeSeconds":"42"}}}}]
+            }}}
+          ]}},
+          "secondaryResults":{"secondaryResults":{"results":[
+            {"videoRenderer":{
+              "videoId":"rel1","title":{"runs":[{"text":"Related one"}]},
+              "ownerText":{"runs":[{"text":"Related Channel"}]},
+              "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/rel1/hqdefault.jpg","width":168,"height":94}]},
+              "lengthText":{"simpleText":"5:00"}
+            }}
+          ]}}
+        }}}
         """
 
         const val NEXT_COLLECTIONS_JSON = """
