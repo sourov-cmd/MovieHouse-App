@@ -9735,16 +9735,16 @@ private fun tubeDisclosureText(
                 "seek", span.seekSeconds.toString(), span.start, end,
             )
             span.videoId != null -> addStringAnnotation(
-                "video", span.videoId, span.start, end,
+                "video", span.videoId.orEmpty(), span.start, end,
             )
             span.channelId != null -> addStringAnnotation(
-                "channel", span.channelId, span.start, end,
+                "channel", span.channelId.orEmpty(), span.start, end,
             )
             span.hashtag != null -> addStringAnnotation(
-                "hashtag", span.hashtag.removePrefix("#"), span.start, end,
+                "hashtag", span.hashtag.orEmpty().removePrefix("#"), span.start, end,
             )
             span.url != null -> addStringAnnotation(
-                "url", span.url, span.start, end,
+                "url", span.url.orEmpty(), span.start, end,
             )
         }
     }
