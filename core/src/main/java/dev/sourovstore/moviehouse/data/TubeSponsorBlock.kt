@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /** One SponsorBlock segment of a video, times in seconds. */
 data class TubeSponsorSegment(
@@ -39,6 +40,47 @@ object TubeSponsorBlock {
     )
 
     private val actionTypes = listOf("skip", "mute", "full", "poi")
+
+    /**
+     * The categories the submit dialog offers (Flow's): a highlight
+     * is a single point and exclusive access a whole-video label,
+     * so neither can be sent as a time range.
+     */
+    val submittable: List<String> =
+        categories - "poi_highlight" - "exclusive_access"
+
+    /**
+     * A typed timestamp in seconds: H:MM:SS, M:SS or bare seconds,
+     * fractions kept (Flow's submit fields). A field that is not a
+     * number rejects the whole timestamp.
+     */
+    fun parseTimestampSeconds(text: String): Float? {
+        val fields = text.trim().split(':').map {
+            it.trim().toDoubleOrNull() ?: return null
+        }
+        val seconds = when (fields.size) {
+            1 -> fields[0]
+            2 -> fields[0] * 60 + fields[1]
+            3 -> fields[0] * 3600 + fields[1] * 60 + fields[2]
+            else -> return null
+        }
+        if (seconds < 0) return null
+        return seconds.toFloat()
+    }
+
+    /** A position as the submit dialog's end field stands it:
+     * minutes padded, hours only when they stand (Flow's). */
+    fun formatTimestamp(positionMs: Long): String {
+        val total = (positionMs / 1000L).coerceAtLeast(0L)
+        val hours = total / 3600
+        val minutes = (total % 3600) / 60
+        val secs = total % 60
+        return if (hours > 0) {
+            "%d:%02d:%02d".format(hours, minutes, secs)
+        } else {
+            "%02d:%02d".format(minutes, secs)
+        }
+    }
 
     /**
      * Flow's standing actions: filler, previews, hooks and
@@ -296,6 +338,40 @@ object TubeSponsorBlock {
                 emptyList()
             }
         }
+
+    /**
+     * Sends a new segment to SponsorBlock (Flow's submit, the API's
+     * query-parameter form). True only when the server accepts it.
+     */
+    suspend fun submitSegment(
+        videoId: String,
+        startSeconds: Float,
+        endSeconds: Float,
+        category: String,
+        userId: String,
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            fun enc(value: String): String =
+                URLEncoder.encode(value, "UTF-8")
+            val uuid = java.util.UUID.randomUUID().toString()
+                .replace("-", "")
+            val url = "https://sponsor.ajay.app/api/skipSegments" +
+                "?videoID=" + enc(videoId) +
+                "&startTime=" + startSeconds +
+                "&endTime=" + endSeconds +
+                "&category=" + enc(category) +
+                "&userID=" + enc(userId) +
+                "&userAgent=" + enc("MovieHouse") +
+                "&UUID=" + uuid +
+                "&duration=" + (endSeconds - startSeconds)
+            val req = Request.Builder().url(url)
+                .post("".toRequestBody())
+                .build()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (e: Exception) {
+            false
+        }
+    }
 
     private fun parse(
         body: String,

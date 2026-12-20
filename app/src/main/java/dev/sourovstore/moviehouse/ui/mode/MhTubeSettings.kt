@@ -192,6 +192,9 @@ fun TubeSettingsScreen(
     var sponsorSkipStylePicker by rememberSaveable {
         mutableStateOf(false)
     }
+    var sponsorUserIdOpen by rememberSaveable {
+        mutableStateOf(false)
+    }
     val page = TubeSettingsPage.entries.firstOrNull { it.name == pageName }
         ?: TubeSettingsPage.INDEX
 
@@ -507,6 +510,25 @@ fun TubeSettingsScreen(
                             ),
                         onTap = { sponsorSkipStylePicker = true },
                     )
+                    TubeSettingsSwitchRow(
+                        title = "Contribute to SponsorBlock",
+                        body = "Show a button in the player to " +
+                            "submit new segments",
+                        checked =
+                            TubeSettingsStore.sponsorContribute,
+                        onChange = {
+                            TubeSettingsStore.setSponsorContribute(it)
+                        },
+                    )
+                    if (TubeSettingsStore.sponsorContribute) {
+                        TubeSettingsNavRow(
+                            title = "SponsorBlock User ID",
+                            body = TubeSettingsStore.sponsorUserId
+                                ?.let { it.take(8) + "\u2026" }
+                                ?: "Tap to set or generate a user ID",
+                            onTap = { sponsorUserIdOpen = true },
+                        )
+                    }
                     Text(
                         text = "SponsorBlock Segment Actions",
                         color = MhTextPrimary,
@@ -1534,6 +1556,62 @@ fun TubeSettingsScreen(
         TubeSponsorColourDialog(
             category = category,
             onDismiss = { sponsorColourPicker = null },
+        )
+    }
+    if (sponsorUserIdOpen) {
+        var input by rememberSaveable {
+            mutableStateOf(
+                TubeSettingsStore.sponsorUserId.orEmpty(),
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { sponsorUserIdOpen = false },
+            containerColor = MhCard,
+            title = {
+                Text(
+                    "SponsorBlock User ID",
+                    color = MhTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement =
+                        Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        "Enter your own ID or leave it blank to " +
+                            "generate one. It links your segment " +
+                            "submissions.",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                    )
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        label = { Text("User ID (UUID)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        TubeSettingsStore.setSponsorUserId(input)
+                        sponsorUserIdOpen = false
+                    },
+                ) {
+                    Text("Save", color = MhTextPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { sponsorUserIdOpen = false },
+                ) {
+                    Text("Cancel", color = MhTextPrimary)
+                }
+            },
         )
     }
     if (audioLanguagePickerOpen) {

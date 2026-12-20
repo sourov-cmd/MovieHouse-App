@@ -67,6 +67,8 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SlowMotionVideo
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.rounded.PictureInPicture
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.Download
@@ -117,6 +119,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.SwitchDefaults
@@ -1030,6 +1033,9 @@ fun TubeWatchScreen(
         mutableStateOf<List<TubeSponsorSegment>>(emptyList())
     }
     var sponsorOffForVideo by remember(videoId) { mutableStateOf(false) }
+    var sponsorSubmitOpen by remember(videoId) {
+        mutableStateOf(false)
+    }
     var sponsorMuted by remember(videoId) { mutableStateOf(false) }
     val sponsorHandled = remember(videoId) { mutableSetOf<String>() }
     // Skip-once segments already skipped in this video, and ones the
@@ -2321,6 +2327,13 @@ fun TubeWatchScreen(
                             onClick = { Pip.enter(context, videoAspect) },
                         )
                     }
+                    if (TubeSettingsStore.sponsorContribute) {
+                        TubeOverlayIconButton(
+                            icon = Icons.Rounded.Upload,
+                            description = "Submit Segment",
+                            onClick = { sponsorSubmitOpen = true },
+                        )
+                    }
                     if (TubeSettingsStore.overlayCaptionsButton) {
                         TubeOverlayIconButton(
                             icon = if (captionTrack != null) {
@@ -2802,6 +2815,23 @@ fun TubeWatchScreen(
                     }
                 }
             }
+            if (sponsorSubmitOpen) {
+                TubeSponsorSubmitDialog(
+                    videoId = videoId,
+                    currentPositionMs = player.currentPosition,
+                    onDismiss = { sponsorSubmitOpen = false },
+                    onSubmitted = {
+                        // The new segment stands on the seek line
+                        // at once, as Flow reloads it.
+                        if (TubeSettingsStore.sponsorBlockEnabled) {
+                            scope.launch {
+                                sponsorSegments =
+                                    TubeSponsorBlock.segments(videoId)
+                            }
+                        }
+                    },
+                )
+            }
             if (!fullscreen && controlsVisible && !playError) { Box(Modifier.fillMaxSize().alpha(controlsAlpha)) {
                 // The small player's controls, in Flow's arrangement
                 // (gap 4): chevron-down / cast / sleep / gear across
@@ -2827,6 +2857,13 @@ fun TubeWatchScreen(
                         glyphSize = 32.dp,
                         onClick = { minimize() },
                     )
+                    if (TubeSettingsStore.sponsorContribute) {
+                        TubeOverlayIconButton(
+                            icon = Icons.Rounded.Upload,
+                            description = "Submit Segment",
+                            onClick = { sponsorSubmitOpen = true },
+                        )
+                    }
                     Spacer(Modifier.weight(1f))
                     if (playback != null) {
                         TubeOverlayIconButton(
@@ -4140,6 +4177,207 @@ internal fun tubeMediaSource(
 
 /** One round icon button over the small player's picture (Flow gap 4). */
 @Composable
+/**
+ * Flow's Submit Segment dialog: the end stands at the playhead,
+ * the start is typed, swap exchanges them, the category is picked
+ * from the submittable ones, and Create Segment sends it. A bad
+ * time marks its field; a refused send stays with the reason.
+ */
+@Composable
+private fun TubeSponsorSubmitDialog(
+    videoId: String,
+    currentPositionMs: Long,
+    onDismiss: () -> Unit,
+    onSubmitted: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var startTime by remember { mutableStateOf("") }
+    var endTime by remember {
+        mutableStateOf(
+            TubeSponsorBlock.formatTimestamp(currentPositionMs),
+        )
+    }
+    var category by remember {
+        mutableStateOf(TubeSponsorBlock.submittable.first())
+    }
+    var categoryOpen by remember { mutableStateOf(false) }
+    var submitting by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var startError by remember { mutableStateOf(false) }
+    var endError by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MhCard,
+        title = {
+            Text(
+                "Submit Segment",
+                color = MhTextPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement =
+                        Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    OutlinedTextField(
+                        value = startTime,
+                        onValueChange = {
+                            startTime = it
+                            startError = false
+                        },
+                        label = { Text("Start time") },
+                        isError = startError,
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                val held = startTime
+                                startTime = endTime
+                                endTime = held
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.SwapVert,
+                            contentDescription = "Swap timestamps",
+                            tint = MhTextPrimary,
+                        )
+                    }
+                    OutlinedTextField(
+                        value = endTime,
+                        onValueChange = {
+                            endTime = it
+                            endError = false
+                        },
+                        label = { Text("End time") },
+                        isError = endError,
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Box(Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = TubeSponsorBlock.label(category),
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Category") },
+                        trailingIcon = {
+                            Icon(
+                                imageVector =
+                                    Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Category",
+                                tint = MhTextSecondary,
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { categoryOpen = true },
+                    )
+                    DropdownMenu(
+                        expanded = categoryOpen,
+                        onDismissRequest = { categoryOpen = false },
+                    ) {
+                        TubeSponsorBlock.submittable.forEach {
+                            option ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        TubeSponsorBlock
+                                            .label(option),
+                                        color = MhTextPrimary,
+                                    )
+                                },
+                                onClick = {
+                                    category = option
+                                    categoryOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
+                if (failed) {
+                    Text(
+                        "Failed to submit segment. " +
+                            "Please try again.",
+                        color = Color(0xFFFF6B6B),
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val start =
+                        TubeSponsorBlock.parseTimestampSeconds(
+                            startTime,
+                        )
+                    val end =
+                        TubeSponsorBlock.parseTimestampSeconds(
+                            endTime,
+                        )
+                    if (start == null) {
+                        startError = true
+                        return@Button
+                    }
+                    if (end == null || end <= start) {
+                        endError = true
+                        return@Button
+                    }
+                    submitting = true
+                    failed = false
+                    scope.launch {
+                        val ok = TubeSponsorBlock.submitSegment(
+                            videoId = videoId,
+                            startSeconds = start,
+                            endSeconds = end,
+                            category = category,
+                            userId = TubeSettingsStore
+                                .sponsorUserIdOrCreate(),
+                        )
+                        submitting = false
+                        if (ok) {
+                            onSubmitted()
+                            onDismiss()
+                        } else {
+                            failed = true
+                        }
+                    }
+                },
+                enabled = !submitting,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MhTubeAccent,
+                ),
+            ) {
+                if (submitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = Color.White,
+                    )
+                } else {
+                    Text("Create Segment", color = Color.White)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = MhTextPrimary)
+            }
+        },
+    )
+}
+
 private fun TubeOverlayIconButton(
     icon: ImageVector,
     description: String,

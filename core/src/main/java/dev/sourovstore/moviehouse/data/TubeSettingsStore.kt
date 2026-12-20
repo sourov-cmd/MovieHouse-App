@@ -67,6 +67,8 @@ object TubeSettingsStore {
     private val _sponsorCategoryColors =
         mutableStateOf<Map<String, Int>>(emptyMap())
     private val _sponsorSkipButtonStyle = mutableStateOf("full")
+    private val _sponsorContribute = mutableStateOf(false)
+    private val _sponsorUserId = mutableStateOf<String?>(null)
     private val _musicNormalizeVolume = mutableStateOf(true)
     private val _musicAudioOffload = mutableStateOf(false)
     private val _animatedArtwork = mutableStateOf(false)
@@ -238,6 +240,14 @@ object TubeSettingsStore {
     /** Full, Compact or Icon only (Flow's row, Full standing). */
     val sponsorSkipButtonStyle: String
         get() = _sponsorSkipButtonStyle.value
+
+    /** A submit button stands in the player (Flow's Contribute
+     * switch, off). */
+    val sponsorContribute: Boolean get() = _sponsorContribute.value
+
+    /** The viewer's SponsorBlock user id, once one stands; it links
+     * their segment submissions (Flow's row). */
+    val sponsorUserId: String? get() = _sponsorUserId.value
 
     /** Songs level to the loudness target (Flow's switch, on). */
     val musicNormalizeVolume: Boolean get() = _musicNormalizeVolume.value
@@ -677,6 +687,11 @@ object TubeSettingsStore {
             sp.getString(K_SPONSOR_SKIP_BUTTON_STYLE, "full")
                 ?.takeIf { it in TubeSponsorBlock.skipButtonStyles }
                 ?: "full"
+        _sponsorContribute.value =
+            sp.getBoolean(K_SPONSOR_CONTRIBUTE, false)
+        _sponsorUserId.value =
+            sp.getString(K_SPONSOR_USER_ID, null)
+                ?.takeIf { it.isNotBlank() }
         _musicNormalizeVolume.value =
             sp.getBoolean(K_MUSIC_NORMALIZE_VOLUME, true)
         _musicAudioOffload.value =
@@ -1003,6 +1018,37 @@ object TubeSettingsStore {
                 .apply()
         }
     }
+
+    fun setSponsorContribute(on: Boolean) {
+        _sponsorContribute.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_SPONSOR_CONTRIBUTE, on).apply()
+        }
+    }
+
+    /** A blank id generates one, as Flow's dialog does on Save. */
+    fun setSponsorUserId(id: String) {
+        val standing = id.trim().ifBlank { newSponsorUserId() }
+        _sponsorUserId.value = standing
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_SPONSOR_USER_ID, standing).apply()
+        }
+    }
+
+    /** The standing user id, generating and keeping one if none
+     * stands yet (Flow, on submitting). */
+    fun sponsorUserIdOrCreate(): String {
+        _sponsorUserId.value?.let { return it }
+        val standing = newSponsorUserId()
+        _sponsorUserId.value = standing
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_SPONSOR_USER_ID, standing).apply()
+        }
+        return standing
+    }
+
+    private fun newSponsorUserId(): String =
+        java.util.UUID.randomUUID().toString().replace("-", "")
 
     fun setMusicNormalizeVolume(on: Boolean) {
         _musicNormalizeVolume.value = on
@@ -1931,6 +1977,8 @@ object TubeSettingsStore {
         "sb_category_colors"
     private const val K_SPONSOR_SKIP_BUTTON_STYLE =
         "sb_skip_button_style"
+    private const val K_SPONSOR_CONTRIBUTE = "sb_submit_enabled"
+    private const val K_SPONSOR_USER_ID = "sb_user_id"
     private const val K_MUSIC_NORMALIZE_VOLUME = "music_normalize_volume"
     private const val K_MUSIC_AUDIO_OFFLOAD = "music_audio_offload"
     private const val K_ANIMATED_ARTWORK = "animated_artwork"
