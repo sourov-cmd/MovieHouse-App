@@ -178,6 +178,7 @@ import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeComment
 import dev.sourovstore.moviehouse.data.TubeCommentSortOption
 import dev.sourovstore.moviehouse.data.TubeEq
+import dev.sourovstore.moviehouse.data.TubeEqStore
 import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeHiddenRows
 import dev.sourovstore.moviehouse.data.TubeHiddenStore
@@ -2577,24 +2578,126 @@ fun TubeWatchScreen(
                     )
                 }
                 if (playerSettingsOpen) {
-                    TubePlayerSettingsPanel(
+                    // Flow opens the same full player settings from the
+                    // small player's gear as from fullscreen — a bottom
+                    // sheet over the page (expanded to 75% of the
+                    // window), not a short pick list on the picture.
+                    TubePlayerSettingsSheet(
+                        onDismiss = { playerSettingsOpen = false },
+                    ) {
+                        TubeFullscreenSettingsPanel(
+                            qualityLabels = listOf("Auto") +
+                                qualityStreams.map { it.qualityOptionLabel },
+                            qualityHeights = listOf(0) +
+                                qualityStreams.map { it.height },
+                            qualityCodecLabels = listOf("") +
+                                qualityStreams.map {
+                                    it.codecLabel +
+                                        if (it.isHdr) " HDR" else ""
+                                },
+                            qualityIndex = if (chosenQuality == null) {
+                                0
+                            } else {
+                                qualityStreams.indexOfFirst {
+                                    it.itag == chosenQuality?.itag
+                                } + 1
+                            },
+                            onQualityPick = { idx ->
+                                chosenQuality =
+                                    if (idx == 0) null else qualityStreams[idx - 1]
+                            },
+                            speed = speed,
+                            onSpeedPick = { picked ->
+                                speed = picked
+                                speedPicked = true
+                                TubeSettingsStore.saveChosenSpeed(
+                                    picked, playback?.channelId,
+                                )
+                            },
+                            loopVideo = loopVideo,
+                            onLoop = { loopVideo = it },
+                            autoplayNext = TubeSettingsStore.autoplayNext,
+                            onAutoplay = {
+                                TubeSettingsStore.setAutoplayNext(it)
+                            },
+                            captionLabels = listOf("Off") +
+                                playback?.captions.orEmpty().map { it.label },
+                            captionIndex = playback?.captions.orEmpty()
+                                .indexOf(captionTrack) + 1,
+                            onCaptionPick = { idx ->
+                                captionTrack = if (idx == 0) {
+                                    null
+                                } else {
+                                    playback?.captions?.getOrNull(idx - 1)
+                                }
+                            },
+                            sleepMinutes = sleepMinutes,
+                            onSleep = { cycleSleep() },
+                            onCast = {
+                                playOnPositionMs = player.currentPosition
+                                playOnOpen = true
+                            },
+                            onPip = { Pip.enter(context, videoAspect) },
+                            onEqualizer = {
+                                playerSettingsOpen = false
+                                onOpenEqualizer()
+                            },
+                            skipSilence = TubeSettingsStore.skipSilence,
+                            onSkipSilence = {
+                                TubeSettingsStore.setSkipSilence(it)
+                            },
+                            normalizeVolume =
+                                TubeSettingsStore.videoNormalizeVolume,
+                            onNormalizeVolume = {
+                                TubeSettingsStore.setVideoNormalizeVolume(it)
+                            },
+                            stableVolume = TubeSettingsStore.stableVolume,
+                            stableAvailable =
+                                playback?.hasStableVariant == true,
+                            onStableVolume = {
+                                TubeSettingsStore.setStableVolume(it)
+                            },
+                            ambient = TubeSettingsStore.ambientMode,
+                            onAmbient = {
+                                TubeSettingsStore.setAmbientMode(it)
+                            },
+                            onStats = {
+                                statsOpen = true
+                                playerSettingsOpen = false
+                            },
+                            onClose = { playerSettingsOpen = false },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(0.75f),
+                        )
+                    }
+                }
+                if (statsOpen) {
+                    TubeStatsCard(
+                        videoId = videoId,
                         qualityLabel = chosenQuality?.qualityDisplayLabel ?: "Auto",
-                        onQuality = { cycleQuality() },
                         speedLabel = TubeSettingsStore.speedLabel(speed),
-                        onSpeed = { cycleSpeed() },
-                        captionLabel = if (
-                            playback?.captions.orEmpty().isNotEmpty()
-                        ) {
-                            captionTrack?.label ?: "Off"
-                        } else {
-                            null
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        bufferedMs = player.bufferedPosition,
+                        videoFormat = player.videoFormat?.let { f ->
+                            listOfNotNull(
+                                if (f.width > 0) "${f.width}x${f.height}" else null,
+                                f.codecs,
+                                if (f.bitrate > 0) "${f.bitrate / 1000} kbps" else null,
+                            ).joinToString(" \u00b7 ")
                         },
-                        onCaptions = { cycleCaptions() },
-                        sleepMinutes = sleepMinutes,
-                        onSleep = { cycleSleep() },
+                        audioFormat = player.audioFormat?.let { f ->
+                            listOfNotNull(
+                                f.codecs,
+                                if (f.bitrate > 0) "${f.bitrate / 1000} kbps" else null,
+                                if (f.sampleRate > 0) "${f.sampleRate} Hz" else null,
+                            ).joinToString(" \u00b7 ")
+                        },
+                        onClose = { statsOpen = false },
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 48.dp, end = 8.dp),
+                            .align(Alignment.TopStart)
+                            .padding(start = 8.dp, top = 48.dp),
                     )
                 }
                 Column(
@@ -3579,82 +3682,34 @@ private fun TubeThinSeekSlider(
 }
 
 /**
- * The gear panel over the picture (quality / speed / subtitles /
- * sleep), shared by the small player and fullscreen so both sizes
- * offer the same picks in the same shape. A null [captionLabel]
- * means the answer offered no caption tracks, so no row stands.
+ * The portrait host for the player settings: a bottom sheet expanded
+ * to 75% of the window, as Flow's settings sheet stands. The panel
+ * inside is the same one fullscreen shows in its right drawer.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TubePlayerSettingsPanel(
-    qualityLabel: String,
-    onQuality: () -> Unit,
-    speedLabel: String,
-    onSpeed: () -> Unit,
-    captionLabel: String?,
-    onCaptions: () -> Unit,
-    sleepMinutes: Int,
-    onSleep: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun TubePlayerSettingsSheet(
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
 ) {
-    Column(
-        modifier
-            .width(232.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.Black.copy(alpha = 0.88f))
-            .padding(vertical = 6.dp),
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color.Black,
     ) {
-        TubePlayerSettingRow(
-            label = "Quality",
-            value = qualityLabel,
-            onClick = onQuality,
-        )
-        TubePlayerSettingRow(
-            label = "Speed",
-            value = speedLabel,
-            onClick = onSpeed,
-        )
-        if (captionLabel != null) {
-            TubePlayerSettingRow(
-                label = "Subtitles",
-                value = captionLabel,
-                onClick = onCaptions,
-            )
-        }
-        TubePlayerSettingRow(
-            label = "Sleep timer",
-            value = if (sleepMinutes > 0) {
-                "$sleepMinutes minutes"
-            } else {
-                "Off"
-            },
-            onClick = onSleep,
-        )
+        content()
     }
 }
 
-/** One pick row in the gear panel: name left, current value right, tap cycles. */
+
+/** Flow's equalizer summary: Off, else the standing preset's name. */
 @Composable
-private fun TubePlayerSettingRow(
-    label: String,
-    value: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text = label, color = Color.White, fontSize = 14.sp)
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = value,
-            color = Color.White.copy(alpha = 0.75f),
-            fontSize = 13.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+private fun tubeEqualizerSummary(): String {
+    val probe = remember { TubeEq.probe() }
+    return when (val preset = TubeEqStore.preset) {
+        TubeEqStore.PRESET_OFF -> "Off"
+        TubeEqStore.PRESET_CUSTOM -> "Custom"
+        else -> probe?.presetNames?.getOrNull(preset) ?: "On"
     }
 }
 
@@ -3865,7 +3920,8 @@ private fun TubeFullscreenSettingsPanel(
                 ) { onSleep() }
                 TubeSettingsSection("Audio effects")
                 TubeSettingsNavRow(
-                    Icons.Filled.Equalizer, "Equalizer", "",
+                    Icons.Filled.Equalizer, "Equalizer",
+                    tubeEqualizerSummary(),
                 ) { onEqualizer() }
                 TubeSettingsSwitchRow(
                     Icons.Rounded.GraphicEq, "Skip Silence",
