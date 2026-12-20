@@ -25,12 +25,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,8 +77,8 @@ import kotlinx.coroutines.withContext
  * permissions are granted. This page is that section in our own code:
  * ask for the video and audio permissions together (Flow), scan both
  * collections newest first, list them with their covers, and open a
- * file with the phone's player for now — in-app local playback, folder
- * grouping, filters and file menus are named gaps, not done work.
+ * file in-app. Folder grouping follows Flow: bucket folders under
+ * All files / Folders chips. Filters and file menus are named gaps.
  */
 data class TubeLocalFile(
     val uri: Uri,
@@ -84,7 +86,34 @@ data class TubeLocalFile(
     val subtitle: String,
     val isVideo: Boolean,
     val durationMs: Long,
-)
+    // Flow LocalMediaItem: the MediaStore bucket is the folder.
+    val folderId: String = "",
+    val folderName: String = "",
+    val sizeBytes: Long = 0L,
+    val dateAddedMs: Long = 0L,
+) {
+    val folderKey: String get() = folderId.ifBlank { folderName }
+}
+
+/** Flow LocalFolder: a bucket of files, newest first inside. */
+private data class TubeLocalFolder(
+    val id: String,
+    val name: String,
+    val items: List<TubeLocalFile>,
+) {
+    val sizeBytes: Long get() = items.sumOf { it.sizeBytes }
+}
+
+private fun List<TubeLocalFile>.tubeFolders(): List<TubeLocalFolder> =
+    groupBy { it.folderKey }
+        .map { (id, items) ->
+            TubeLocalFolder(
+                id = id,
+                name = items.first().folderName,
+                items = items.sortedByDescending { it.dateAddedMs },
+            )
+        }
+        .sortedByDescending { it.items.first().dateAddedMs }
 
 private fun localMediaPermissions(): Array<String> = when {
     Build.VERSION.SDK_INT >= 34 -> arrayOf(
@@ -118,6 +147,9 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf("All") }
+    // Flow LocalView: a tab lists every file or its folders.
+    var viewFolders by remember { mutableStateOf(false) }
+    var openFolderId by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf<TubeLocalFile?>(null) }
     var query by remember { mutableStateOf("") }
     val launcher = rememberLauncherForActivityResult(
@@ -227,6 +259,41 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                         }
                     }
                 }
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf("All files" to false, "Folders" to true)
+                        .forEach { (name, folders) ->
+                            val picked = viewFolders == folders
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (picked) MhTextPrimary else MhCard,
+                                    )
+                                    .clickable {
+                                        viewFolders = folders
+                                        openFolderId = null
+                                    }
+                                    .padding(
+                                        horizontal = 14.dp,
+                                        vertical = 8.dp,
+                                    ),
+                            ) {
+                                Text(
+                                    name,
+                                    color = if (picked) {
+                                        MhBg
+                                    } else {
+                                        MhTextPrimary
+                                    },
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                }
                 PullToRefreshBox(
                     isRefreshing = refreshing,
                     onRefresh = {
@@ -242,17 +309,131 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                     },
                     modifier = Modifier.fillMaxSize(),
                 ) {
+                val shown = files.orEmpty().filter {
+                    (query.isBlank() ||
+                        it.title.contains(query, ignoreCase = true)) &&
+                    when (filter) {
+                        "Videos" -> it.isVideo
+                        "Songs" -> !it.isVideo
+                        else -> true
+                    }
+                }
+                val folders = shown.tubeFolders()
+                val openFolder = openFolderId?.let { id ->
+                    folders.firstOrNull { it.id == id }
+                }
+                // Flow listsFolders: Folders view, none open, no search.
+                val listsFolders = viewFolders && openFolder == null &&
+                    query.isBlank()
                 LazyColumn(Modifier.fillMaxSize()) {
-                items(
-                    files.orEmpty().filter {
-                        (query.isBlank() ||
-                            it.title.contains(query, ignoreCase = true)) &&
-                        when (filter) {
-                            "Videos" -> it.isVideo
-                            "Songs" -> !it.isVideo
-                            else -> true
+                if (listsFolders) {
+                    itemsIndexed(
+                        folders,
+                        key = { _, folder -> "folder_" + folder.id },
+                    ) { index, folder ->
+                        // Flow folder row: 12dp inset, segmented gap
+                        // 2dp, first/last corners 16dp, middle 4dp.
+                        val top = if (index == 0) 16.dp else 4.dp
+                        val bottom = if (index == folders.lastIndex) {
+                            16.dp
+                        } else {
+                            4.dp
                         }
-                    },
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = 12.dp,
+                                    end = 12.dp,
+                                    top = if (index == 0) 8.dp else 2.dp,
+                                )
+                                .clip(
+                                    RoundedCornerShape(
+                                        topStart = top,
+                                        topEnd = top,
+                                        bottomStart = bottom,
+                                        bottomEnd = bottom,
+                                    ),
+                                )
+                                .background(MhCard)
+                                .clickable { openFolderId = folder.id }
+                                .padding(
+                                    horizontal = 16.dp,
+                                    vertical = 14.dp,
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Outlined.Folder,
+                                contentDescription = null,
+                                tint = MhTextPrimary,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = folder.name.ifBlank {
+                                        "Unknown folder"
+                                    },
+                                    color = MhTextPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = when (filter) {
+                                        "Videos" -> folder.items.size
+                                            .toString() + " videos"
+                                        "Songs" -> folder.items.size
+                                            .toString() + " songs"
+                                        else -> folder.items.size
+                                            .toString() + " files"
+                                    } + "  \u00b7  " +
+                                        android.text.format.Formatter
+                                            .formatShortFileSize(
+                                                context,
+                                                folder.sizeBytes,
+                                            ),
+                                    color = MhTextSecondary,
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                if (openFolder != null) {
+                    item(key = "open_folder") {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { openFolderId = null }
+                                .padding(
+                                    horizontal = 16.dp,
+                                    vertical = 10.dp,
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back to folders",
+                                tint = MhTextPrimary,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = openFolder.name.ifBlank {
+                                    "Unknown folder"
+                                },
+                                color = MhTextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                items(
+                    openFolder?.items ?: shown,
                     key = { it.uri.toString() },
                 ) { file ->
                     Row(
@@ -304,6 +485,7 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                         }
                     }
                     HorizontalDivider(color = MhCard)
+                }
                 }
                 }
                 }
@@ -410,7 +592,15 @@ private fun scanLocalMedia(
             MediaStore.MediaColumns.TITLE,
             MediaStore.MediaColumns.DURATION,
             MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.MediaColumns.SIZE,
         )
+        // Flow reads the bucket for both kinds; the columns exist
+        // from Android 10, older phones group as one unknown folder.
+        if (Build.VERSION.SDK_INT >= 29) {
+            projection += MediaStore.MediaColumns.BUCKET_ID
+            projection += MediaStore.MediaColumns.BUCKET_DISPLAY_NAME
+        }
         if (subtitleColumn != null) projection += subtitleColumn
         runCatching {
             context.contentResolver.query(
@@ -435,6 +625,26 @@ private fun scanLocalMedia(
                 val subCol = subtitleColumn?.let {
                     cursor.getColumnIndex(it)
                 } ?: -1
+                val addedCol = cursor.getColumnIndex(
+                    MediaStore.MediaColumns.DATE_ADDED,
+                )
+                val sizeCol = cursor.getColumnIndex(
+                    MediaStore.MediaColumns.SIZE,
+                )
+                val bucketCol = if (Build.VERSION.SDK_INT >= 29) {
+                    cursor.getColumnIndex(
+                        MediaStore.MediaColumns.BUCKET_ID,
+                    )
+                } else {
+                    -1
+                }
+                val bucketNameCol = if (Build.VERSION.SDK_INT >= 29) {
+                    cursor.getColumnIndex(
+                        MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+                    )
+                } else {
+                    -1
+                }
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
                     val title = listOf(titleCol, nameCol)
@@ -460,6 +670,30 @@ private fun scanLocalMedia(
                         ).filter { it.isNotBlank() }.joinToString("  ·  "),
                         isVideo = isVideo,
                         durationMs = duration,
+                        folderId = if (bucketCol >= 0 &&
+                            !cursor.isNull(bucketCol)
+                        ) {
+                            cursor.getString(bucketCol).orEmpty()
+                        } else {
+                            ""
+                        },
+                        folderName = if (bucketNameCol >= 0 &&
+                            !cursor.isNull(bucketNameCol)
+                        ) {
+                            cursor.getString(bucketNameCol).orEmpty()
+                        } else {
+                            ""
+                        },
+                        sizeBytes = if (sizeCol >= 0) {
+                            cursor.getLong(sizeCol)
+                        } else {
+                            0L
+                        },
+                        dateAddedMs = if (addedCol >= 0) {
+                            cursor.getLong(addedCol) * 1000L
+                        } else {
+                            0L
+                        },
                     )
                 }
             }
