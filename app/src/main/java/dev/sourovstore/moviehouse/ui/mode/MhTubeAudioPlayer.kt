@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -268,6 +269,7 @@ fun TubeAudioMiniPlayer(
     var fullOpenQueue by remember { mutableStateOf(false) }
     var saveOpen by remember { mutableStateOf(false) }
     var optionsOpen by remember { mutableStateOf(false) }
+    var fullOptionsOpen by remember { mutableStateOf(false) }
     var audioSettingsOpen by remember { mutableStateOf(false) }
     var sleepOpen by remember { mutableStateOf(false) }
     var repeat by remember { mutableStateOf(TubeRepeatMode.OFF) }
@@ -1687,6 +1689,7 @@ fun TubeAudioMiniPlayer(
             onSaveSong = { saveOpen = true },
             onAudioEffects = { audioSettingsOpen = true },
             onSleepTimer = { sleepOpen = true },
+            onMoreOptions = { fullOptionsOpen = true },
             initialShowQueue = fullOpenQueue,
             onDismiss = {
                 fullOpen = false
@@ -1795,6 +1798,53 @@ fun TubeAudioMiniPlayer(
         )
     }
 
+    // Flow's full-player More opens the same quick-actions sheet
+    // plus the crossfade pause row (only while crossfade is on).
+    if (fullOptionsOpen) {
+        TubeMusicSongMenuSheet(
+            song = s,
+            onOpen = { fullOpen = true },
+            onDismiss = { fullOptionsOpen = false },
+            onOpenArtist = onOpenArtist,
+            onOpenAlbum = onOpenAlbum,
+            onPlayNext = { picked ->
+                val at = baseQueue.indexOfFirst {
+                    it.videoId == s.videoId
+                }
+                queueOverride = if (at >= 0) {
+                    baseQueue.toMutableList().apply {
+                        add(at + 1, picked)
+                    }
+                } else {
+                    listOf(s, picked)
+                }
+            },
+            onAddToQueue = { picked ->
+                queueOverride = if (baseQueue.isEmpty()) {
+                    listOf(s, picked)
+                } else {
+                    baseQueue + picked
+                }
+            },
+            onStartRadio = if (radioOn) null
+            else ({ seed: TubeSong -> toggleRadio(seed) }),
+            onWatchVideo = {
+                selectVideoMode(true)
+                fullOpen = true
+            },
+            onAudioEffects = { audioSettingsOpen = true },
+            onSleepTimer = { sleepOpen = true },
+            crossfadePaused = if (TubeSettingsStore.crossfadeMs() > 0L) {
+                TubeSettingsStore.crossfadePaused
+            } else {
+                null
+            },
+            onToggleCrossfadePause = {
+                TubeSettingsStore.toggleCrossfadePause()
+            },
+        )
+    }
+
     if (saveOpen) {
         TubeSaveSheet(
             video = TubeVideo(
@@ -1849,6 +1899,7 @@ private fun TubeFullPlayerDialog(
     onSaveSong: () -> Unit,
     onAudioEffects: () -> Unit,
     onSleepTimer: () -> Unit,
+    onMoreOptions: () -> Unit,
     onDismiss: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
@@ -1892,6 +1943,22 @@ private fun TubeFullPlayerDialog(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
+                    // Flow's More: 42dp filled tonal circle,
+                    // 22dp outlined MoreVert, opens the song's
+                    // quick-actions sheet.
+                    androidx.compose.material3.FilledTonalIconButton(
+                        onClick = onMoreOptions,
+                        modifier = Modifier.size(42.dp),
+                        shape = CircleShape,
+                    ) {
+                        Icon(
+                            imageVector =
+                                androidx.compose.material.icons
+                                    .outlined.MoreVert,
+                            contentDescription = "More options",
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                     IconButton(onClick = onDismiss) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -2153,34 +2220,6 @@ private fun TubeFullPlayerDialog(
                                 .padding(vertical = 8.dp),
                         )
                     }
-                }
-                // Pause crossfade (Flow's full-player menu row, after
-                // Sleep Timer; the mini Options sheet does not carry
-                // it): session-only, the saved pick stays untouched,
-                // shown only while crossfade is on in settings.
-                if (TubeSettingsStore.crossfadeMs() > 0L) {
-                    val crossfadePausedNow =
-                        TubeSettingsStore.crossfadePaused
-                    Text(
-                        text = if (crossfadePausedNow) {
-                            "Resume crossfade"
-                        } else {
-                            "Pause crossfade \u2022 Until MovieHouse restarts"
-                        },
-                        color = if (crossfadePausedNow) {
-                            MhTubeAccent
-                        } else {
-                            MhTextSecondary
-                        },
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                TubeSettingsStore.toggleCrossfadePause()
-                            }
-                            .padding(vertical = 8.dp),
-                    )
                 }
                 // Start radio / autoplay similar: one plain row saying
                 // exactly which state the radio is in.

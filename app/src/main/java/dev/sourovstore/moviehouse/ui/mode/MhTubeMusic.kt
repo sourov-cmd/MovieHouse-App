@@ -66,6 +66,7 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.JoinInner
 import androidx.compose.material.icons.outlined.QueuePlayNext
 import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.SmartDisplay
@@ -1639,6 +1640,8 @@ internal fun TubeMusicSongMenuSheet(
     onWatchVideo: (() -> Unit)? = null,
     onAudioEffects: (() -> Unit)? = null,
     onSleepTimer: (() -> Unit)? = null,
+    crossfadePaused: Boolean? = null,
+    onToggleCrossfadePause: (() -> Unit)? = null,
 ) {
     var showSave by remember { mutableStateOf(false) }
     var showDetails by remember(song.videoId) {
@@ -1844,6 +1847,21 @@ internal fun TubeMusicSongMenuSheet(
             ) {
                 onDismiss()
                 onSleepTimer()
+            }
+        }
+        // Flow's crossfade pause row, full player only (the mini
+        // Options sheet never passes it): session-only, saved
+        // pick untouched.
+        if (crossfadePaused != null && onToggleCrossfadePause != null) {
+            TubeMusicMenuRow(
+                Icons.Outlined.JoinInner,
+                if (crossfadePaused) "Resume crossfade"
+                else "Pause crossfade",
+                if (crossfadePaused) null
+                else "Until MovieHouse restarts",
+            ) {
+                onDismiss()
+                onToggleCrossfadePause()
             }
         }
         val artistId = song.artistBrowseId
