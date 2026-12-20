@@ -1526,6 +1526,15 @@ fun TubeSettingsScreen(
                     selected = TubeSettingsStore.musicDownloadQuality,
                     onPick = { TubeSettingsStore.setMusicDownloadQuality(it) },
                 )
+                TubeSettingsSwitchRow(
+                    title = "Storage summary",
+                    body = "Show the space used and free at the " +
+                        "top of Downloads",
+                    checked = TubeSettingsStore.downloadsStorageCard,
+                    onChange = {
+                        TubeSettingsStore.setDownloadsStorageCard(it)
+                    },
+                )
                 if (TubeSettingsStore.downloadLocationTree.isNotBlank()) {
                     TubeSettingsNavRow(
                         title = "Use the app's folder",

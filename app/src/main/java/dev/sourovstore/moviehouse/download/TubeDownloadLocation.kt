@@ -8,7 +8,9 @@ import android.net.Uri
 import android.os.Environment
 import android.os.StatFs
 import android.provider.DocumentsContract
+import androidx.compose.runtime.mutableStateOf
 import androidx.media3.common.C
+import androidx.media3.container.MdtaMetadataEntry
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.MediaFormatUtil
 import androidx.media3.common.util.UnstableApi
@@ -51,6 +53,11 @@ object TubeDownloadLocation {
 
     private const val PREFS = "tube_download_export"
     private const val K_EXPORTED = "exported"
+
+    private val _mergingIds = mutableStateOf<Set<String>>(emptySet())
+
+    /** Downloads whose picture and sound are being joined right now. */
+    val mergingIds: Set<String> get() = _mergingIds.value
 
     /** The picked folder's tree, or blank when downloads stay in the app. */
     fun treeUri(): String = TubeSettingsStore.downloadLocationTree
@@ -218,7 +225,14 @@ object TubeDownloadLocation {
                             out.write(buffer, 0, read)
                         }
                     }
-                    remuxPair(picture, sound, joined)
+                    _mergingIds.value =
+                        _mergingIds.value + download.request.id
+                    try {
+                        remuxPair(picture, sound, joined, meta, vid)
+                    } finally {
+                        _mergingIds.value =
+                            _mergingIds.value - download.request.id
+                    }
                     context.contentResolver.openOutputStream(created)?.use { out ->
                         joined.inputStream().use { it.copyTo(out) }
                     } ?: error("no output stream")
@@ -269,7 +283,13 @@ object TubeDownloadLocation {
      * and the joined file must prove it holds both tracks before the
      * caller copies it out.
      */
-    private fun remuxPair(picture: File, sound: File, joined: File) {
+    private fun remuxPair(
+        picture: File,
+        sound: File,
+        joined: File,
+        meta: DownloadMeta?,
+        videoId: String?,
+    ) {
         class Half(val file: File, val video: Boolean) {
             val extractor = MediaExtractor()
             var track = C.INDEX_UNSET
@@ -313,6 +333,28 @@ object TubeDownloadLocation {
                     for (half in halves) {
                         half.track = muxer.addTrack(
                             MediaFormatUtil.createFormatFromMediaFormat(half.format),
+                        )
+                    }
+                    // The file says what it is, in our own namespace:
+                    // title, channel, video id and poster url ride in
+                    // mdta entries, as Flow's remuxer writes its tags.
+                    val tags = listOfNotNull(
+                        meta?.title?.takeIf { it.isNotBlank() }
+                            ?.let { "title" to it },
+                        meta?.tubeChannel?.takeIf { it.isNotBlank() }
+                            ?.let { "channelName" to it },
+                        (meta?.tubeVideoId?.takeIf { it.isNotBlank() }
+                            ?: videoId)?.let { "videoId" to it },
+                        meta?.poster?.takeIf { it.isNotBlank() }
+                            ?.let { "thumbnailUrl" to it },
+                    )
+                    for ((field, value) in tags) {
+                        muxer.addMetadataEntry(
+                            MdtaMetadataEntry(
+                                "dev.sourovstore.moviehouse.$field",
+                                value.toByteArray(Charsets.UTF_8),
+                                MdtaMetadataEntry.TYPE_INDICATOR_STRING,
+                            ),
                         )
                     }
                     var buffer = ByteBuffer.allocateDirect(1 shl 20)

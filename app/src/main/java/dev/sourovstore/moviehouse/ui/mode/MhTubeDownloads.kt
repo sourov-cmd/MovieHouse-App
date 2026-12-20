@@ -1051,9 +1051,15 @@ private fun TubeDownloadRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(3.dp))
+                val merging = download.request.id in
+                    TubeDownloadLocation.mergingIds
                 val sub = listOfNotNull(
                     meta?.tubeChannel?.takeIf { it.isNotBlank() },
-                    TubeDownloads.stateText(download),
+                    if (merging) {
+                        "Merging audio & video…"
+                    } else {
+                        TubeDownloads.stateText(download)
+                    },
                 ).joinToString(" • ")
                 Text(
                     text = sub,
@@ -1064,7 +1070,13 @@ private fun TubeDownloadRow(
                 )
             }
         }
-        if (download.state == Download.STATE_DOWNLOADING ||
+        if (download.request.id in TubeDownloadLocation.mergingIds) {
+            Spacer(Modifier.height(6.dp))
+            LinearProgressIndicator(
+                color = MhTubeAccent,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else if (download.state == Download.STATE_DOWNLOADING ||
             download.state == Download.STATE_QUEUED
         ) {
             val pct = download.percentDownloaded
@@ -1618,7 +1630,7 @@ fun TubeDownloadsPage(
             modifier = Modifier.fillMaxSize(),
         ) {
             LazyColumn(Modifier.fillMaxSize()) {
-                item {
+                if (TubeSettingsStore.downloadsStorageCard) item {
                     // Flow's storage card: used, free, the share bar,
                     // the Videos/Music split.
                     val used = videoBytes + musicBytes

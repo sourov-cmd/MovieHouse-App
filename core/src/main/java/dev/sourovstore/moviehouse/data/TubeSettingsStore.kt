@@ -201,6 +201,7 @@ object TubeSettingsStore {
     private val _showLikedMusicShelf = mutableStateOf(true)
     private val _showDownloadsShelf = mutableStateOf(true)
     private val _showSavedShortsShelf = mutableStateOf(true)
+    private val _downloadsStorageCard = mutableStateOf(true)
     private val _downloadLocationTree = mutableStateOf("")
     private val _downloadLocationName = mutableStateOf("")
     private val _defaultDownloadQuality = mutableStateOf(DOWNLOAD_QUALITY_DEFAULT)
@@ -545,6 +546,9 @@ object TubeSettingsStore {
     val showLikedMusicShelf: Boolean get() = _showLikedMusicShelf.value
     val showDownloadsShelf: Boolean get() = _showDownloadsShelf.value
     val showSavedShortsShelf: Boolean get() = _showSavedShortsShelf.value
+
+    /** Flow's Storage summary switch: the space card atop Downloads. */
+    val downloadsStorageCard: Boolean get() = _downloadsStorageCard.value
 
     /** The picked download folder's tree; blank means the app's own folder. */
     val downloadLocationTree: String get() = _downloadLocationTree.value
@@ -1035,6 +1039,8 @@ object TubeSettingsStore {
         _showLikedMusicShelf.value = sp.getBoolean(K_SHELF_LIKED_MUSIC, true)
         _showDownloadsShelf.value = sp.getBoolean(K_SHELF_DOWNLOADS, true)
         _showSavedShortsShelf.value = sp.getBoolean(K_SHELF_SAVED_SHORTS, true)
+        _downloadsStorageCard.value =
+            sp.getBoolean(K_DOWNLOADS_STORAGE_CARD, true)
         _downloadLocationTree.value = sp.getString(K_DOWNLOAD_LOCATION_TREE, "") ?: ""
         _downloadLocationName.value = sp.getString(K_DOWNLOAD_LOCATION_NAME, "") ?: ""
         _defaultDownloadQuality.value =
@@ -1764,6 +1770,13 @@ object TubeSettingsStore {
     fun setShowSavedShortsShelf(on: Boolean) {
         _showSavedShortsShelf.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_SHELF_SAVED_SHORTS, on).apply()
+    }
+
+    fun setDownloadsStorageCard(on: Boolean) {
+        _downloadsStorageCard.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_DOWNLOADS_STORAGE_CARD, on).apply()
+        }
     }
 
     /** The download folder pick; both blank returns to the app's own folder. */
@@ -2514,6 +2527,7 @@ object TubeSettingsStore {
     private const val K_SHELF_LIKED_MUSIC = "shelf_liked_music"
     private const val K_SHELF_DOWNLOADS = "shelf_downloads"
     private const val K_SHELF_SAVED_SHORTS = "shelf_saved_shorts"
+    private const val K_DOWNLOADS_STORAGE_CARD = "downloads_storage_card"
     private const val K_DOWNLOAD_LOCATION_TREE = "download_location_tree"
     private const val K_DOWNLOAD_LOCATION_NAME = "download_location_name"
     private const val K_DEFAULT_DOWNLOAD_QUALITY = "default_download_quality"
@@ -2696,4 +2710,5 @@ object TubeShortsVisibility {
     fun searchShowsShorts(master: Boolean, keepChip: Boolean, shortsType: Boolean): Boolean =
         master || (keepChip && shortsType)
 }
+
 
