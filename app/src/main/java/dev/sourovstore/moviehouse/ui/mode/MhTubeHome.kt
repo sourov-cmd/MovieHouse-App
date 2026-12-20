@@ -1027,6 +1027,31 @@ internal fun rememberTubeDisplayTitle(video: TubeVideo): String =
  */
 @Composable
 internal fun rememberTubeDisplayTitle(videoId: String, fallback: String): String {
+    // DeArrow's community title stands first while its switch is
+    // on (Flow); the original-title rule stands under it.
+    val deArrowOn = TubeSettingsStore.deArrowEnabled &&
+        videoId.isNotBlank()
+    var deArrowTitle by remember(videoId, deArrowOn) {
+        mutableStateOf(
+            if (deArrowOn) {
+                TubeDeArrow.cached(videoId)?.title
+            } else {
+                null
+            },
+        )
+    }
+    LaunchedEffect(videoId, deArrowOn) {
+        if (deArrowOn) {
+            deArrowTitle = TubeDeArrow.branding(
+                videoId = videoId,
+                durationSeconds = 0,
+                useRandomFrame =
+                    TubeSettingsStore.deArrowRandomFrame ||
+                        TubeSettingsStore.deArrowThumbnailsOnly,
+                isLive = false,
+            )?.title
+        }
+    }
     val enabled = TubeSettingsStore.originalTitles && videoId.isNotBlank()
     var title by remember(videoId, enabled) {
         mutableStateOf(
@@ -1038,7 +1063,7 @@ internal fun rememberTubeDisplayTitle(videoId: String, fallback: String): String
             TubeOriginalTitles.originalTitle(videoId)?.let { title = it }
         }
     }
-    return title
+    return deArrowTitle ?: title
 }
 
 /**
