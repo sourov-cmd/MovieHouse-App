@@ -92,6 +92,7 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.HighQuality
@@ -1886,26 +1887,94 @@ fun TubeWatchScreen(
                 )
             }
             if (captionTrack != null && cueText.isNotBlank()) {
+                // Flow's Subtitle Style, applied: size, colours,
+                // opacities, edge, bold and the position for this
+                // shape of screen. The standing size/weight/band
+                // picks still stand underneath it.
+                val subPosition = when {
+                    !fullscreen -> TubeSettingsStore.subtitleBottomPadding
+                    tubeConfig.screenHeightDp > tubeConfig.screenWidthDp ->
+                        TubeSettingsStore.subtitleVerticalPadding
+                    else -> TubeSettingsStore.subtitleFullscreenPadding
+                }
                 Text(
                     text = cueText,
-                    color = Color.White,
-                    fontSize = ((if (fullscreen) 18f else 14f) *
+                    color = Color(TubeSettingsStore.subtitleTextColor),
+                    fontSize = (TubeSettingsStore.subtitleFontSize *
+                        (if (fullscreen) 18f / 14f else 1f) *
                         TubeSettingsStore.captionFontScale()).sp,
-                    fontWeight = when (TubeSettingsStore.captionWeight) {
-                        TubeSettingsStore.CAPTION_WEIGHT_NORMAL -> FontWeight.Normal
-                        TubeSettingsStore.CAPTION_WEIGHT_BOLD -> FontWeight.Bold
+                    fontWeight = if (TubeSettingsStore.subtitleBold) {
+                        FontWeight.Bold
+                    } else when (TubeSettingsStore.captionWeight) {
+                        TubeSettingsStore.CAPTION_WEIGHT_NORMAL ->
+                            FontWeight.Normal
+                        TubeSettingsStore.CAPTION_WEIGHT_BOLD ->
+                            FontWeight.Bold
                         else -> FontWeight.Medium
                     },
+                    style = TextStyle(
+                        shadow = if (
+                            TubeSettingsStore.subtitleEdge ==
+                            TubeSettingsStore.SUBTITLE_EDGE_NONE
+                        ) {
+                            null
+                        } else {
+                            androidx.compose.ui.graphics.Shadow(
+                                color = Color(
+                                    TubeSettingsStore.subtitleEdgeColor,
+                                ),
+                                offset = androidx.compose.ui.geometry.Offset(
+                                    if (TubeSettingsStore.subtitleEdge ==
+                                        "Drop shadow"
+                                    ) {
+                                        2f
+                                    } else {
+                                        0f
+                                    },
+                                    if (TubeSettingsStore.subtitleEdge ==
+                                        "Drop shadow"
+                                    ) {
+                                        2f
+                                    } else {
+                                        0f
+                                    },
+                                ),
+                                blurRadius = if (
+                                    TubeSettingsStore.subtitleEdge ==
+                                    "Drop shadow"
+                                ) {
+                                    2f
+                                } else {
+                                    6f
+                                },
+                            )
+                        },
+                    ),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(
                             horizontal = 24.dp,
-                            vertical = if (controlsVisible) 88.dp else 12.dp,
+                            vertical = (subPosition +
+                                if (controlsVisible) 76f else 0f).dp,
                         )
+                        .background(
+                            Color(TubeSettingsStore.subtitleWindowColor)
+                                .copy(
+                                    alpha = TubeSettingsStore
+                                        .subtitleWindowAlpha,
+                                ),
+                        )
+                        .padding(6.dp)
                         .clip(RoundedCornerShape(6.dp))
                         .background(
                             if (TubeSettingsStore.captionBackground) {
-                                Color.Black.copy(alpha = 0.65f)
+                                Color(
+                                    TubeSettingsStore
+                                        .subtitleBackgroundColor,
+                                ).copy(
+                                    alpha = TubeSettingsStore
+                                        .subtitleBackgroundAlpha,
+                                )
                             } else {
                                 Color.Transparent
                             },
@@ -3876,6 +3945,7 @@ private fun TubeFullscreenSettingsPanel(
                     "speed" -> "Playback speed"
                     "audio" -> "Audio Track"
                     "captions" -> "Subtitles"
+                    "subtitle-style" -> "Subtitle Style"
                     else -> "Player settings"
                 },
                 color = Color.White,
@@ -3890,6 +3960,7 @@ private fun TubeFullscreenSettingsPanel(
             )
         }
         when (page) {
+            "subtitle-style" -> TubeSubtitleStylePage()
             "quality" -> if (
                 TubeSettingsStore.groupedQualitySelector &&
                 qualityHeights.size == qualityLabels.size
@@ -4022,6 +4093,9 @@ private fun TubeFullscreenSettingsPanel(
                     Icons.Rounded.Subtitles, "Subtitles",
                     if (captionIndex > 0) "On" else "Off",
                 ) { page = "captions" }
+                TubeSettingsNavRow(
+                    Icons.Rounded.Tune, "Subtitle Style", "",
+                ) { page = "subtitle-style" }
                 TubeSettingsSection("Overlay controls")
                 TubeSettingsNavRow(Icons.Rounded.Cast, "Cast to TV", "") { onCast() }
                 TubeSettingsNavRow(
@@ -6650,4 +6724,297 @@ private fun tubeDescriptionText(description: String) = buildAnnotatedString {
         last = match.range.last + 1
     }
     append(description.substring(last))
+}
+
+/**
+ * Flow's Subtitle Customization page, in our own code: a preview in
+ * the standing style, font size and position sliders (small player,
+ * then fullscreen landscape/vertical), text/background/window colour
+ * swatches with opacity sliders, edge style chips with their colour
+ * row, the Bold Text switch and Reset to Default. Flow also offers a
+ * custom colour picker behind each row; ours offers the swatches
+ * only, a named gap.
+ */
+@Composable
+private fun TubeSubtitleStylePage() {
+    var editingVertical by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        Text(
+            "Subtitle Customization",
+            color = MhTubeAccent,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(150.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Text(
+                "Preview Subtitle Text",
+                color = Color(TubeSettingsStore.subtitleTextColor),
+                fontSize = TubeSettingsStore.subtitleFontSize.sp,
+                fontWeight = if (TubeSettingsStore.subtitleBold) {
+                    FontWeight.Bold
+                } else {
+                    FontWeight.Medium
+                },
+                modifier = Modifier
+                    .padding(
+                        bottom = (TubeSettingsStore.subtitleBottomPadding *
+                            0.35f).dp,
+                    )
+                    .background(
+                        Color(TubeSettingsStore.subtitleWindowColor).copy(
+                            alpha = TubeSettingsStore.subtitleWindowAlpha,
+                        ),
+                    )
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(
+                        Color(TubeSettingsStore.subtitleBackgroundColor)
+                            .copy(
+                                alpha = TubeSettingsStore
+                                    .subtitleBackgroundAlpha,
+                            ),
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+        TubeSubtitleSlider(
+            "Font Size: ${TubeSettingsStore.subtitleFontSize.toInt()}",
+            TubeSettingsStore.subtitleFontSize,
+            12f..32f,
+            steps = 10,
+        ) { TubeSettingsStore.setSubtitleFontSize(it) }
+        TubeSubtitleSlider(
+            "Position: ${TubeSettingsStore.subtitleBottomPadding.toInt()}",
+            TubeSettingsStore.subtitleBottomPadding,
+            0f..300f,
+            steps = 29,
+        ) { TubeSettingsStore.setSubtitleBottomPadding(it) }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(false to "Landscape", true to "Vertical")
+                    .forEach { (vertical, label) ->
+                        TubeSubtitleChip(label, editingVertical == vertical) {
+                            editingVertical = vertical
+                        }
+                    }
+            }
+            val fullscreenPosition = if (editingVertical) {
+                TubeSettingsStore.subtitleVerticalPadding
+            } else {
+                TubeSettingsStore.subtitleFullscreenPadding
+            }
+            TubeSubtitleSlider(
+                "Position in fullscreen: ${fullscreenPosition.toInt()}",
+                fullscreenPosition,
+                0f..300f,
+                steps = 29,
+            ) {
+                if (editingVertical) {
+                    TubeSettingsStore.setSubtitleVerticalPadding(it)
+                } else {
+                    TubeSettingsStore.setSubtitleFullscreenPadding(it)
+                }
+            }
+        }
+        TubeSubtitleColorRow(
+            "Text Color",
+            listOf(
+                0xFFFFFFFFL, 0xFFFFF59DL, 0xFF80DEEAL,
+                0xFFA5D6A7L, 0xFFFFCC80L, 0xFFF8BBD0L,
+            ),
+            TubeSettingsStore.subtitleTextColor,
+        ) { TubeSettingsStore.setSubtitleTextColor(it) }
+        TubeSubtitleColorRow(
+            "Background Color",
+            listOf(
+                0xFF000000L, 0xFF1F2937L, 0xFF263238L,
+                0xFF4E342EL, 0xFF102A43L, 0xFF37474FL,
+            ),
+            TubeSettingsStore.subtitleBackgroundColor,
+        ) { TubeSettingsStore.setSubtitleBackgroundColor(it) }
+        TubeSubtitleSlider(
+            "Background Opacity: " +
+                "${(TubeSettingsStore.subtitleBackgroundAlpha * 100).toInt()}%",
+            TubeSettingsStore.subtitleBackgroundAlpha,
+            0f..1f,
+        ) { TubeSettingsStore.setSubtitleBackgroundAlpha(it) }
+        TubeSubtitleColorRow(
+            "Window Color",
+            listOf(
+                0xFF000000L, 0xFF1F2937L, 0xFF263238L,
+                0xFF4E342EL, 0xFF102A43L, 0xFF37474FL,
+            ),
+            TubeSettingsStore.subtitleWindowColor,
+        ) { TubeSettingsStore.setSubtitleWindowColor(it) }
+        TubeSubtitleSlider(
+            "Window Opacity: " +
+                "${(TubeSettingsStore.subtitleWindowAlpha * 100).toInt()}%",
+            TubeSettingsStore.subtitleWindowAlpha,
+            0f..1f,
+        ) { TubeSettingsStore.setSubtitleWindowAlpha(it) }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Edge Style",
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TubeSettingsStore.SUBTITLE_EDGE_OPTIONS.forEach { option ->
+                    TubeSubtitleChip(
+                        option,
+                        TubeSettingsStore.subtitleEdge == option,
+                    ) { TubeSettingsStore.setSubtitleEdge(option) }
+                }
+            }
+        }
+        if (TubeSettingsStore.subtitleEdge !=
+            TubeSettingsStore.SUBTITLE_EDGE_NONE
+        ) {
+            TubeSubtitleColorRow(
+                "Edge Color",
+                listOf(
+                    0xFF000000L, 0xFFFFFFFFL, 0xFF263238L,
+                    0xFFFFF59DL, 0xFF80DEEAL, 0xFFF8BBD0L,
+                ),
+                TubeSettingsStore.subtitleEdgeColor,
+            ) { TubeSettingsStore.setSubtitleEdgeColor(it) }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Bold Text",
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Switch(
+                checked = TubeSettingsStore.subtitleBold,
+                onCheckedChange = { TubeSettingsStore.setSubtitleBold(it) },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = MhTubeAccent,
+                ),
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color.White.copy(alpha = 0.1f))
+                .clickable { TubeSettingsStore.resetSubtitleStyle() }
+                .padding(vertical = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Reset to Default", color = Color.White, fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
+private fun TubeSubtitleSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int = 0,
+    onChange: (Float) -> Unit,
+) {
+    Column {
+        Text(
+            label,
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = range,
+            steps = steps,
+            colors = SliderDefaults.colors(
+                thumbColor = MhTubeAccent,
+                activeTrackColor = MhTubeAccent,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun TubeSubtitleChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                if (selected) {
+                    MhTubeAccent
+                } else {
+                    Color.White.copy(alpha = 0.12f)
+                },
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+    ) {
+        Text(label, color = Color.White, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun TubeSubtitleColorRow(
+    label: String,
+    swatches: List<Long>,
+    selected: Long,
+    onSelect: (Long) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            label,
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            swatches.forEach { argb ->
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color(argb))
+                        .clickable { onSelect(argb) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (argb == selected) {
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = "Selected",
+                            tint = if (argb == 0xFFFFFFFFL ||
+                                argb == 0xFFFFF59DL
+                            ) {
+                                Color.Black
+                            } else {
+                                Color.White
+                            },
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

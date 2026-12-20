@@ -94,6 +94,21 @@ object TubeSettingsStore {
     private val _captionTextSize = mutableStateOf(CAPTION_SIZE_MEDIUM)
     private val _captionWeight = mutableStateOf(CAPTION_WEIGHT_MEDIUM)
     private val _captionBackground = mutableStateOf(true)
+    // Flow's Subtitle Style page, in our own store: size, colours,
+    // opacities, edge, bold and the three bottom positions. Defaults
+    // keep the caption look the watch page already had.
+    private val _subtitleFontSize = mutableStateOf(14f)
+    private val _subtitleTextColor = mutableStateOf(0xFFFFFFFFL)
+    private val _subtitleBackgroundColor = mutableStateOf(0xFF000000L)
+    private val _subtitleBackgroundAlpha = mutableStateOf(0.65f)
+    private val _subtitleWindowColor = mutableStateOf(0xFF000000L)
+    private val _subtitleWindowAlpha = mutableStateOf(0f)
+    private val _subtitleEdge = mutableStateOf(SUBTITLE_EDGE_NONE)
+    private val _subtitleEdgeColor = mutableStateOf(0xFF000000L)
+    private val _subtitleBold = mutableStateOf(false)
+    private val _subtitleBottomPadding = mutableStateOf(12f)
+    private val _subtitleFullscreenPadding = mutableStateOf(12f)
+    private val _subtitleVerticalPadding = mutableStateOf(12f)
     private val _controlsAutoHide = mutableStateOf(CONTROLS_HIDE_DEFAULT)
     private val _fullscreenLandscape = mutableStateOf(true)
     private val _timedCommentsFollow = mutableStateOf(true)
@@ -537,6 +552,20 @@ object TubeSettingsStore {
     /** Subtitles sit on their dark band, as they always have. */
     val captionBackground: Boolean get() = _captionBackground.value
 
+    val subtitleFontSize: Float get() = _subtitleFontSize.value
+    val subtitleTextColor: Long get() = _subtitleTextColor.value
+    val subtitleBackgroundColor: Long get() = _subtitleBackgroundColor.value
+    val subtitleBackgroundAlpha: Float get() = _subtitleBackgroundAlpha.value
+    val subtitleWindowColor: Long get() = _subtitleWindowColor.value
+    val subtitleWindowAlpha: Float get() = _subtitleWindowAlpha.value
+    val subtitleEdge: String get() = _subtitleEdge.value
+    val subtitleEdgeColor: Long get() = _subtitleEdgeColor.value
+    val subtitleBold: Boolean get() = _subtitleBold.value
+    val subtitleBottomPadding: Float get() = _subtitleBottomPadding.value
+    val subtitleFullscreenPadding: Float
+        get() = _subtitleFullscreenPadding.value
+    val subtitleVerticalPadding: Float get() = _subtitleVerticalPadding.value
+
     /** How long the watch controls stay up while playing before fading. */
     val controlsAutoHide: String get() = _controlsAutoHide.value
 
@@ -627,6 +656,29 @@ object TubeSettingsStore {
         _captionWeight.value = sp.getString(K_CAPTION_WEIGHT, CAPTION_WEIGHT_MEDIUM)
             ?.takeIf { it in CAPTION_WEIGHT_OPTIONS } ?: CAPTION_WEIGHT_MEDIUM
         _captionBackground.value = sp.getBoolean(K_CAPTION_BACKGROUND, true)
+        _subtitleFontSize.value =
+            sp.getFloat(K_SUB_FONT_SIZE, 14f).coerceIn(12f, 32f)
+        _subtitleTextColor.value =
+            sp.getLong(K_SUB_TEXT_COLOR, 0xFFFFFFFFL)
+        _subtitleBackgroundColor.value =
+            sp.getLong(K_SUB_BG_COLOR, 0xFF000000L)
+        _subtitleBackgroundAlpha.value =
+            sp.getFloat(K_SUB_BG_ALPHA, 0.65f).coerceIn(0f, 1f)
+        _subtitleWindowColor.value =
+            sp.getLong(K_SUB_WINDOW_COLOR, 0xFF000000L)
+        _subtitleWindowAlpha.value =
+            sp.getFloat(K_SUB_WINDOW_ALPHA, 0f).coerceIn(0f, 1f)
+        _subtitleEdge.value = sp.getString(K_SUB_EDGE, null)
+            ?.takeIf { it in SUBTITLE_EDGE_OPTIONS } ?: SUBTITLE_EDGE_NONE
+        _subtitleEdgeColor.value =
+            sp.getLong(K_SUB_EDGE_COLOR, 0xFF000000L)
+        _subtitleBold.value = sp.getBoolean(K_SUB_BOLD, false)
+        _subtitleBottomPadding.value =
+            sp.getFloat(K_SUB_BOTTOM, 12f).coerceIn(0f, 300f)
+        _subtitleFullscreenPadding.value =
+            sp.getFloat(K_SUB_FULLSCREEN, 12f).coerceIn(0f, 300f)
+        _subtitleVerticalPadding.value =
+            sp.getFloat(K_SUB_VERTICAL, 12f).coerceIn(0f, 300f)
         _controlsAutoHide.value = sp.getString(K_CONTROLS_AUTO_HIDE, CONTROLS_HIDE_DEFAULT)
             ?.takeIf { it in CONTROLS_HIDE_OPTIONS } ?: CONTROLS_HIDE_DEFAULT
         _fullscreenLandscape.value = sp.getBoolean(K_FULLSCREEN_LANDSCAPE, true)
@@ -1318,6 +1370,104 @@ object TubeSettingsStore {
         if (::sp.isInitialized) sp.edit().putBoolean(K_CAPTION_BACKGROUND, on).apply()
     }
 
+    fun setSubtitleFontSize(value: Float) {
+        _subtitleFontSize.value = value.coerceIn(12f, 32f)
+        if (::sp.isInitialized) {
+            sp.edit().putFloat(K_SUB_FONT_SIZE, _subtitleFontSize.value).apply()
+        }
+    }
+
+    fun setSubtitleTextColor(argb: Long) {
+        _subtitleTextColor.value = argb
+        if (::sp.isInitialized) sp.edit().putLong(K_SUB_TEXT_COLOR, argb).apply()
+    }
+
+    fun setSubtitleBackgroundColor(argb: Long) {
+        _subtitleBackgroundColor.value = argb
+        if (::sp.isInitialized) sp.edit().putLong(K_SUB_BG_COLOR, argb).apply()
+    }
+
+    fun setSubtitleBackgroundAlpha(value: Float) {
+        _subtitleBackgroundAlpha.value = value.coerceIn(0f, 1f)
+        if (::sp.isInitialized) {
+            sp.edit().putFloat(K_SUB_BG_ALPHA, _subtitleBackgroundAlpha.value)
+                .apply()
+        }
+    }
+
+    fun setSubtitleWindowColor(argb: Long) {
+        _subtitleWindowColor.value = argb
+        if (::sp.isInitialized) {
+            sp.edit().putLong(K_SUB_WINDOW_COLOR, argb).apply()
+        }
+    }
+
+    fun setSubtitleWindowAlpha(value: Float) {
+        _subtitleWindowAlpha.value = value.coerceIn(0f, 1f)
+        if (::sp.isInitialized) {
+            sp.edit().putFloat(K_SUB_WINDOW_ALPHA, _subtitleWindowAlpha.value)
+                .apply()
+        }
+    }
+
+    fun setSubtitleEdge(option: String) {
+        if (option !in SUBTITLE_EDGE_OPTIONS) return
+        _subtitleEdge.value = option
+        if (::sp.isInitialized) sp.edit().putString(K_SUB_EDGE, option).apply()
+    }
+
+    fun setSubtitleEdgeColor(argb: Long) {
+        _subtitleEdgeColor.value = argb
+        if (::sp.isInitialized) {
+            sp.edit().putLong(K_SUB_EDGE_COLOR, argb).apply()
+        }
+    }
+
+    fun setSubtitleBold(on: Boolean) {
+        _subtitleBold.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_SUB_BOLD, on).apply()
+    }
+
+    fun setSubtitleBottomPadding(value: Float) {
+        _subtitleBottomPadding.value = value.coerceIn(0f, 300f)
+        if (::sp.isInitialized) {
+            sp.edit().putFloat(K_SUB_BOTTOM, _subtitleBottomPadding.value)
+                .apply()
+        }
+    }
+
+    fun setSubtitleFullscreenPadding(value: Float) {
+        _subtitleFullscreenPadding.value = value.coerceIn(0f, 300f)
+        if (::sp.isInitialized) {
+            sp.edit().putFloat(K_SUB_FULLSCREEN, _subtitleFullscreenPadding.value)
+                .apply()
+        }
+    }
+
+    fun setSubtitleVerticalPadding(value: Float) {
+        _subtitleVerticalPadding.value = value.coerceIn(0f, 300f)
+        if (::sp.isInitialized) {
+            sp.edit().putFloat(K_SUB_VERTICAL, _subtitleVerticalPadding.value)
+                .apply()
+        }
+    }
+
+    /** Flow's Reset to Default, back to the standing caption look. */
+    fun resetSubtitleStyle() {
+        setSubtitleFontSize(14f)
+        setSubtitleTextColor(0xFFFFFFFFL)
+        setSubtitleBackgroundColor(0xFF000000L)
+        setSubtitleBackgroundAlpha(0.65f)
+        setSubtitleWindowColor(0xFF000000L)
+        setSubtitleWindowAlpha(0f)
+        setSubtitleEdge(SUBTITLE_EDGE_NONE)
+        setSubtitleEdgeColor(0xFF000000L)
+        setSubtitleBold(false)
+        setSubtitleBottomPadding(12f)
+        setSubtitleFullscreenPadding(12f)
+        setSubtitleVerticalPadding(12f)
+    }
+
     fun setControlsAutoHide(option: String) {
         if (option !in CONTROLS_HIDE_OPTIONS) return
         _controlsAutoHide.value = option
@@ -1681,6 +1831,23 @@ object TubeSettingsStore {
     private const val K_CAPTION_TEXT_SIZE = "caption_text_size"
     private const val K_CAPTION_WEIGHT = "caption_weight"
     private const val K_CAPTION_BACKGROUND = "caption_background"
+    private const val K_SUB_FONT_SIZE = "subtitle_font_size"
+    private const val K_SUB_TEXT_COLOR = "subtitle_text_color"
+    private const val K_SUB_BG_COLOR = "subtitle_background_color"
+    private const val K_SUB_BG_ALPHA = "subtitle_background_alpha"
+    private const val K_SUB_WINDOW_COLOR = "subtitle_window_color"
+    private const val K_SUB_WINDOW_ALPHA = "subtitle_window_alpha"
+    private const val K_SUB_EDGE = "subtitle_edge"
+    private const val K_SUB_EDGE_COLOR = "subtitle_edge_color"
+    private const val K_SUB_BOLD = "subtitle_bold"
+    private const val K_SUB_BOTTOM = "subtitle_bottom_padding"
+    private const val K_SUB_FULLSCREEN = "subtitle_fullscreen_padding"
+    private const val K_SUB_VERTICAL = "subtitle_vertical_padding"
+
+    const val SUBTITLE_EDGE_NONE = "None"
+    val SUBTITLE_EDGE_OPTIONS: List<String> = listOf(
+        SUBTITLE_EDGE_NONE, "Outline", "Drop shadow", "Raised", "Depressed",
+    )
     private const val K_CONTROLS_AUTO_HIDE = "controls_auto_hide"
     private const val K_FULLSCREEN_LANDSCAPE = "fullscreen_landscape"
 
