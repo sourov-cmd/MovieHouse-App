@@ -1617,14 +1617,19 @@ fun TubeWatchScreen(
         descriptionOpen = false
         chaptersOpen = false
         downloadOpen = false
+        playerSettingsOpen = false
     }
 
     // In the wide pane there is no bottom sheet to swallow Back, so
     // chapters and download close on Back there (comments and the
     // description already do, above).
-    BackHandler(enabled = wideLayout && (chaptersOpen || downloadOpen)) {
+    BackHandler(
+        enabled = wideLayout &&
+            (chaptersOpen || downloadOpen || playerSettingsOpen),
+    ) {
         chaptersOpen = false
         downloadOpen = false
+        playerSettingsOpen = false
     }
 
     // The queue and related section of the page, one copy for the
@@ -2030,6 +2035,154 @@ fun TubeWatchScreen(
                 onDismiss = { downloadOpen = false },
             )
         }
+    }
+
+
+    // The player settings, one host: Flow's drawer in fullscreen,
+    // the bottom sheet on the small screen, and inside the wide
+    // supporting pane (Flow's side column takes settings over too,
+    // every page it owns), so the video stays visible.
+    @Composable
+    fun tubePlayerSettingsHost(
+        modifier: Modifier,
+        exitFullscreenForEqualizer: Boolean,
+    ) {
+        TubeFullscreenSettingsPanel(
+            qualityLabels = listOf("Auto") +
+                qualityStreams.map { it.qualityOptionLabel },
+            qualityHeights = listOf(0) +
+                qualityStreams.map { it.height },
+            qualityCodecLabels = listOf("") +
+                qualityStreams.map {
+                    it.codecLabel +
+                        if (it.isHdr) " HDR" else ""
+                },
+            qualityIndex = if (chosenQuality == null) {
+                0
+            } else {
+                qualityStreams.indexOfFirst {
+                    it.itag == chosenQuality?.itag
+                } + 1
+            },
+            onQualityPick = { idx ->
+                chosenQuality =
+                    if (idx == 0) null else qualityStreams[idx - 1]
+            },
+            speed = speed,
+            onSpeedPick = { picked ->
+                speed = picked
+                speedPicked = true
+                TubeSettingsStore.saveChosenSpeed(
+                    picked, playback?.channelId,
+                )
+            },
+            loopVideo = loopVideo,
+            onLoop = { loopVideo = it },
+            autoplayNext = TubeSettingsStore.autoplayNext,
+            onAutoplay = {
+                TubeSettingsStore.setAutoplayNext(it)
+            },
+            sponsorSegmentCount =
+                if (TubeSettingsStore.sponsorBlockEnabled) {
+                    sponsorSegments.count { it.isRange }
+                } else {
+                    0
+                },
+            sponsorOffForVideo = sponsorOffForVideo,
+            onSponsorToggle = { on ->
+                sponsorOffForVideo = !on
+                if (on) {
+                    val posSec =
+                        player.currentPosition / 1000f
+                    sponsorSegments
+                        .filter {
+                            it.isRange &&
+                                posSec >= it.startSeconds &&
+                                posSec < it.endSeconds
+                        }
+                        .forEach {
+                            sponsorHandled += it.uuid
+                        }
+                } else {
+                    sponsorMuted = false
+                }
+            },
+            captionLabels = listOf("Off") +
+                playback?.captions.orEmpty().map { it.label },
+            captionIndex = playback?.captions.orEmpty()
+                .indexOf(captionTrack) + 1,
+            onCaptionPick = { idx ->
+                captionTrack = if (idx == 0) {
+                    null
+                } else {
+                    playback?.captions?.getOrNull(idx - 1)
+                }
+            },
+            audioTrackLabels = tubeAudioTrackLabels(
+                playback, TubeSettingsStore.stableVolume,
+            ),
+            audioTrackLanguages = playback
+                ?.audioTracks(TubeSettingsStore.stableVolume)
+                .orEmpty().map { it.language ?: "" },
+            audioTrackIndex = tubeAudioTrackIndex(
+                playback, TubeSettingsStore.stableVolume,
+                chosenAudioTrackKey,
+            ),
+            onAudioTrackPick = { idx ->
+                chosenAudioTrackKey = playback
+                    ?.audioTracks(
+                        TubeSettingsStore.stableVolume,
+                    )?.getOrNull(idx)?.key
+            },
+            sleepMinutes = sleepMinutes,
+            onSleep = { cycleSleep() },
+            onCast = {
+                playOnPositionMs = player.currentPosition
+                playOnOpen = true
+            },
+            onPip = { Pip.enter(context, videoAspect) },
+            onEqualizer = {
+                playerSettingsOpen = false
+                if (exitFullscreenForEqualizer) fullscreen = false
+                onOpenEqualizer()
+            },
+            skipSilence = TubeSettingsStore.skipSilence,
+            onSkipSilence = {
+                TubeSettingsStore.setSkipSilence(it)
+            },
+            normalizeVolume =
+                TubeSettingsStore.videoNormalizeVolume,
+            onNormalizeVolume = {
+                TubeSettingsStore.setVideoNormalizeVolume(it)
+            },
+            stableVolume = TubeSettingsStore.stableVolume,
+            stableAvailable =
+                playback?.hasStableVariant == true,
+            onStableVolume = {
+                TubeSettingsStore.setStableVolume(it)
+            },
+            ambient = TubeSettingsStore.ambientMode,
+            onAmbient = {
+                TubeSettingsStore.setAmbientMode(it)
+            },
+            ambientGlow = TubeSettingsStore.ambientGlow,
+            onAmbientGlow = {
+                TubeSettingsStore.setAmbientGlow(it)
+            },
+            notePositionMs = positionMs.takeIf {
+                playback?.isLiveNow != true
+            },
+            onAddNote = {
+                playerSettingsOpen = false
+                noteOpen = true
+            },
+            onStats = {
+                statsOpen = true
+                playerSettingsOpen = false
+            },
+            onClose = { playerSettingsOpen = false },
+            modifier = modifier,
+        )
     }
 
     Row(
@@ -2525,7 +2678,10 @@ fun TubeWatchScreen(
                         icon = Icons.Rounded.Settings,
                         description = "Player settings",
                         tint = if (playerSettingsOpen) MhTubeAccent else Color.White,
-                        onClick = { playerSettingsOpen = !playerSettingsOpen },
+                        onClick = {
+                        if (!playerSettingsOpen) closeTubeSheets()
+                        playerSettingsOpen = !playerSettingsOpen
+                    },
                     )
                 }
                 Row(
@@ -2594,144 +2750,12 @@ fun TubeWatchScreen(
                         val drawerWidth = minOf(
                             maxOf(maxWidth * 0.42f, 240.dp), 420.dp,
                         )
-                        TubeFullscreenSettingsPanel(
-                            qualityLabels = listOf("Auto") +
-                                qualityStreams.map { it.qualityOptionLabel },
-                            qualityHeights = listOf(0) +
-                                qualityStreams.map { it.height },
-                            qualityCodecLabels = listOf("") +
-                                qualityStreams.map {
-                                    it.codecLabel +
-                                        if (it.isHdr) " HDR" else ""
-                                },
-                            qualityIndex = if (chosenQuality == null) {
-                                0
-                            } else {
-                                qualityStreams.indexOfFirst {
-                                    it.itag == chosenQuality?.itag
-                                } + 1
-                            },
-                            onQualityPick = { idx ->
-                                chosenQuality =
-                                    if (idx == 0) null else qualityStreams[idx - 1]
-                            },
-                            speed = speed,
-                            onSpeedPick = { picked ->
-                                speed = picked
-                                speedPicked = true
-                                TubeSettingsStore.saveChosenSpeed(
-                                    picked, playback?.channelId,
-                                )
-                            },
-                            loopVideo = loopVideo,
-                            onLoop = { loopVideo = it },
-                            autoplayNext = TubeSettingsStore.autoplayNext,
-                            onAutoplay = {
-                                TubeSettingsStore.setAutoplayNext(it)
-                            },
-                            sponsorSegmentCount =
-                                if (TubeSettingsStore.sponsorBlockEnabled) {
-                                    sponsorSegments.count { it.isRange }
-                                } else {
-                                    0
-                                },
-                            sponsorOffForVideo = sponsorOffForVideo,
-                            onSponsorToggle = { on ->
-                                sponsorOffForVideo = !on
-                                if (on) {
-                                    val posSec =
-                                        player.currentPosition / 1000f
-                                    sponsorSegments
-                                        .filter {
-                                            it.isRange &&
-                                                posSec >= it.startSeconds &&
-                                                posSec < it.endSeconds
-                                        }
-                                        .forEach {
-                                            sponsorHandled += it.uuid
-                                        }
-                                } else {
-                                    sponsorMuted = false
-                                }
-                            },
-                            captionLabels = listOf("Off") +
-                                playback?.captions.orEmpty().map { it.label },
-                            captionIndex = playback?.captions.orEmpty()
-                                .indexOf(captionTrack) + 1,
-                            onCaptionPick = { idx ->
-                                captionTrack = if (idx == 0) {
-                                    null
-                                } else {
-                                    playback?.captions?.getOrNull(idx - 1)
-                                }
-                            },
-                            audioTrackLabels = tubeAudioTrackLabels(
-                                playback, TubeSettingsStore.stableVolume,
-                            ),
-                            audioTrackLanguages = playback
-                                ?.audioTracks(TubeSettingsStore.stableVolume)
-                                .orEmpty().map { it.language ?: "" },
-                            audioTrackIndex = tubeAudioTrackIndex(
-                                playback, TubeSettingsStore.stableVolume,
-                                chosenAudioTrackKey,
-                            ),
-                            onAudioTrackPick = { idx ->
-                                chosenAudioTrackKey = playback
-                                    ?.audioTracks(
-                                        TubeSettingsStore.stableVolume,
-                                    )?.getOrNull(idx)?.key
-                            },
-                            sleepMinutes = sleepMinutes,
-                            onSleep = { cycleSleep() },
-                            onCast = {
-                                playOnPositionMs = player.currentPosition
-                                playOnOpen = true
-                            },
-                            onPip = { Pip.enter(context, videoAspect) },
-                            onEqualizer = {
-                                playerSettingsOpen = false
-                                fullscreen = false
-                                onOpenEqualizer()
-                            },
-                            skipSilence = TubeSettingsStore.skipSilence,
-                            onSkipSilence = {
-                                TubeSettingsStore.setSkipSilence(it)
-                            },
-                            normalizeVolume =
-                                TubeSettingsStore.videoNormalizeVolume,
-                            onNormalizeVolume = {
-                                TubeSettingsStore.setVideoNormalizeVolume(it)
-                            },
-                            stableVolume = TubeSettingsStore.stableVolume,
-                            stableAvailable =
-                                playback?.hasStableVariant == true,
-                            onStableVolume = {
-                                TubeSettingsStore.setStableVolume(it)
-                            },
-                            ambient = TubeSettingsStore.ambientMode,
-                            onAmbient = {
-                                TubeSettingsStore.setAmbientMode(it)
-                            },
-                            ambientGlow = TubeSettingsStore.ambientGlow,
-                            onAmbientGlow = {
-                                TubeSettingsStore.setAmbientGlow(it)
-                            },
-                            notePositionMs = positionMs.takeIf {
-                                playback?.isLiveNow != true
-                            },
-                            onAddNote = {
-                                playerSettingsOpen = false
-                                noteOpen = true
-                            },
-                            onStats = {
-                                statsOpen = true
-                                playerSettingsOpen = false
-                            },
-                            onClose = { playerSettingsOpen = false },
+                        tubePlayerSettingsHost(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
                                 .width(drawerWidth)
                                 .fillMaxHeight(),
+                            exitFullscreenForEqualizer = true,
                         )
                     }
                 }
@@ -3018,7 +3042,10 @@ fun TubeWatchScreen(
                         icon = Icons.Rounded.Settings,
                         description = "Player settings",
                         tint = if (playerSettingsOpen) MhTubeAccent else Color.White,
-                        onClick = { playerSettingsOpen = !playerSettingsOpen },
+                        onClick = {
+                        if (!playerSettingsOpen) closeTubeSheets()
+                        playerSettingsOpen = !playerSettingsOpen
+                    },
                     )
                 }
                 Row(
@@ -3077,150 +3104,20 @@ fun TubeWatchScreen(
                         onClick = { goNext(auto = false) },
                     )
                 }
-                if (playerSettingsOpen) {
+                if (playerSettingsOpen && !wideLayout) {
                     // Flow opens the same full player settings from the
                     // small player's gear as from fullscreen — a bottom
                     // sheet over the page (expanded to 75% of the
                     // window), not a short pick list on the picture.
+                    // In the wide layout the pane hosts it instead.
                     TubePlayerSettingsSheet(
                         onDismiss = { playerSettingsOpen = false },
                     ) {
-                        TubeFullscreenSettingsPanel(
-                            qualityLabels = listOf("Auto") +
-                                qualityStreams.map { it.qualityOptionLabel },
-                            qualityHeights = listOf(0) +
-                                qualityStreams.map { it.height },
-                            qualityCodecLabels = listOf("") +
-                                qualityStreams.map {
-                                    it.codecLabel +
-                                        if (it.isHdr) " HDR" else ""
-                                },
-                            qualityIndex = if (chosenQuality == null) {
-                                0
-                            } else {
-                                qualityStreams.indexOfFirst {
-                                    it.itag == chosenQuality?.itag
-                                } + 1
-                            },
-                            onQualityPick = { idx ->
-                                chosenQuality =
-                                    if (idx == 0) null else qualityStreams[idx - 1]
-                            },
-                            speed = speed,
-                            onSpeedPick = { picked ->
-                                speed = picked
-                                speedPicked = true
-                                TubeSettingsStore.saveChosenSpeed(
-                                    picked, playback?.channelId,
-                                )
-                            },
-                            loopVideo = loopVideo,
-                            onLoop = { loopVideo = it },
-                            autoplayNext = TubeSettingsStore.autoplayNext,
-                            onAutoplay = {
-                                TubeSettingsStore.setAutoplayNext(it)
-                            },
-                            sponsorSegmentCount =
-                                if (TubeSettingsStore.sponsorBlockEnabled) {
-                                    sponsorSegments.count { it.isRange }
-                                } else {
-                                    0
-                                },
-                            sponsorOffForVideo = sponsorOffForVideo,
-                            onSponsorToggle = { on ->
-                                sponsorOffForVideo = !on
-                                if (on) {
-                                    val posSec =
-                                        player.currentPosition / 1000f
-                                    sponsorSegments
-                                        .filter {
-                                            it.isRange &&
-                                                posSec >= it.startSeconds &&
-                                                posSec < it.endSeconds
-                                        }
-                                        .forEach {
-                                            sponsorHandled += it.uuid
-                                        }
-                                } else {
-                                    sponsorMuted = false
-                                }
-                            },
-                            captionLabels = listOf("Off") +
-                                playback?.captions.orEmpty().map { it.label },
-                            captionIndex = playback?.captions.orEmpty()
-                                .indexOf(captionTrack) + 1,
-                            onCaptionPick = { idx ->
-                                captionTrack = if (idx == 0) {
-                                    null
-                                } else {
-                                    playback?.captions?.getOrNull(idx - 1)
-                                }
-                            },
-                            audioTrackLabels = tubeAudioTrackLabels(
-                                playback, TubeSettingsStore.stableVolume,
-                            ),
-                            audioTrackLanguages = playback
-                                ?.audioTracks(TubeSettingsStore.stableVolume)
-                                .orEmpty().map { it.language ?: "" },
-                            audioTrackIndex = tubeAudioTrackIndex(
-                                playback, TubeSettingsStore.stableVolume,
-                                chosenAudioTrackKey,
-                            ),
-                            onAudioTrackPick = { idx ->
-                                chosenAudioTrackKey = playback
-                                    ?.audioTracks(
-                                        TubeSettingsStore.stableVolume,
-                                    )?.getOrNull(idx)?.key
-                            },
-                            sleepMinutes = sleepMinutes,
-                            onSleep = { cycleSleep() },
-                            onCast = {
-                                playOnPositionMs = player.currentPosition
-                                playOnOpen = true
-                            },
-                            onPip = { Pip.enter(context, videoAspect) },
-                            onEqualizer = {
-                                playerSettingsOpen = false
-                                onOpenEqualizer()
-                            },
-                            skipSilence = TubeSettingsStore.skipSilence,
-                            onSkipSilence = {
-                                TubeSettingsStore.setSkipSilence(it)
-                            },
-                            normalizeVolume =
-                                TubeSettingsStore.videoNormalizeVolume,
-                            onNormalizeVolume = {
-                                TubeSettingsStore.setVideoNormalizeVolume(it)
-                            },
-                            stableVolume = TubeSettingsStore.stableVolume,
-                            stableAvailable =
-                                playback?.hasStableVariant == true,
-                            onStableVolume = {
-                                TubeSettingsStore.setStableVolume(it)
-                            },
-                            ambient = TubeSettingsStore.ambientMode,
-                            onAmbient = {
-                                TubeSettingsStore.setAmbientMode(it)
-                            },
-                            ambientGlow = TubeSettingsStore.ambientGlow,
-                            onAmbientGlow = {
-                                TubeSettingsStore.setAmbientGlow(it)
-                            },
-                            notePositionMs = positionMs.takeIf {
-                                playback?.isLiveNow != true
-                            },
-                            onAddNote = {
-                                playerSettingsOpen = false
-                                noteOpen = true
-                            },
-                            onStats = {
-                                statsOpen = true
-                                playerSettingsOpen = false
-                            },
-                            onClose = { playerSettingsOpen = false },
+                        tubePlayerSettingsHost(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .fillMaxHeight(0.75f),
+                            exitFullscreenForEqualizer = false,
                         )
                     }
                 }
@@ -4081,6 +3978,10 @@ fun TubeWatchScreen(
                 // column order; Back or its close button returns
                 // the pane to what rests there.
                 commentsSheetOpen -> tubeCommentsHost(inPane = true)
+                playerSettingsOpen -> tubePlayerSettingsHost(
+                    modifier = Modifier.fillMaxSize(),
+                    exitFullscreenForEqualizer = false,
+                )
                 descriptionOpen -> tubeDescriptionHost(inPane = true)
                 chaptersOpen && chapters.isNotEmpty() ->
                     tubeChaptersHost(inPane = true)
