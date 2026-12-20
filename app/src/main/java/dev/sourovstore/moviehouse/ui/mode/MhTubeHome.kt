@@ -80,6 +80,8 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeArtworkMatch
 import dev.sourovstore.moviehouse.data.TubeSong
+import dev.sourovstore.moviehouse.data.TubeDeArrow
+import dev.sourovstore.moviehouse.data.TubeDeArrowResult
 import dev.sourovstore.moviehouse.data.TubeChannel
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
@@ -1265,6 +1267,36 @@ internal fun TubeVideoQuickActionsSheet(
     }
 }
 
+/**
+ * DeArrow's answer for this video while its switch is on (Flow):
+ * community title and thumbnail replace the uploader's; the
+ * cached answer stands on the first frame.
+ */
+@Composable
+internal fun rememberTubeDeArrow(video: TubeVideo): TubeDeArrowResult? {
+    val enabled = TubeSettingsStore.deArrowEnabled &&
+        video.videoId.isNotBlank()
+    var result by remember(video.videoId, enabled) {
+        mutableStateOf(
+            if (enabled) TubeDeArrow.cached(video.videoId) else null,
+        )
+    }
+    LaunchedEffect(video.videoId, enabled) {
+        if (enabled) {
+            result = TubeDeArrow.branding(
+                videoId = video.videoId,
+                durationSeconds = TubeArtworkMatch
+                    .durationSeconds(video.durationText),
+                useRandomFrame =
+                    TubeSettingsStore.deArrowRandomFrame ||
+                        TubeSettingsStore.deArrowThumbnailsOnly,
+                isLive = video.isLive,
+            )
+        }
+    }
+    return result
+}
+
 @Composable
 internal fun TubeVideoRow(
     video: TubeVideo,
@@ -1274,6 +1306,7 @@ internal fun TubeVideoRow(
 ) {
     var menuOpen by remember(video.videoId) { mutableStateOf(false) }
     var saveOpen by remember(video.videoId) { mutableStateOf(false) }
+    val deArrow = rememberTubeDeArrow(video)
     val context = LocalContext.current
     val channelId = video.channelId?.takeIf { it.isNotBlank() }
     Column(
@@ -1288,12 +1321,35 @@ internal fun TubeVideoRow(
                 .clip(RoundedCornerShape(12.dp))
                 .background(MhCard),
         ) {
-            if (!video.thumbnailUrl.isNullOrBlank()) {
+            val thumbUrl = deArrow?.thumbnailUrl
+                ?: video.thumbnailUrl.takeUnless {
+                    TubeSettingsStore.deArrowEnabled &&
+                        TubeSettingsStore.deArrowThumbnailsOnly
+                }
+            if (!thumbUrl.isNullOrBlank()) {
                 AsyncImage(
-                    model = video.thumbnailUrl,
+                    model = thumbUrl,
                     contentDescription = video.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (TubeSettingsStore.deArrowEnabled &&
+                TubeSettingsStore.deArrowBadge &&
+                deArrow?.thumbnailUrl != null
+            ) {
+                Text(
+                    text = "DeArrow",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.8f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
                 )
             }
             val badge = if (video.isLive) "LIVE" else video.durationText
@@ -1362,7 +1418,8 @@ internal fun TubeVideoRow(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = rememberTubeDisplayTitle(video),
+                    text = deArrow?.title
+                        ?: rememberTubeDisplayTitle(video),
                     color = MhTextPrimary,
                     fontSize = 16.sp,
                     lineHeight = 20.sp,
