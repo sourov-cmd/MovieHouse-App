@@ -9064,13 +9064,61 @@ private fun TubeTranscriptSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (cues.isNotEmpty()) {
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            placeholder = { Text("Search transcript") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
+                        // Flow's search pill at its exact measures:
+                        // 40dp tall, extra-large corners, start
+                        // padding 16dp, end 4dp, 32dp clear button.
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(28.dp))
+                                .background(MhCard)
+                                .padding(start = 16.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier.weight(1f),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (query.isEmpty()) {
+                                    Text(
+                                        text = "Search transcript",
+                                        color = MhTextSecondary,
+                                        fontSize = 16.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                androidx.compose.foundation.text
+                                    .BasicTextField(
+                                        value = query,
+                                        onValueChange = { query = it },
+                                        singleLine = true,
+                                        textStyle =
+                                            androidx.compose.ui.text
+                                                .TextStyle(
+                                                    color = MhTextPrimary,
+                                                    fontSize = 16.sp,
+                                                ),
+                                        cursorBrush =
+                                            androidx.compose.ui.graphics
+                                                .SolidColor(MhTubeAccent),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                            }
+                            if (query.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { query = "" },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = "Clear",
+                                        tint = MhTextSecondary,
+                                    )
+                                }
+                            }
+                        }
                     }
                     if (tracks.size > 1) {
                         var langOpen by remember { mutableStateOf(false) }
@@ -9593,3 +9641,4 @@ private fun TubeSubtitleColorRow(
         }
     }
 }
+
