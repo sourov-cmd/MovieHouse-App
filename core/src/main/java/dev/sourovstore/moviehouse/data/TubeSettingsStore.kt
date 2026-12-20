@@ -115,6 +115,7 @@ object TubeSettingsStore {
     private val _fullscreenLandscape = mutableStateOf(true)
     private val _timedCommentsFollow = mutableStateOf(true)
     private val _ambientMode = mutableStateOf(false)
+    private val _ambientGlow = mutableStateOf(false)
     private val _groupedQualitySelector = mutableStateOf(false)
     private val _customSpeedsEnabled = mutableStateOf(false)
     private val _customSpeedPresets = mutableStateOf("")
@@ -252,6 +253,9 @@ object TubeSettingsStore {
 
     /** Fullscreen letterbox bars glow with the video's own colours (Flow's ambient). */
     val ambientMode: Boolean get() = _ambientMode.value
+
+    /** The page around the small player glows with the video's colours (Flow's ambient glow, off by default). */
+    val ambientGlow: Boolean get() = _ambientGlow.value
 
     /**
      * Quality choices stand one row per resolution with the codecs
@@ -697,6 +701,7 @@ object TubeSettingsStore {
         _fullscreenLandscape.value = sp.getBoolean(K_FULLSCREEN_LANDSCAPE, true)
         _timedCommentsFollow.value = sp.getBoolean(K_TIMED_COMMENTS_FOLLOW, true)
         _ambientMode.value = sp.getBoolean(K_AMBIENT_MODE, false)
+        _ambientGlow.value = sp.getBoolean(K_AMBIENT_GLOW, false)
         _groupedQualitySelector.value =
             sp.getBoolean(K_GROUPED_QUALITY_SELECTOR, false)
         _lastDownloadSubtitleLanguage.value =
@@ -945,6 +950,11 @@ object TubeSettingsStore {
     fun setAmbientMode(on: Boolean) {
         _ambientMode.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_AMBIENT_MODE, on).apply()
+    }
+
+    fun setAmbientGlow(on: Boolean) {
+        _ambientGlow.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_AMBIENT_GLOW, on).apply()
     }
 
     fun setGroupedQualitySelector(on: Boolean) {
@@ -1783,6 +1793,7 @@ object TubeSettingsStore {
     private const val K_RELATED_CARD_STYLE = "related_card_style"
     private const val K_TIMED_COMMENTS_FOLLOW = "timed_comments_follow"
     private const val K_AMBIENT_MODE = "ambient_mode"
+    private const val K_AMBIENT_GLOW = "ambient_glow"
     private const val K_GROUPED_QUALITY_SELECTOR = "grouped_quality_selector"
     private const val K_CUSTOM_SPEEDS_ENABLED = "custom_speeds_enabled"
     private const val K_CUSTOM_SPEED_PRESETS = "custom_speed_presets"

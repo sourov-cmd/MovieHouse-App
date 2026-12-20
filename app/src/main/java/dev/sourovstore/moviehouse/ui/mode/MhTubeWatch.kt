@@ -54,6 +54,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.MoreTime
 import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -139,6 +140,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1882,6 +1884,24 @@ fun TubeWatchScreen(
             // Ambient (Flow): the letterbox bars glow with the video's
             // own poster, blurred — only the bars show it, the picture
             // itself stands over the middle.
+            // Ambient glow (Flow): on the small page the video's own
+            // colours glow around the player — the poster blurred
+            // and spilling past the picture's edges. Fullscreen and
+            // the wide pane keep it off, as Flow does.
+            if (!fullscreen && TubeSettingsStore.ambientGlow &&
+                !playback?.thumbnailUrl.isNullOrBlank()
+            ) {
+                AsyncImage(
+                    model = playback?.thumbnailUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer(scaleX = 1.15f, scaleY = 1.35f)
+                        .blur(64.dp)
+                        .alpha(0.5f),
+                )
+            }
             if (fullscreen && TubeSettingsStore.ambientMode &&
                 !playback?.thumbnailUrl.isNullOrBlank()
             ) {
@@ -2509,6 +2529,17 @@ fun TubeWatchScreen(
                             onAmbient = {
                                 TubeSettingsStore.setAmbientMode(it)
                             },
+                            ambientGlow = TubeSettingsStore.ambientGlow,
+                            onAmbientGlow = {
+                                TubeSettingsStore.setAmbientGlow(it)
+                            },
+                            notePositionMs = positionMs.takeIf {
+                                playback?.isLiveNow != true
+                            },
+                            onAddNote = {
+                                playerSettingsOpen = false
+                                noteOpen = true
+                            },
                             onStats = {
                                 statsOpen = true
                                 playerSettingsOpen = false
@@ -2952,6 +2983,17 @@ fun TubeWatchScreen(
                             ambient = TubeSettingsStore.ambientMode,
                             onAmbient = {
                                 TubeSettingsStore.setAmbientMode(it)
+                            },
+                            ambientGlow = TubeSettingsStore.ambientGlow,
+                            onAmbientGlow = {
+                                TubeSettingsStore.setAmbientGlow(it)
+                            },
+                            notePositionMs = positionMs.takeIf {
+                                playback?.isLiveNow != true
+                            },
+                            onAddNote = {
+                                playerSettingsOpen = false
+                                noteOpen = true
                             },
                             onStats = {
                                 statsOpen = true
@@ -4138,6 +4180,10 @@ private fun TubeFullscreenSettingsPanel(
     onStableVolume: (Boolean) -> Unit,
     ambient: Boolean,
     onAmbient: (Boolean) -> Unit,
+    ambientGlow: Boolean = false,
+    onAmbientGlow: (Boolean) -> Unit = {},
+    notePositionMs: Long? = null,
+    onAddNote: () -> Unit = {},
     onStats: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -4316,6 +4362,15 @@ private fun TubeFullscreenSettingsPanel(
                         },
                     )
                 }
+                if (notePositionMs != null) {
+                    TubeSettingsSection("Note")
+                    TubeSettingsNavRow(
+                        Icons.Outlined.MoreTime,
+                        "Note at " +
+                            tubeFormatClock(notePositionMs / 1000L),
+                        "",
+                    ) { onAddNote() }
+                }
                 TubeSettingsSection("Audio Settings")
                 TubeSettingsNavRow(
                     Icons.Filled.AudioFile, "Audio Track",
@@ -4365,6 +4420,13 @@ private fun TubeFullscreenSettingsPanel(
                 TubeSettingsSection("Display")
                 TubeSettingsSwitchRow(
                     Icons.Filled.WbTwilight, "Ambient mode", ambient, onAmbient,
+                    supporting = "Fills black bars with the video's colors",
+                )
+                TubeSettingsSwitchRow(
+                    Icons.Filled.WbTwilight, "Ambient glow",
+                    ambientGlow, onAmbientGlow,
+                    supporting =
+                        "The video's colors glow around the player",
                 )
                 TubeSettingsNavRow(
                     Icons.Filled.QueryStats, "Stats for nerds", "",
