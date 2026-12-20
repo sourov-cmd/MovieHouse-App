@@ -138,6 +138,49 @@ object TubeMusicQueueEdit {
         if (song.videoId == currentVideoId) return queue
         return queue.filterNot { it.videoId == song.videoId } + song
     }
+
+    /**
+     * The picked songs stand right after the playing one, in their own
+     * order (Flow's selection Play next). A picked song already in the
+     * queue moves up; the playing song itself never moves. With no
+     * playing song standing in the queue the picked list is the queue.
+     */
+    fun playNextAll(
+        queue: List<TubeSong>,
+        currentVideoId: String?,
+        songs: List<TubeSong>,
+    ): List<TubeSong> {
+        val picked = songs.distinctBy { it.videoId }
+            .filterNot { it.videoId == currentVideoId }
+        if (picked.isEmpty()) return queue
+        if (currentVideoId == null || queue.none { it.videoId == currentVideoId }) {
+            return picked
+        }
+        val ids = picked.map { it.videoId }.toSet()
+        val rest = queue.filterNot { it.videoId in ids }
+        val at = rest.indexOfFirst { it.videoId == currentVideoId } + 1
+        return rest.toMutableList().apply { addAll(at, picked) }
+    }
+
+    /**
+     * The picked songs stand at the end of the queue, in their own
+     * order (Flow's selection Add to queue). A picked song already in
+     * the queue moves to the end; the playing song itself never moves.
+     */
+    fun addAllToQueue(
+        queue: List<TubeSong>,
+        currentVideoId: String?,
+        songs: List<TubeSong>,
+    ): List<TubeSong> {
+        val picked = songs.distinctBy { it.videoId }
+            .filterNot { it.videoId == currentVideoId }
+        if (picked.isEmpty()) return queue
+        if (currentVideoId == null || queue.none { it.videoId == currentVideoId }) {
+            return picked
+        }
+        val ids = picked.map { it.videoId }.toSet()
+        return queue.filterNot { it.videoId in ids } + picked
+    }
 }
 
 /**

@@ -1,5 +1,7 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import android.widget.Toast
+
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -55,6 +58,7 @@ import androidx.compose.ui.window.Dialog
 import dev.sourovstore.moviehouse.data.TubePlaylistQueue
 import dev.sourovstore.moviehouse.data.TubeLocalPlaylistItem
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
+import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.data.TubeWatchLaterCleanup
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.theme.MhBg
@@ -217,6 +221,151 @@ fun TubeSaveSheet(
                     if (made != null) {
                         TubePlaylistStore.add(made.playlistId, video)
                         name = ""
+                    }
+                },
+            )
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+/**
+ * Flow's selection Add to playlist: the picked songs go into one of
+ * the viewer's own lists (Watch Later first, then their playlists),
+ * or into a new list made here. Songs already in the chosen list
+ * stay once; the sheet closes on the pick and says how many landed.
+ */
+@Composable
+fun TubeSaveSongsSheet(
+    songs: List<TubeSong>,
+    onDismiss: () -> Unit,
+) {
+    val lists = TubePlaylistStore.playlists
+    val context = LocalContext.current
+    var name by remember { mutableStateOf("") }
+
+    fun addAll(playlistId: String, listName: String) {
+        var added = 0
+        for (song in songs) {
+            if (!TubePlaylistStore.contains(playlistId, song.videoId)) {
+                TubePlaylistStore.add(
+                    playlistId,
+                    TubeVideo(
+                        videoId = song.videoId,
+                        title = song.title,
+                        channelName = song.artist,
+                        channelId = song.artistBrowseId,
+                        thumbnailUrl = song.thumbnailUrl,
+                        durationText = song.durationText,
+                        viewCountText = null,
+                        publishedText = null,
+                    ),
+                )
+                if (TubePlaylistStore.contains(playlistId, song.videoId)) {
+                    added++
+                }
+            }
+        }
+        Toast.makeText(
+            context,
+            if (added > 0) {
+                "Added " + added +
+                    (if (added == 1) " song to " else " songs to ") +
+                    listName
+            } else {
+                "Already in " + listName
+            },
+            Toast.LENGTH_SHORT,
+        ).show()
+        onDismiss()
+    }
+
+    @Composable
+    fun listRow(playlistId: String, listName: String) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { addAll(playlistId, listName) }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = listName,
+                    color = MhTextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${TubePlaylistStore.videoCount(playlistId)} videos",
+                    color = MhTextSecondary,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MhCard)
+                .padding(vertical = 8.dp),
+        ) {
+            Text(
+                text = "Add to playlist",
+                color = MhTextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            Text(
+                text = songs.size.toString() +
+                    if (songs.size == 1) " song selected" else " songs selected",
+                color = MhTextSecondary,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            listRow(TubePlaylistStore.WATCH_LATER_ID, "Watch Later")
+            if (lists.isEmpty()) {
+                Text(
+                    text = "No playlists yet — create one below.",
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            } else {
+                LazyColumn(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                ) {
+                    items(lists, key = { it.playlistId }) { list ->
+                        listRow(list.playlistId, list.name)
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            if (TubePlaylistStore.isFull()) {
+                Text(
+                    text = "You have 50 playlists — delete one to make a new list.",
+                    color = MhTextSecondary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            TubeNewPlaylistRow(
+                name = name,
+                onNameChange = { name = it },
+                canCreate = !TubePlaylistStore.isFull(),
+                onCreate = {
+                    val made = TubePlaylistStore.create(name)
+                    if (made != null) {
+                        name = ""
+                        addAll(made.playlistId, made.name)
                     }
                 },
             )

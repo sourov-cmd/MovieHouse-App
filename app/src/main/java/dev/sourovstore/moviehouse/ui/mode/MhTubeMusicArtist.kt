@@ -10,7 +10,10 @@ import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.rounded.AddToQueue
+import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material3.Icon
 
 import androidx.compose.foundation.background
@@ -57,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeMusicQueueEdit
 import dev.sourovstore.moviehouse.data.TubeMusicAlbumCard
 import dev.sourovstore.moviehouse.data.TubeMusicAlbumPage
 import dev.sourovstore.moviehouse.data.TubeMusicArtistPage
@@ -606,6 +610,10 @@ fun TubeMusicAlbumScreen(
     var selectedIds by remember(browseId) {
         mutableStateOf<Set<String>?>(null)
     }
+    // The picked songs standing in the Add to playlist sheet.
+    var savePicked by remember(browseId) {
+        mutableStateOf<List<TubeSong>?>(null)
+    }
     val audioControl = remember(browseId) { TubeAudioControl() }
     val scope = rememberCoroutineScope()
     BackHandler(enabled = selectedIds != null) { selectedIds = null }
@@ -1029,8 +1037,10 @@ fun TubeMusicAlbumScreen(
             }
         }
 
-        // Flow's floating selection toolbar: count + Download for
-        // the picked songs only, inverse colours over the list.
+        // Flow's floating selection toolbar: count, then Play next,
+        // Add to queue, Add to playlist, Download for the picked
+        // songs only, inverse colours over the list. An album offers
+        // no Remove/Unlike (Flow shows those only on own/liked).
         val pickedSongs = songs.filter {
             selectedIds?.contains(it.videoId) == true
         }
@@ -1052,6 +1062,63 @@ fun TubeMusicAlbumScreen(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
+                IconButton(
+                    onClick = {
+                        val list = pickedSongs
+                        selectedIds = null
+                        queueSongs = TubeMusicQueueEdit.playNextAll(
+                            queueSongs, currentSong?.videoId, list,
+                        )
+                        // Nothing playing: the picked list starts, as
+                        // the single-song Play next does here.
+                        if (currentSong == null) {
+                            currentSong = queueSongs.firstOrNull()
+                        }
+                        Toast.makeText(
+                            toolbarContext,
+                            "Playing next",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                ) {
+                    Icon(
+                        Icons.Rounded.QueuePlayNext,
+                        contentDescription = "Play next",
+                        tint = MhBg,
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        val list = pickedSongs
+                        selectedIds = null
+                        queueSongs = TubeMusicQueueEdit.addAllToQueue(
+                            queueSongs, currentSong?.videoId, list,
+                        )
+                        if (currentSong == null) {
+                            currentSong = queueSongs.firstOrNull()
+                        }
+                        Toast.makeText(
+                            toolbarContext,
+                            "Added to queue",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                ) {
+                    Icon(
+                        Icons.Rounded.AddToQueue,
+                        contentDescription = "Add to queue",
+                        tint = MhBg,
+                    )
+                }
+                IconButton(
+                    onClick = { savePicked = pickedSongs },
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.PlaylistAdd,
+                        contentDescription = "Add to playlist",
+                        tint = MhBg,
+                    )
+                }
                 IconButton(
                     onClick = {
                         val list = pickedSongs
@@ -1107,6 +1174,15 @@ fun TubeMusicAlbumScreen(
             control = audioControl,
             queueSongs = queueSongs,
             onSongChange = { currentSong = it },
+        )
+    }
+    savePicked?.let { picked ->
+        TubeSaveSongsSheet(
+            songs = picked,
+            onDismiss = {
+                savePicked = null
+                selectedIds = null
+            },
         )
     }
 }
