@@ -136,3 +136,45 @@ private fun Color.movedUntilReadableOn(surface: Color, minRatio: Float): Color {
 
 private const val TUBE_ACCENT_SAMPLE_PX = 64
 private val tubeArtworkAccents = LruCache<String, Color>(256)
+
+/**
+ * Flow's sheet tint from the artwork: hue and chroma from the cover,
+ * tones fixed (dark: container 16, raised 26, content 92, accent 80;
+ * light: 92, 84, 20, 40), content and accent moved until they clear
+ * 4.5:1 on the container. Theme container colours while the cover
+ * colour is unknown or there is no artwork.
+ */
+@Immutable
+internal data class TubeArtworkTint(
+    val container: Color,
+    val onContainer: Color,
+    val accent: Color,
+    val raised: Color,
+)
+
+@Composable
+internal fun rememberTubeArtworkTint(thumbnailUrl: String?): TubeArtworkTint {
+    val seed = rememberTubeArtworkAccent(thumbnailUrl)
+    val scheme = MaterialTheme.colorScheme
+    return remember(seed, scheme) {
+        if (seed == null) {
+            TubeArtworkTint(
+                container = scheme.surfaceContainerHigh,
+                onContainer = scheme.onSurface,
+                accent = scheme.primary,
+                raised = scheme.surfaceContainerHighest,
+            )
+        } else {
+            val dark = scheme.surface.tone() < 50.0
+            val container = seed.atTone(if (dark) 16.0 else 92.0)
+            TubeArtworkTint(
+                container = container,
+                onContainer = seed.atTone(if (dark) 92.0 else 20.0)
+                    .movedUntilReadableOn(container, 4.5f),
+                accent = seed.atTone(if (dark) 80.0 else 40.0)
+                    .movedUntilReadableOn(container, 4.5f),
+                raised = seed.atTone(if (dark) 26.0 else 84.0),
+            )
+        }
+    }
+}

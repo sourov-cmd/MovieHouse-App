@@ -51,8 +51,14 @@ import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.text.ClickableText
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -136,6 +142,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
@@ -190,7 +197,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -2197,6 +2208,7 @@ fun TubeWatchScreen(
             },
             chapters = chapters,
             positionMs = positionMs,
+            artworkUrl = playback?.thumbnailUrl,
             title = playback?.title?.ifBlank { titleHint } ?: titleHint,
             inFullscreenPanel = fullscreen && !inPane,
             inPane = inPane,
@@ -9450,6 +9462,7 @@ private fun TubeTranscriptSheet(
     onTrackSelected: (TubeCaptionTrack) -> Unit,
     chapters: List<TubeChapter>,
     positionMs: Long,
+    artworkUrl: String? = null,
     title: String,
     inFullscreenPanel: Boolean,
     inPane: Boolean = false,
@@ -9461,6 +9474,24 @@ private fun TubeTranscriptSheet(
     var query by remember { mutableStateOf("") }
     var following by remember(cues) { mutableStateOf(true) }
     val listState = rememberLazyListState()
+    val tint = rememberTubeArtworkTint(artworkUrl)
+    // Flow's timestamp slot: as wide as the longest stamp (the last
+    // line's) plus its 8dp sides and the 10dp gap, as tall as the
+    // stamp plus 3dp top and bottom, so every line starts alike and
+    // a wrapped line uses the full width under the stamp.
+    val stampMeasurer = rememberTextMeasurer()
+    val stampDensity = LocalDensity.current
+    val stampSlot = remember(cues, stampDensity) {
+        val longest = cues.lastOrNull()?.startMs ?: 0L
+        val measured = stampMeasurer.measure(
+            fmtTime(longest),
+            TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+        ).size
+        with(stampDensity) {
+            (measured.width + (8.dp * 2 + 10.dp).toPx()).toSp() to
+                (measured.height + 3.dp.toPx() * 2).toSp()
+        }
+    }
     // Rows: a chapter heading (String) or a spoken line, a heading
     // only where a line of that chapter actually stands, so a
     // search never leaves one over somebody else's lines (Flow).
@@ -9838,8 +9869,73 @@ private fun TubeTranscriptSheet(
                                     is TubeLyricLine -> {
                                         val active =
                                             item.startMs == activeStartMs
-                                        Row(
-                                            Modifier
+                                        val label = fmtTime(item.startMs)
+                                        val lineText = remember(label, item.text) {
+                                            buildAnnotatedString {
+                                                appendInlineContent(
+                                                    "timestamp",
+                                                    "$label ",
+                                                )
+                                                append(item.text)
+                                            }
+                                        }
+                                        Text(
+                                            text = lineText,
+                                            inlineContent = mapOf(
+                                                "timestamp" to
+                                                    InlineTextContent(
+                                                        Placeholder(
+                                                            width = stampSlot.first,
+                                                            height = stampSlot.second,
+                                                            placeholderVerticalAlign =
+                                                                PlaceholderVerticalAlign.TextCenter,
+                                                        ),
+                                                    ) { stamp ->
+                                                        Box(
+                                                            Modifier.fillMaxSize(),
+                                                            contentAlignment =
+                                                                Alignment.CenterStart,
+                                                        ) {
+                                                            Box(
+                                                                Modifier
+                                                                    .clip(RoundedCornerShape(50))
+                                                                    .background(
+                                                                        if (active) tint.accent
+                                                                        else tint.container,
+                                                                    )
+                                                                    .padding(
+                                                                        horizontal = 8.dp,
+                                                                        vertical = 3.dp,
+                                                                    ),
+                                                            ) {
+                                                                Text(
+                                                                    text = stamp.trim(),
+                                                                    color = if (active) {
+                                                                        tint.container
+                                                                    } else {
+                                                                        tint.onContainer
+                                                                    },
+                                                                    fontSize = 11.sp,
+                                                                    fontWeight =
+                                                                        FontWeight.Medium,
+                                                                    maxLines = 1,
+                                                                )
+                                                            }
+                                                        }
+                                                    },
+                                            ),
+                                            color = if (active) {
+                                                MhTextPrimary
+                                            } else {
+                                                MhTextSecondary
+                                            },
+                                            fontSize = 16.sp,
+                                            fontWeight = if (active) {
+                                                FontWeight.SemiBold
+                                            } else {
+                                                FontWeight.Normal
+                                            },
+                                            modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clickable {
                                                     onSeekMs(item.startMs)
@@ -9848,82 +9944,42 @@ private fun TubeTranscriptSheet(
                                                     horizontal = 16.dp,
                                                     vertical = 12.dp,
                                                 ),
-                                        ) {
-                                            Box(
-                                                Modifier
-                                                    .clip(
-                                                        RoundedCornerShape(50),
-                                                    )
-                                                    .background(
-                                                        if (active) {
-                                                            MhTubeAccent
-                                                        } else MhCard,
-                                                    )
-                                                    .padding(
-                                                        horizontal = 8.dp,
-                                                        vertical = 3.dp,
-                                                    ),
-                                            ) {
-                                                Text(
-                                                    text = fmtTime(
-                                                        item.startMs,
-                                                    ),
-                                                    color = if (active) {
-                                                        Color.White
-                                                    } else {
-                                                        MhTextSecondary
-                                                    },
-                                                    fontSize = 11.sp,
-                                                    fontWeight =
-                                                        FontWeight.Medium,
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                            Spacer(Modifier.width(10.dp))
-                                            Text(
-                                                text = item.text,
-                                                color = if (active) {
-                                                    MhTextPrimary
-                                                } else {
-                                                    MhTextSecondary
-                                                },
-                                                fontSize = 16.sp,
-                                                fontWeight = if (active) {
-                                                    FontWeight.SemiBold
-                                                } else {
-                                                    FontWeight.Normal
-                                                },
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        }
+                                        )
                                     }
                                 }
                             }
                         }
                     }
-                    if (!following && query.isBlank() &&
-                        activeStartMs != null
+                    AnimatedVisibility(
+                        visible = !following && query.isBlank() &&
+                            activeStartMs != null,
+                        enter = fadeIn() + slideInVertically { it },
+                        exit = fadeOut() + slideOutVertically { it },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 12.dp),
                     ) {
-                        Row(
-                            Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 12.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(MhTubeAccent)
-                                .clickable { following = true }
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        FilledTonalButton(
+                            onClick = { following = true },
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = tint.accent,
+                                contentColor = tint.container,
+                            ),
+                            contentPadding =
+                                androidx.compose.foundation.layout
+                                    .PaddingValues(
+                                        horizontal = 16.dp,
+                                        vertical = 8.dp,
+                                    ),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Sync,
                                 contentDescription = null,
-                                tint = Color.White,
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = "Sync to video",
-                                color = Color.White,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
                             )
