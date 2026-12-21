@@ -1211,6 +1211,24 @@ fun TubeSettingsScreen(
                     selected = TubeSettingsStore.miniLongPress,
                     onPick = { TubeSettingsStore.setMiniLongPress(it) },
                 )
+                TubeSettingsChoiceRow(
+                    title = "Queue swipe left",
+                    body = "What swiping a queue row towards the " +
+                        "left does.",
+                    options = TubeSettingsStore.QUEUE_SWIPE_OPTIONS,
+                    selected = TubeSettingsStore.queueSwipeLeft,
+                    onPick = { TubeSettingsStore.setQueueSwipeLeft(it) },
+                )
+                TubeSettingsChoiceRow(
+                    title = "Queue swipe right",
+                    body = "What swiping a queue row towards the " +
+                        "right does.",
+                    options = TubeSettingsStore.QUEUE_SWIPE_OPTIONS,
+                    selected = TubeSettingsStore.queueSwipeRight,
+                    onPick = {
+                        TubeSettingsStore.setQueueSwipeRight(it)
+                    },
+                )
                 TubeSettingsSwitchRow(
                     title = "Mini player skip controls",
                     body = "Skip back and forward 10 seconds along the foot " +

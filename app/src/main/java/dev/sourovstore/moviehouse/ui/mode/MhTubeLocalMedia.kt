@@ -56,6 +56,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
@@ -121,6 +122,7 @@ import androidx.core.content.ContextCompat
 import coil3.compose.AsyncImage
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRedDark
@@ -1677,37 +1679,42 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                                     ),
                                     label = "localQueueRowLift",
                                 )
+                            val applyQueueSwipe: (String) -> Boolean =
+                                { action ->
+                                    if (index in localQueue.indices) {
+                                        val rest = localQueue
+                                            .filterIndexed { at, _ ->
+                                                at != index
+                                            }
+                                        localQueue = when (action) {
+                                            TubeSettingsStore
+                                                .QUEUE_SWIPE_PLAY_NEXT ->
+                                                listOf(queued) + rest
+                                            TubeSettingsStore
+                                                .QUEUE_SWIPE_MOVE_TO_END ->
+                                                rest + queued
+                                            else -> rest
+                                        }
+                                    }
+                                    action == TubeSettingsStore
+                                        .QUEUE_SWIPE_REMOVE
+                                }
                             val queueSwipeState =
                                 rememberSwipeToDismissBoxState(
                                     confirmValueChange = { value ->
                                         when (value) {
                                             SwipeToDismissBoxValue
-                                                .EndToStart -> {
-                                                if (index > 0 &&
-                                                    index <
-                                                    localQueue.size
-                                                ) {
-                                                    localQueue =
-                                                        listOf(queued) +
-                                                            localQueue
-                                                                .filterIndexed {
-                                                                    at, _ ->
-                                                                    at !=
-                                                                        index
-                                                                }
-                                                }
-                                                false
-                                            }
+                                                .EndToStart ->
+                                                applyQueueSwipe(
+                                                    TubeSettingsStore
+                                                        .queueSwipeLeft,
+                                                )
                                             SwipeToDismissBoxValue
-                                                .StartToEnd -> {
-                                                localQueue =
-                                                    localQueue
-                                                        .filterIndexed {
-                                                            at, _ ->
-                                                            at != index
-                                                        }
-                                                true
-                                            }
+                                                .StartToEnd ->
+                                                applyQueueSwipe(
+                                                    TubeSettingsStore
+                                                        .queueSwipeRight,
+                                                )
                                             else -> false
                                         }
                                     },
@@ -1720,14 +1727,26 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                                             .dismissDirection ==
                                             SwipeToDismissBoxValue
                                                 .EndToStart
+                                    val shownQueueAction =
+                                        if (towardsLeft) {
+                                            TubeSettingsStore
+                                                .queueSwipeLeft
+                                        } else {
+                                            TubeSettingsStore
+                                                .queueSwipeRight
+                                        }
                                     Box(
                                         Modifier
                                             .fillMaxSize()
                                             .background(
-                                                if (towardsLeft) {
-                                                    MhTubeAccent
-                                                } else {
-                                                    MhRedDark
+                                                when (shownQueueAction) {
+                                                    TubeSettingsStore
+                                                        .QUEUE_SWIPE_REMOVE ->
+                                                        MhRedDark
+                                                    TubeSettingsStore
+                                                        .QUEUE_SWIPE_MOVE_TO_END ->
+                                                        MhSurface
+                                                    else -> MhTubeAccent
                                                 },
                                             )
                                             .padding(
@@ -1741,19 +1760,29 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                                             },
                                     ) {
                                         Icon(
-                                            if (towardsLeft) {
-                                                Icons.AutoMirrored
+                                            when (shownQueueAction) {
+                                                TubeSettingsStore
+                                                    .QUEUE_SWIPE_REMOVE ->
+                                                    Icons.Outlined
+                                                        .PlaylistRemove
+                                                TubeSettingsStore
+                                                    .QUEUE_SWIPE_MOVE_TO_END ->
+                                                    Icons.AutoMirrored
+                                                        .Outlined
+                                                        .QueueMusic
+                                                else -> Icons.AutoMirrored
                                                     .Outlined
                                                     .PlaylistPlay
-                                            } else {
-                                                Icons.Outlined
-                                                    .PlaylistRemove
                                             },
                                             contentDescription =
-                                                if (towardsLeft) {
-                                                    "Play next"
-                                                } else {
+                                                if (
+                                                    shownQueueAction ==
+                                                    TubeSettingsStore
+                                                        .QUEUE_SWIPE_REMOVE
+                                                ) {
                                                     "Remove from queue"
+                                                } else {
+                                                    shownQueueAction
                                                 },
                                             tint = Color.White,
                                         )

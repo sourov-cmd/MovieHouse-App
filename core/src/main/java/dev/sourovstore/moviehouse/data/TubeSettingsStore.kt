@@ -205,6 +205,10 @@ object TubeSettingsStore {
     private val _miniBarButtons =
         mutableStateOf(listOf("PLAY_PAUSE", "NEXT"))
     private val _miniCoverTap = mutableStateOf(MINI_COVER_TAP_OPEN)
+    private val _queueSwipeLeft =
+        mutableStateOf(QUEUE_SWIPE_PLAY_NEXT)
+    private val _queueSwipeRight =
+        mutableStateOf(QUEUE_SWIPE_REMOVE)
     private val _miniLongPress = mutableStateOf(MINI_LONG_PRESS_NOTHING)
     private val _miniBarProgress = mutableStateOf(MINI_PROGRESS_NONE)
     private val _showHistoryShelf = mutableStateOf(true)
@@ -564,6 +568,11 @@ object TubeSettingsStore {
 
     /** What a tap on the music mini player's cover does (Flow). */
     val miniCoverTap: String get() = _miniCoverTap.value
+
+    /** Queue row swipes (Flow defaults: left Play next, right
+     * Remove). */
+    val queueSwipeLeft: String get() = _queueSwipeLeft.value
+    val queueSwipeRight: String get() = _queueSwipeRight.value
 
     /** What holding the music mini player does (Flow). */
     val miniLongPress: String get() = _miniLongPress.value
@@ -1102,6 +1111,14 @@ object TubeSettingsStore {
         _miniCoverTap.value = sp.getString(K_MINI_COVER_TAP, null)
             ?.takeIf { it in MINI_COVER_TAP_OPTIONS }
             ?: MINI_COVER_TAP_OPEN
+        _queueSwipeLeft.value =
+            sp.getString(K_QUEUE_SWIPE_LEFT, null)
+                ?.takeIf { it in QUEUE_SWIPE_OPTIONS }
+                ?: QUEUE_SWIPE_PLAY_NEXT
+        _queueSwipeRight.value =
+            sp.getString(K_QUEUE_SWIPE_RIGHT, null)
+                ?.takeIf { it in QUEUE_SWIPE_OPTIONS }
+                ?: QUEUE_SWIPE_REMOVE
         _miniLongPress.value = sp.getString(K_MINI_LONG_PRESS, null)
             ?.takeIf { it in MINI_LONG_PRESS_OPTIONS }
             ?: MINI_LONG_PRESS_NOTHING
@@ -1875,6 +1892,22 @@ object TubeSettingsStore {
             sp.edit().putString(
                 K_MINI_BAR_BUTTONS, kept.joinToString(","),
             ).apply()
+        }
+    }
+
+    fun setQueueSwipeLeft(action: String) {
+        if (action !in QUEUE_SWIPE_OPTIONS) return
+        _queueSwipeLeft.value = action
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_QUEUE_SWIPE_LEFT, action).apply()
+        }
+    }
+
+    fun setQueueSwipeRight(action: String) {
+        if (action !in QUEUE_SWIPE_OPTIONS) return
+        _queueSwipeRight.value = action
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_QUEUE_SWIPE_RIGHT, action).apply()
         }
     }
 
@@ -2694,6 +2727,8 @@ object TubeSettingsStore {
         "preferred_subtitle_language"
     private const val K_MINI_BAR_BUTTONS = "mini_bar_buttons"
     private const val K_MINI_COVER_TAP = "mini_cover_tap"
+    private const val K_QUEUE_SWIPE_LEFT = "queue_swipe_left"
+    private const val K_QUEUE_SWIPE_RIGHT = "queue_swipe_right"
     private const val K_MINI_LONG_PRESS = "mini_long_press"
     private const val K_MINI_BAR_PROGRESS = "mini_bar_progress"
 
@@ -2705,6 +2740,14 @@ object TubeSettingsStore {
     val MINI_PROGRESS_OPTIONS = listOf(
         MINI_PROGRESS_NONE, MINI_PROGRESS_FILL, MINI_PROGRESS_EDGE,
         MINI_PROGRESS_LINE, MINI_PROGRESS_WAVY,
+    )
+
+    const val QUEUE_SWIPE_PLAY_NEXT = "Play next"
+    const val QUEUE_SWIPE_MOVE_TO_END = "Move to end"
+    const val QUEUE_SWIPE_REMOVE = "Remove"
+    val QUEUE_SWIPE_OPTIONS = listOf(
+        QUEUE_SWIPE_PLAY_NEXT, QUEUE_SWIPE_MOVE_TO_END,
+        QUEUE_SWIPE_REMOVE,
     )
 
     const val MINI_COVER_TAP_OPEN = "Open player"
