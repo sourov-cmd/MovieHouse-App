@@ -61,6 +61,7 @@ import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.data.TubeTakeoutLikes
 import dev.sourovstore.moviehouse.data.TubeRecentSearchStore
 import dev.sourovstore.moviehouse.data.TubeTakeoutHtml
+import dev.sourovstore.moviehouse.data.TubeTakeoutArchive
 import dev.sourovstore.moviehouse.data.TubeLibreTubePlaylists
 import dev.sourovstore.moviehouse.data.TubeNewPipeHistory
 import dev.sourovstore.moviehouse.data.TubeNewPipePlaylists
@@ -333,6 +334,149 @@ fun TubeBackupPage() {
             )
         }
     }
+
+    val takeoutArchivePicker =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenMultipleDocuments(),
+        ) { uris ->
+            if (uris.isEmpty()) return@rememberLauncherForActivityResult
+            busy = true
+            scope.launch {
+                val parts = withContext(Dispatchers.IO) {
+                    val archives = uris.mapNotNull { uri ->
+                        runCatching {
+                            context.contentResolver.openInputStream(uri)
+                                ?.use { it.readBytes() }
+                        }.getOrNull()
+                    }
+                    val found = TubeTakeoutArchive.decode(
+                        archives,
+                        System.currentTimeMillis(),
+                    ) ?: return@withContext null
+                    val out = mutableListOf<String>()
+                    if (found.subscriptions.isNotEmpty()) {
+                        val added = TubeFollowStore.merge(
+                            found.subscriptions,
+                        )
+                        if (added > 0) {
+                            out += added.toString() +
+                                " subscriptions"
+                        }
+                    }
+                    if (found.history.isNotEmpty()) {
+                        val added = TubeHistoryStore.merge(
+                            found.history,
+                        )
+                        if (added > 0) {
+                            out += added.toString() +
+                                " history entries"
+                        }
+                    }
+                    if (found.searches.isNotEmpty()) {
+                        val added = TubeRecentSearchStore.merge(
+                            found.searches,
+                        )
+                        if (added > 0) {
+                            out += added.toString() + " searches"
+                        }
+                    }
+                    var lists = 0
+                    var videos = 0
+                    for (list in found.playlists) {
+                        val listId = if (list.watchLater) {
+                            TubePlaylistStore.WATCH_LATER_ID
+                        } else {
+                            TubePlaylistStore.create(list.name)
+                                ?.playlistId
+                        } ?: break
+                        val now = System.currentTimeMillis()
+                        val added = TubePlaylistStore.mergeItems(
+                            list.videoIds.mapIndexed { index, id ->
+                                TubeLocalPlaylistItem(
+                                    playlistId = listId,
+                                    videoId = id,
+                                    title = "Untitled video",
+                                    channelName = "",
+                                    thumbnailUrl =
+                                        "https://i.ytimg.com/vi/" +
+                                            id + "/hqdefault.jpg",
+                                    addedAt = now + index,
+                                )
+                            },
+                        )
+                        if (added > 0) {
+                            lists++
+                            videos += added
+                        }
+                    }
+                    if (lists > 0) {
+                        out += lists.toString() + " playlists (" +
+                            videos + " videos)"
+                    }
+                    if (found.likes.isNotEmpty()) {
+                        val videoLikes =
+                            found.likes.filterNot { it.isMusic }
+                        val musicLikes =
+                            found.likes.filter { it.isMusic }
+                        val added = TubePlaylistStore.mergeItems(
+                            videoLikes.map { like ->
+                                TubeLocalPlaylistItem(
+                                    playlistId =
+                                        TubePlaylistStore
+                                            .LIKED_VIDEOS_ID,
+                                    videoId = like.videoId,
+                                    title = like.title,
+                                    channelName = like.channelName,
+                                    thumbnailUrl =
+                                        "https://i.ytimg.com/vi/" +
+                                            like.videoId +
+                                            "/hqdefault.jpg",
+                                    addedAt = like.likedAt,
+                                )
+                            },
+                        ) + TubeMusicSaveStore.mergeLiked(
+                            musicLikes.map { like ->
+                                TubeLikedSong(
+                                    song = TubeSong(
+                                        videoId = like.videoId,
+                                        title = like.title,
+                                        artist = like.channelName,
+                                        album = null,
+                                        thumbnailUrl =
+                                            "https://i.ytimg.com/vi/" +
+                                                like.videoId +
+                                                "/hqdefault.jpg",
+                                        durationText = null,
+                                    ),
+                                    likedAt = like.likedAt,
+                                )
+                            },
+                        )
+                        if (added > 0) {
+                            out += added.toString() + " likes"
+                        }
+                    }
+                    out
+                }
+                busy = false
+                say(
+                    when {
+                        parts == null ->
+                            "No subscriptions, history, " +
+                                "playlists or likes found in " +
+                                "those files. Pick every ZIP " +
+                                "of the Google Takeout export. " +
+                                "Nothing changed."
+                        parts.isEmpty() ->
+                            "That Takeout export is already " +
+                                "here. Nothing changed."
+                        else -> "Imported from Google " +
+                            "Takeout: " +
+                            parts.joinToString(", ") + "."
+                    },
+                )
+            }
+        }
 
     val youTubeSubsPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -1289,6 +1433,22 @@ fun TubeBackupPage() {
                     )
                 }
                 BackupGroup("YouTube and Google Takeout")
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import from Google Takeout",
+                    body = "Subscriptions, history, searches, " +
+                        "playlists and likes from Google " +
+                        "Takeout. Pick every ZIP of the export.",
+                    enabled = !busy,
+                ) {
+                    takeoutArchivePicker.launch(
+                        arrayOf(
+                            "application/zip",
+                            "application/octet-stream",
+                            "*/*",
+                        ),
+                    )
+                }
                 BackupRow(
                     icon = Icons.Outlined.FileDownload,
                     title = "Import from YouTube",
