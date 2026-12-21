@@ -65,6 +65,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
@@ -357,6 +359,13 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
             android.content.Context.MODE_PRIVATE,
         )
     }
+    var localRepeat by remember {
+        mutableStateOf(
+            localPrefs.getString("local_repeat", "OFF")
+                ?: "OFF",
+        )
+    }
+    var playNonce by remember { mutableStateOf(0) }
     // Flow videosAsGrid: null follows the window (list on a phone,
     // grid on wider); the top-bar toggle writes the choice.
     var videosAsGridPref by remember {
@@ -1582,6 +1591,46 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                             )
                         }
                     }
+                    FilledTonalIconButton(
+                        onClick = {
+                            localRepeat = when (localRepeat) {
+                                "OFF" -> "ALL"
+                                "ALL" -> "ONE"
+                                else -> "OFF"
+                            }
+                            localPrefs.edit()
+                                .putString(
+                                    "local_repeat",
+                                    localRepeat,
+                                ).apply()
+                        },
+                        modifier = Modifier.size(
+                            width = 52.dp,
+                            height = 42.dp,
+                        ),
+                        shape = RoundedCornerShape(
+                            topStart = 6.dp,
+                            bottomStart = 6.dp,
+                            topEnd = 21.dp,
+                            bottomEnd = 21.dp,
+                        ),
+                    ) {
+                        Icon(
+                            if (localRepeat == "ONE") {
+                                Icons.Filled.RepeatOne
+                            } else {
+                                Icons.Filled.Repeat
+                            },
+                            contentDescription = "Repeat " +
+                                localRepeat.lowercase(),
+                            tint = if (localRepeat == "OFF") {
+                                MhTextSecondary
+                            } else {
+                                MhTubeAccent
+                            },
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                     if (localQueue.isNotEmpty()) {
                         Text(
                             text = "Clear",
@@ -2019,12 +2068,25 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
             onProgress = { markFraction(file, it) },
             onClose = { playing = null },
             onEnded = {
-                val next = localQueue.firstOrNull()
-                if (next != null) {
-                    localQueue = localQueue.drop(1)
-                    openLocal(next)
+                if (localRepeat == "ALL") {
+                    val next = localQueue.firstOrNull()
+                    if (next != null) {
+                        localQueue =
+                            localQueue.drop(1) + file
+                        openLocal(next)
+                    } else {
+                        playNonce += 1
+                    }
+                } else {
+                    val next = localQueue.firstOrNull()
+                    if (next != null) {
+                        localQueue = localQueue.drop(1)
+                        openLocal(next)
+                    }
                 }
             },
+            repeatOne = localRepeat == "ONE",
+            restartNonce = playNonce,
             upNextTitle = localQueue.firstOrNull()?.title,
             onSkipNext = {
                 val next = localQueue.firstOrNull()
@@ -2359,13 +2421,15 @@ private fun TubeLocalPlayer(
     onProgress: (Float) -> Unit = {},
     onClose: () -> Unit,
     onEnded: () -> Unit = {},
+    repeatOne: Boolean = false,
+    restartNonce: Int = 0,
     upNextTitle: String? = null,
     onSkipNext: () -> Unit = {},
     previousTitle: String? = null,
     onSkipPrevious: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val player = remember(file.uri) {
+    val player = remember(file.uri, restartNonce) {
         androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
             .apply {
                 setMediaItem(
@@ -2382,6 +2446,13 @@ private fun TubeLocalPlayer(
                 prepare()
                 playWhenReady = true
             }
+    }
+    LaunchedEffect(player, repeatOne) {
+        player.repeatMode = if (repeatOne) {
+            androidx.media3.common.Player.REPEAT_MODE_ONE
+        } else {
+            androidx.media3.common.Player.REPEAT_MODE_OFF
+        }
     }
     DisposableEffect(player) {
         val listener = object :
