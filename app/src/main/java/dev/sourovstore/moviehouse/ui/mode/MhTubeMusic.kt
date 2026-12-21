@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -105,6 +106,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposePath
+import androidx.graphics.shapes.CornerRounding
+import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.toPath
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -1509,9 +1514,7 @@ fun TubeMusicScreen(
                                         ) { artist ->
                                             TubeMusicCollectionCard(
                                                 title = artist.name,
-                                                subtitle =
-                                                    artist.subscriberText
-                                                        ?: "",
+                                                subtitle = "",
                                                 thumbnailUrl =
                                                     artist.thumbnailUrl,
                                                 round = true,
@@ -2762,6 +2765,26 @@ internal fun TubeMusicSectionHeaderWithSeeAll(
  * artwork to title, title one line, subtitle one line under it.
  */
 @Composable
+/** Flow's artist portrait wears Material's 9-sided cookie shape
+ *  (flowArtistShape). Our material3 does not publish MaterialShapes,
+ *  so the same shape is built with the graphics-shapes library at
+ *  the published cookie measures, normalised to the unit square. */
+private val tubeArtistCookiePolygon: RoundedPolygon by lazy {
+    RoundedPolygon.star(
+        numVerticesPerRadius = 9,
+        innerRadius = 0.8f,
+        rounding = CornerRounding(radius = 0.5f, smoothing = 1f),
+    ).normalized()
+}
+
+private fun tubeArtistCookieShape() = GenericShape { size, _ ->
+    val path = tubeArtistCookiePolygon.toPath()
+    path.transform(
+        android.graphics.Matrix().apply { setScale(size.width, size.height) },
+    )
+    addPath(path.asComposePath())
+}
+
 private fun TubeMusicCollectionCard(
     title: String,
     subtitle: String,
@@ -2784,7 +2807,11 @@ private fun TubeMusicCollectionCard(
             Modifier
                 .size(artSize)
                 .clip(
-                    if (round) CircleShape else RoundedCornerShape(16.dp),
+                    if (round) {
+                        tubeArtistCookieShape()
+                    } else {
+                        RoundedCornerShape(16.dp)
+                    },
                 )
                 .background(MhCard),
         ) {
