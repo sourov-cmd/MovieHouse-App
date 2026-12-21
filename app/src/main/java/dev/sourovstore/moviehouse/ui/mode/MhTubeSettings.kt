@@ -245,6 +245,7 @@ private enum class TubeSettingsPage(val title: String) {
     NETWORK("Network"),
     WELLBEING("Wellbeing"),
     SECURITY("Security"),
+    BACKUP("Backup & restore"),
     ABOUT("About MH Tube"),
     CRASH("Crash report"),
 }
@@ -563,6 +564,15 @@ fun TubeSettingsScreen(
                                 icon = Icons.Outlined.Download,
                                 shape = shape,
                                 onTap = { pageName = TubeSettingsPage.DOWNLOADS.name },
+                            )
+                        },
+                        TubeSettingsIndexRow("backup restore export import automatic schedule folder") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Backup & restore",
+                                body = "Export, import and automatic backups",
+                                icon = Icons.Outlined.CloudUpload,
+                                shape = shape,
+                                onTap = { pageName = TubeSettingsPage.BACKUP.name },
                             )
                         },
                         TubeSettingsIndexRow("sync devices library history profile another device") { shape ->
@@ -1684,6 +1694,10 @@ fun TubeSettingsScreen(
 
             TubeSettingsPage.WELLBEING -> {
                 TubeWellbeingPage()
+            }
+
+            TubeSettingsPage.BACKUP -> {
+                TubeBackupPage()
             }
 
             TubeSettingsPage.SECURITY -> {

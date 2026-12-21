@@ -1,0 +1,462 @@
+package dev.sourovstore.moviehouse.ui.mode
+
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.sourovstore.moviehouse.data.TubeAutoBackup
+import dev.sourovstore.moviehouse.data.TubeBackup
+import dev.sourovstore.moviehouse.ui.theme.MhCard
+import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
+import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * MH TUBE — BACKUP & RESTORE PAGE (Flow's page, own code)
+ * =============================================================================
+ * Three tabs in a connected group under the header, as Flow's page
+ * stands: Export, Import, Automatic. The rows this page shows are
+ * the ones our own file can honour today — the app-data backup
+ * (subscriptions, history, playlists, settings and the rest of the
+ * Tube stores, secrets never included). Flow's other kinds (master
+ * ZIP, engine profiles, other apps' formats) are named gaps in the
+ * checkpoint, never dead rows here. A restore asks first, then the
+ * stores reload at once. Automatic writes the same file into a
+ * picked folder on the chosen rhythm, replacing the previous one.
+ */
+
+private val BackupAccent = Color(0xFFE50914)
+
+private enum class BackupTab(val label: String, val icon: ImageVector) {
+    EXPORT("Export", Icons.Outlined.FileUpload),
+    IMPORT("Import", Icons.Outlined.FileDownload),
+    AUTOMATIC("Automatic", Icons.Outlined.Schedule),
+}
+
+@Composable
+fun TubeBackupPage() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tab by remember { mutableStateOf(BackupTab.EXPORT) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var pendingRestore by remember {
+        mutableStateOf<Map<String, Map<String, Any>>?>(null)
+    }
+    var tick by remember { mutableIntStateOf(0) }
+
+    fun say(text: String) {
+        message = text
+        Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    }
+
+    val exportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val now = System.currentTimeMillis()
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(
+                            TubeBackup.encode(TubeBackup.snapshot(context), now)
+                                .toByteArray(Charsets.UTF_8),
+                        )
+                    } ?: error("no stream")
+                }.isSuccess
+            }
+            busy = false
+            say(
+                if (ok) {
+                    "Backup saved. Passwords and keys were not included."
+                } else {
+                    "The backup could not be saved. Try again."
+                },
+            )
+        }
+    }
+
+    val importPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val decoded = withContext(Dispatchers.IO) {
+                val text = runCatching {
+                    context.contentResolver.openInputStream(uri)
+                        ?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()
+                text?.let { TubeBackup.decode(it) }
+            }
+            busy = false
+            if (decoded == null) {
+                say("That file is not an MH Tube backup.")
+            } else {
+                pendingRestore = decoded
+            }
+        }
+    }
+
+    val folderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            TubeAutoBackup.onFolderPicked(context, uri)
+            tick++
+        }
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        // Connected tab group, 8dp under the header, as Flow's.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(MhCard)
+                .padding(4.dp),
+        ) {
+            BackupTab.entries.forEach { entry ->
+                val selected = entry == tab
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(
+                            if (selected) BackupAccent else Color.Transparent,
+                        )
+                        .clickable { tab = entry }
+                        .padding(vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Spacer(Modifier.weight(1f))
+                    Icon(
+                        entry.icon,
+                        contentDescription = null,
+                        tint = if (selected) Color.White else MhTextSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        entry.label,
+                        color = if (selected) Color.White else MhTextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = if (selected) {
+                            FontWeight.Bold
+                        } else {
+                            FontWeight.Normal
+                        },
+                    )
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (busy) {
+            Text(
+                "Working. You can leave this screen.",
+                color = MhTextSecondary,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+        }
+        message?.let {
+            Text(
+                it,
+                color = MhTextSecondary,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+        }
+
+        when (tab) {
+            BackupTab.EXPORT -> {
+                BackupGroup("Full backup")
+                BackupRow(
+                    icon = Icons.Outlined.CloudUpload,
+                    title = "App Data Backup",
+                    body = "Subscriptions, history, playlists, likes, " +
+                        "notes and settings in one file. Passwords " +
+                        "and keys stay on this phone.",
+                    enabled = !busy,
+                ) {
+                    exportPicker.launch(
+                        "mh_tube_backup_${System.currentTimeMillis()}.json",
+                    )
+                }
+            }
+
+            BackupTab.IMPORT -> {
+                BackupGroup("Restore")
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import MH Tube Backup",
+                    body = "Restore subscriptions, history, playlists " +
+                        "and settings from a backup file. This " +
+                        "phone's passwords and keys are kept.",
+                    enabled = !busy,
+                ) {
+                    importPicker.launch(
+                        arrayOf("application/json", "text/plain", "*/*"),
+                    )
+                }
+            }
+
+            BackupTab.AUTOMATIC -> {
+                @Suppress("UNUSED_EXPRESSION")
+                tick
+                BackupGroup("Schedule")
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(MhCard)
+                        .padding(4.dp),
+                ) {
+                    TubeAutoBackup.Schedule.entries.forEach { entry ->
+                        val selected =
+                            entry == TubeAutoBackup.schedule(context)
+                        Text(
+                            entry.label,
+                            color = if (selected) {
+                                Color.White
+                            } else {
+                                MhTextPrimary
+                            },
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center,
+                            fontWeight = if (selected) {
+                                FontWeight.Bold
+                            } else {
+                                FontWeight.Normal
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(
+                                    if (selected) {
+                                        BackupAccent
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                )
+                                .clickable {
+                                    TubeAutoBackup.setSchedule(context, entry)
+                                    tick++
+                                }
+                                .padding(vertical = 8.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                val folder = TubeAutoBackup.folderName(context)
+                BackupRow(
+                    icon = Icons.Outlined.Folder,
+                    title = "Backup Folder",
+                    body = folder.ifBlank { "No folder selected" },
+                    enabled = !busy,
+                ) {
+                    folderPicker.launch(null)
+                }
+                val last = TubeAutoBackup.lastBackup(context)
+                BackupRow(
+                    icon = Icons.Outlined.History,
+                    title = "Last Backup",
+                    body = if (last == 0L) {
+                        "Never"
+                    } else {
+                        DateFormat.getDateTimeInstance(
+                            DateFormat.MEDIUM, DateFormat.SHORT,
+                        ).format(Date(last))
+                    },
+                    enabled = false,
+                ) {}
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) {
+                                TubeAutoBackup.backUpNow(context)
+                            }
+                            busy = false
+                            tick++
+                            say(
+                                if (ok) {
+                                    "Backup saved to the folder."
+                                } else {
+                                    "The backup could not be saved. " +
+                                        "Check the folder and try again."
+                                },
+                            )
+                        }
+                    },
+                    enabled = !busy && folder.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BackupAccent,
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                ) {
+                    Icon(
+                        Icons.Outlined.CloudUpload,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (folder.isBlank()) {
+                            "Choose a folder first"
+                        } else {
+                            "Back Up Now"
+                        },
+                    )
+                }
+                Text(
+                    "Each backup replaces the previous one in the folder.",
+                    color = MhTextSecondary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(
+                        horizontal = 16.dp, vertical = 10.dp,
+                    ),
+                )
+            }
+        }
+    }
+
+    pendingRestore?.let { snapshot ->
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            containerColor = MhCard,
+            title = {
+                Text(
+                    "Restore backup?",
+                    color = MhTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    "Subscriptions, history, playlists and settings " +
+                        "on this phone will be replaced by the " +
+                        "backup. Passwords and keys on this phone " +
+                        "are kept.",
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingRestore = null
+                        busy = true
+                        scope.launch {
+                            val written = withContext(Dispatchers.IO) {
+                                TubeBackup.restore(context, snapshot)
+                            }
+                            busy = false
+                            say("Backup restored. $written values written.")
+                        }
+                    },
+                ) {
+                    Text("Restore", color = BackupAccent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestore = null }) {
+                    Text("Cancel", color = MhTextSecondary)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun BackupGroup(title: String) {
+    Text(
+        title,
+        color = MhTextSecondary,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+    )
+}
+
+@Composable
+private fun BackupRow(
+    icon: ImageVector,
+    title: String,
+    body: String,
+    enabled: Boolean,
+    onTap: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled) { onTap() }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (enabled) BackupAccent else MhTextSecondary,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = MhTextPrimary, fontSize = 15.sp)
+            Text(body, color = MhTextSecondary, fontSize = 13.sp)
+        }
+    }
+}

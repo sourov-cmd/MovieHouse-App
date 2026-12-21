@@ -546,6 +546,8 @@ class MainActivity : FragmentActivity() {
         TubeAppLock.install(applicationContext)
         TubeWellbeing.install(applicationContext)
         dev.sourovstore.moviehouse.data.TubeProxy.install(applicationContext)
+        dev.sourovstore.moviehouse.data.TubeAutoBackup
+            .ensureScheduled(applicationContext)
         TubeAiList.init(applicationContext)
         dev.sourovstore.moviehouse.data.TubeScrobble
             .init(applicationContext)
