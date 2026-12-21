@@ -70,6 +70,7 @@ import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlayCircle
@@ -240,8 +241,15 @@ private enum class TubeSettingsPage(val title: String) {
     DOWNLOADS("Downloads"),
     HISTORY("History & privacy"),
     NOTIFICATIONS("Notifications"),
+    SECURITY("Security"),
     ABOUT("About MH Tube"),
     CRASH("Crash report"),
+}
+
+private fun appLockDelayLabel(minutes: Int): String = when (minutes) {
+    0 -> "Immediately"
+    1 -> "After 1 minute"
+    else -> "After $minutes minutes"
 }
 
 @Composable
@@ -563,6 +571,15 @@ fun TubeSettingsScreen(
                                 icon = Icons.Outlined.NotificationsNone,
                                 shape = shape,
                                 onTap = { pageName = TubeSettingsPage.NOTIFICATIONS.name },
+                            )
+                        },
+                        TubeSettingsIndexRow("security app lock unlock fingerprint face pin hide recent apps") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Security",
+                                body = "App lock",
+                                icon = Icons.Outlined.Lock,
+                                shape = shape,
+                                onTap = { pageName = TubeSettingsPage.SECURITY.name },
                             )
                         },
                     ),
@@ -1621,6 +1638,93 @@ fun TubeSettingsScreen(
                             confirming = "notifications"
                         }
                     },
+                )
+            }
+
+            TubeSettingsPage.SECURITY -> {
+                // Flow's Security page: the app lock asks for the
+                // phone's unlock to turn on or off and needs a screen
+                // lock on the phone; one removed later can still be
+                // turned off here. Lock after and Hide in recent apps
+                // stand only while it is on.
+                var deviceSecure by remember {
+                    mutableStateOf(TubeAppLock.isDeviceSecure())
+                }
+                LaunchedEffect(page) {
+                    deviceSecure = TubeAppLock.isDeviceSecure()
+                }
+                var requested by rememberSaveable {
+                    mutableStateOf<Boolean?>(null)
+                }
+                val unlock = rememberTubeUnlock { succeeded ->
+                    val wanted = requested
+                    requested = null
+                    if (succeeded && wanted != null) {
+                        TubeSettingsStore.setAppLockEnabled(wanted)
+                        TubeAppLock.onEnabledChanged(wanted)
+                    }
+                }
+                val lockEnabled = TubeSettingsStore.appLockEnabled
+                TubeSettingsSwitchRow(
+                    title = "App lock",
+                    body = if (deviceSecure) {
+                        "Ask for your phone's unlock to open MH Tube"
+                    } else {
+                        "Set a screen lock on your phone first"
+                    },
+                    checked = lockEnabled,
+                    enabled = deviceSecure || lockEnabled,
+                    onChange = { on ->
+                        if (!on && !deviceSecure) {
+                            TubeSettingsStore.setAppLockEnabled(false)
+                            TubeAppLock.onEnabledChanged(false)
+                        } else {
+                            requested = on
+                            unlock()
+                        }
+                    },
+                )
+                if (lockEnabled) {
+                    TubeSettingsChoiceRow(
+                        title = "Lock after",
+                        body = "How long MH Tube can be off the screen " +
+                            "before it asks again",
+                        options = TubeSettingsStore.APP_LOCK_DELAYS.map {
+                            appLockDelayLabel(it)
+                        },
+                        selected = appLockDelayLabel(
+                            TubeSettingsStore.appLockDelayMinutes,
+                        ),
+                        onPick = { picked ->
+                            TubeSettingsStore.APP_LOCK_DELAYS
+                                .firstOrNull { appLockDelayLabel(it) == picked }
+                                ?.let {
+                                    TubeSettingsStore.setAppLockDelayMinutes(it)
+                                }
+                        },
+                    )
+                    TubeSettingsSwitchRow(
+                        title = "Hide in recent apps",
+                        body = if (Build.VERSION.SDK_INT < 33) {
+                            "Shows a blank preview in recent apps and " +
+                                "blocks screenshots"
+                        } else {
+                            "Shows a blank preview in recent apps"
+                        },
+                        checked = TubeSettingsStore.appLockHideInRecents,
+                        onChange = {
+                            TubeSettingsStore.setAppLockHideInRecents(it)
+                        },
+                    )
+                }
+                Text(
+                    "Music, the media controls and picture-in-picture " +
+                        "keep working while MH Tube is locked.",
+                    color = MhTextSecondary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(
+                        start = 16.dp, end = 16.dp, top = 16.dp,
+                    ),
                 )
             }
 

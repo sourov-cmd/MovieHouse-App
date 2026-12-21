@@ -103,6 +103,8 @@ import dev.sourovstore.moviehouse.download.TubeDownloadLocation
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import dev.sourovstore.moviehouse.ui.clips.ClipsScreen
 import dev.sourovstore.moviehouse.ui.mode.MhTubeIntroScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeAppLock
+import dev.sourovstore.moviehouse.ui.mode.TubeAppLockScreen
 import dev.sourovstore.moviehouse.ui.mode.MhTubeShellScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeCategoriesScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeOnboardingScreen
@@ -209,6 +211,9 @@ class MainActivity : FragmentActivity() {
          * a bare picture while the window floated over it.
          */
         inOwnPip = inPip
+        // Flow's app lock: PiP starts the away wait, only opening the
+        // full app can lock, so the window keeps playing.
+        TubeAppLock.onPictureInPictureChanged(inPip)
     }
 
     /** True only while THIS activity is itself the floating window (Home from a page). */
@@ -536,6 +541,7 @@ class MainActivity : FragmentActivity() {
         // MH Tube's settings (queue step 5, settings screen): the mode's
         // own preferences, so the screens read the saved values.
         TubeSettingsStore.init(applicationContext)
+        TubeAppLock.install(applicationContext)
         TubeAiList.init(applicationContext)
         dev.sourovstore.moviehouse.data.TubeScrobble
             .init(applicationContext)
@@ -1968,6 +1974,29 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 }
+                // Flow's Hide in recent apps: blank preview on
+                // Android 13+, FLAG_SECURE (also blocks screenshots)
+                // below it, only while the app lock is on.
+                LaunchedEffect(
+                    TubeSettingsStore.appLockEnabled,
+                    TubeSettingsStore.appLockHideInRecents,
+                ) {
+                    val hide = TubeSettingsStore.appLockEnabled &&
+                        TubeSettingsStore.appLockHideInRecents
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        setRecentsScreenshotEnabled(!hide)
+                    } else if (hide) {
+                        window.addFlags(
+                            android.view.WindowManager.LayoutParams
+                                .FLAG_SECURE,
+                        )
+                    } else {
+                        window.clearFlags(
+                            android.view.WindowManager.LayoutParams
+                                .FLAG_SECURE,
+                        )
+                    }
+                }
                 if (mustSetPassword) {
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
                     SetPasswordDialog(
@@ -1979,6 +2008,11 @@ class MainActivity : FragmentActivity() {
                             ) replace(Screen.MySpace)
                         },
                     )
+                }
+                // The app lock stands over everything (never over the
+                // PiP window itself, which keeps playing like Flow's).
+                if (TubeAppLock.locked == true && !inOwnPip) {
+                    TubeAppLockScreen()
                 }
             }
         }

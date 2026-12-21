@@ -146,6 +146,9 @@ object TubeSettingsStore {
     private val _fullscreenLandscape = mutableStateOf(true)
     private val _timedCommentsFollow = mutableStateOf(true)
     private val _ambientMode = mutableStateOf(false)
+    private val _appLockEnabled = mutableStateOf(false)
+    private val _appLockDelayMinutes = mutableStateOf(0)
+    private val _appLockHideInRecents = mutableStateOf(false)
     private val _ambientGlow = mutableStateOf(false)
     private val _groupedQualitySelector = mutableStateOf(false)
     private val _sidePanelWidth = mutableStateOf(SIDE_PANEL_DEFAULT)
@@ -370,6 +373,11 @@ object TubeSettingsStore {
 
     /** Fullscreen letterbox bars glow with the video's own colours (Flow's ambient). */
     val ambientMode: Boolean get() = _ambientMode.value
+
+    /** Flow's Security app lock: ask for the phone's unlock to open. */
+    val appLockEnabled: Boolean get() = _appLockEnabled.value
+    val appLockDelayMinutes: Int get() = _appLockDelayMinutes.value
+    val appLockHideInRecents: Boolean get() = _appLockHideInRecents.value
 
     /** The page around the small player glows with the video's colours (Flow's ambient glow, off by default). */
     val ambientGlow: Boolean get() = _ambientGlow.value
@@ -963,6 +971,10 @@ object TubeSettingsStore {
         _fullscreenLandscape.value = sp.getBoolean(K_FULLSCREEN_LANDSCAPE, true)
         _timedCommentsFollow.value = sp.getBoolean(K_TIMED_COMMENTS_FOLLOW, true)
         _ambientMode.value = sp.getBoolean(K_AMBIENT_MODE, false)
+        _appLockEnabled.value = sp.getBoolean(K_APP_LOCK, false)
+        _appLockDelayMinutes.value =
+            sp.getInt(K_APP_LOCK_DELAY, 0).takeIf { it in APP_LOCK_DELAYS } ?: 0
+        _appLockHideInRecents.value = sp.getBoolean(K_APP_LOCK_HIDE, false)
         _ambientGlow.value = sp.getBoolean(K_AMBIENT_GLOW, false)
         _groupedQualitySelector.value =
             sp.getBoolean(K_GROUPED_QUALITY_SELECTOR, false)
@@ -1476,6 +1488,22 @@ object TubeSettingsStore {
     fun setAmbientMode(on: Boolean) {
         _ambientMode.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_AMBIENT_MODE, on).apply()
+    }
+
+    fun setAppLockEnabled(on: Boolean) {
+        _appLockEnabled.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_APP_LOCK, on).apply()
+    }
+
+    fun setAppLockDelayMinutes(minutes: Int) {
+        if (minutes !in APP_LOCK_DELAYS) return
+        _appLockDelayMinutes.value = minutes
+        if (::sp.isInitialized) sp.edit().putInt(K_APP_LOCK_DELAY, minutes).apply()
+    }
+
+    fun setAppLockHideInRecents(on: Boolean) {
+        _appLockHideInRecents.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_APP_LOCK_HIDE, on).apply()
     }
 
     fun setAmbientGlow(on: Boolean) {
@@ -2439,6 +2467,12 @@ object TubeSettingsStore {
     private const val K_RELATED_CARD_STYLE = "related_card_style"
     private const val K_TIMED_COMMENTS_FOLLOW = "timed_comments_follow"
     private const val K_AMBIENT_MODE = "ambient_mode"
+    private const val K_APP_LOCK = "app_lock_enabled"
+    private const val K_APP_LOCK_DELAY = "app_lock_delay_minutes"
+    private const val K_APP_LOCK_HIDE = "app_lock_hide_in_recents"
+
+    /** Flow's Lock after choices, in minutes; 0 is Immediately. */
+    val APP_LOCK_DELAYS: List<Int> = listOf(0, 1, 5, 15)
     private const val K_AMBIENT_GLOW = "ambient_glow"
     private const val K_GROUPED_QUALITY_SELECTOR = "grouped_quality_selector"
     private const val K_SIDE_PANEL_WIDTH = "fullscreen_side_panel_width"
