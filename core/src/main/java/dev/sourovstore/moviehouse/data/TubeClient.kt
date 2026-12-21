@@ -3048,7 +3048,13 @@ object TubeClient {
                 ?.obj("content")?.obj("musicPlayButtonRenderer")
                 ?.obj("playNavigationEndpoint")?.obj("watchEndpoint")
                 ?: listRow.obj("navigationEndpoint")?.obj("watchEndpoint")
-            val videoId = watch?.str("videoId") ?: return null
+            // A chart row may carry its id only in
+            // playlistItemData, with no watch endpoint on the row
+            // at all (Flow reads that first); without it the
+            // whole Trending shelf silently stood empty.
+            val videoId = listRow.obj("playlistItemData")
+                ?.str("videoId")?.takeIf { it.isNotBlank() }
+                ?: watch?.str("videoId") ?: return null
             val (artist, album, duration) = splitMusicSecondLine(secondRuns)
             val (artistBrowseId, albumBrowseId) = musicSecondLineIds(secondRuns)
             return TubeSong(

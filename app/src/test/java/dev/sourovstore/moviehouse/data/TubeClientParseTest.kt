@@ -1151,6 +1151,9 @@ class TubeClientParseTest {
         assertEquals(2, home?.shelves?.get(0)?.songs?.size)
         assertEquals("csong1", home?.shelves?.get(0)?.songs?.get(0)?.videoId)
         assertEquals("Chart Hit One", home?.shelves?.get(0)?.songs?.get(0)?.title)
+        // The second row carries its id only in playlistItemData,
+        // as a real chart row does; it must not be dropped.
+        assertEquals("csong2", home?.shelves?.get(0)?.songs?.get(1)?.videoId)
         assertEquals("CHARTS_TOKEN", home?.continuation)
     }
 
@@ -1455,10 +1458,9 @@ class TubeClientParseTest {
                   ]
                 }},
                 {"musicResponsiveListItemRenderer":{
+                  "playlistItemData":{"videoId":"csong2"},
                   "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
                     {"url":"https://i.ytimg.com/vi/csong2/hqdefault.jpg","width":120,"height":120}]}}},
-                  "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
-                    "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"csong2"}}}}}},
                   "flexColumns":[
                     {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Chart Hit Two"}]}}},
                     {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
