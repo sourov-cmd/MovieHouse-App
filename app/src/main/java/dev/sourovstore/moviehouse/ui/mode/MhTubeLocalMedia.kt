@@ -267,6 +267,9 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
     var localQueue by remember {
         mutableStateOf<List<TubeLocalFile>>(emptyList())
     }
+    // The kept queue is read back after the first scan; until
+    // then nothing is saved, so an empty start cannot wipe it.
+    var queueRestored by remember { mutableStateOf(false) }
     val localPrefs = remember {
         context.getSharedPreferences(
             "mh_tube_local_media",
@@ -350,6 +353,7 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
             }
             val gone = pending.map { it.uri }.toSet()
             files = files.orEmpty().filterNot { it.uri in gone }
+            localQueue = localQueue.filterNot { it.uri in gone }
             if (playing?.uri in gone) playing = null
             exitSelection()
         }
@@ -433,7 +437,31 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
 
     LaunchedEffect(granted) {
         if (granted && files == null) {
-            files = withContext(Dispatchers.IO) { scanLocalMedia(context) }
+            val scanned = withContext(Dispatchers.IO) {
+                scanLocalMedia(context)
+            }
+            files = scanned
+            // Flow keeps the queue across visits: the kept file
+            // order is matched against the scan, and a file that
+            // is gone simply does not come back.
+            val byUri = scanned.associateBy { it.uri.toString() }
+            localQueue = localPrefs
+                .getString("local_queue_uris", "")
+                .orEmpty()
+                .split("\n")
+                .mapNotNull { byUri[it] }
+            queueRestored = true
+        }
+    }
+    LaunchedEffect(localQueue, queueRestored) {
+        if (queueRestored) {
+            localPrefs.edit()
+                .putString(
+                    "local_queue_uris",
+                    localQueue.joinToString("\n") {
+                        it.uri.toString()
+                    },
+                ).apply()
         }
     }
 
