@@ -64,7 +64,7 @@ class TubeProxyTest {
 
     @Test
     fun `automatic keeps our ladder, picks lead without repeats`() {
-        val base = listOf("ANDROID_VR", "VISIONOS", "IOS")
+        val base = listOf("VISIONOS", "ANDROID_VR", "IOS")
         assertEquals(base, TubeStreamClient.AUTOMATIC.ladderNames(true))
         assertEquals(
             listOf("VISIONOS", "ANDROID_VR", "IOS"),
@@ -87,15 +87,15 @@ class TubeProxyTest {
     @Test
     fun `web clients are asked only where they can play`() {
         assertEquals(
-            listOf("MWEB", "ANDROID_VR", "VISIONOS", "IOS"),
+            listOf("MWEB", "VISIONOS", "ANDROID_VR", "IOS"),
             TubeStreamClient.MOBILE_WEB.ladderNames(includeWeb = true),
         )
         assertEquals(
-            listOf("ANDROID_VR", "VISIONOS", "IOS"),
+            listOf("VISIONOS", "ANDROID_VR", "IOS"),
             TubeStreamClient.MOBILE_WEB.ladderNames(includeWeb = false),
         )
         assertEquals(
-            listOf("ANDROID_VR", "VISIONOS", "IOS"),
+            listOf("VISIONOS", "ANDROID_VR", "IOS"),
             TubeStreamClient.WEB.ladderNames(includeWeb = false),
         )
     }

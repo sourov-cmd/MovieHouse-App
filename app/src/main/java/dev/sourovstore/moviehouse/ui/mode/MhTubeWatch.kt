@@ -810,13 +810,16 @@ fun TubeWatchScreen(
         }
     }
 
-    suspend fun loadWatch() {
+    suspend fun loadWatch(skip: Set<String> = emptySet()) {
         loading = true
         failed = false
         TubeDiagnostics.record("loadWatch start videoId=$videoId")
         val (got, next) = coroutineScope {
             val pb = async {
-                TubeClient.player(videoId, includeWebClients = true)
+                TubeClient.player(
+                    videoId, includeWebClients = true,
+                    skipIdentities = skip,
+                )
             }
             val nx = async { TubeClient.watchNext(videoId) }
             pb.await() to nx.await()
@@ -970,6 +973,21 @@ fun TubeWatchScreen(
     // video's shape, not the page's 16:9 box).
     var videoAspect by remember(videoId) { mutableStateOf(16f / 9f) }
     var playError by remember { mutableStateOf(false) }
+    // One automatic re-ask per video when the winning client's
+    // stream refuses to open (Flow demotes gated clients and
+    // walks on; Retry by hand resets this).
+    var identityRetried by remember(videoId) {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(playError) {
+        val servedBy = playback?.sourceIdentity
+        if (playError && !identityRetried && !offlineCopy &&
+            servedBy != null
+        ) {
+            identityRetried = true
+            loadWatch(skip = setOf(servedBy))
+        }
+    }
 
     // The recap's ledger (queue step 5, recap screen): how long this video
     // actually played — counted while it plays, written when the page goes.
@@ -2860,7 +2878,10 @@ fun TubeWatchScreen(
                     )
                     Spacer(Modifier.height(12.dp))
                     Button(
-                        onClick = { scope.launch { loadWatch() } },
+                        onClick = {
+                            identityRetried = false
+                            scope.launch { loadWatch() }
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
                     ) {
                         Text("Retry", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -3749,12 +3770,16 @@ fun TubeWatchScreen(
                                 Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                                     TubeWatchError(
                                         videoId = videoId,
-                                        onRetry = { scope.launch { loadWatch() } },
+                                        onRetry = {
+                                            identityRetried = false
+                                            scope.launch { loadWatch() }
+                                        },
                                         onResetSession = {
                                             TubeClient.clearVisitorData()
                                             TubeDiagnostics.record(
                                                 "session reset videoId=$videoId",
                                             )
+                                            identityRetried = false
                                             scope.launch { loadWatch() }
                                         },
                                     )
