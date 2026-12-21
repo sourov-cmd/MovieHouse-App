@@ -63,6 +63,7 @@ import dev.sourovstore.moviehouse.data.TubeRecentSearchStore
 import dev.sourovstore.moviehouse.data.TubeTakeoutHtml
 import dev.sourovstore.moviehouse.data.TubeLibreTubePlaylists
 import dev.sourovstore.moviehouse.data.TubeNewPipeHistory
+import dev.sourovstore.moviehouse.data.TubeNewPipePlaylists
 import dev.sourovstore.moviehouse.data.TubeLocalPlaylistItem
 import dev.sourovstore.moviehouse.data.TubePlaylistCsv
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
@@ -702,6 +703,71 @@ fun TubeBackupPage() {
             }
         }
 
+    val newPipePlaylistsPicker =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            busy = true
+            scope.launch {
+                val outcome = withContext(Dispatchers.IO) {
+                    val bytes = runCatching {
+                        context.contentResolver.openInputStream(uri)
+                            ?.use { it.readBytes() }
+                    }.getOrNull() ?: return@withContext -1 to 0
+                    val lists = TubeNewPipePlaylists.decode(
+                        bytes,
+                        context.cacheDir,
+                        System.currentTimeMillis(),
+                    ) ?: return@withContext -1 to 0
+                    var made = 0
+                    var added = 0
+                    for (list in lists) {
+                        val created = TubePlaylistStore
+                            .create(list.name) ?: break
+                        made++
+                        val now = System.currentTimeMillis()
+                        added += TubePlaylistStore.mergeItems(
+                            list.videos.mapIndexed { index, video ->
+                                TubeLocalPlaylistItem(
+                                    playlistId = created.playlistId,
+                                    videoId = video.videoId,
+                                    title = video.title.ifBlank {
+                                        "Untitled video"
+                                    },
+                                    channelName = video.channelName,
+                                    thumbnailUrl = video.thumbnailUrl
+                                        ?: "https://i.ytimg.com/vi/" +
+                                        video.videoId +
+                                        "/hqdefault.jpg",
+                                    addedAt = now + index,
+                                )
+                            },
+                        )
+                    }
+                    made to added
+                }
+                busy = false
+                say(
+                    when {
+                        outcome.first < 0 ->
+                            "That file is not a NewPipe " +
+                                "backup with playlists. " +
+                                "Pick the backup ZIP. " +
+                                "Nothing changed."
+                        outcome.first == 0 ->
+                            "No playlists with videos found " +
+                                "in that file, or your " +
+                                "playlists are full. " +
+                                "Nothing changed."
+                        else -> "Imported " + outcome.first +
+                            " playlists with " + outcome.second +
+                            " videos from NewPipe."
+                    },
+                )
+            }
+        }
+
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -853,6 +919,21 @@ fun TubeBackupPage() {
                             "application/zip",
                             "application/octet-stream",
                             "application/x-sqlite3",
+                            "*/*",
+                        ),
+                    )
+                }
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import NewPipe Playlists",
+                    body = "Import your NewPipe local " +
+                        "playlists from a backup ZIP file.",
+                    enabled = !busy,
+                ) {
+                    newPipePlaylistsPicker.launch(
+                        arrayOf(
+                            "application/zip",
+                            "application/octet-stream",
                             "*/*",
                         ),
                     )
