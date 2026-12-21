@@ -48,6 +48,8 @@ import dev.sourovstore.moviehouse.data.TubeAutoBackup
 import dev.sourovstore.moviehouse.data.TubeChannel
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFollowStore
+import dev.sourovstore.moviehouse.data.TubeHistoryStore
+import dev.sourovstore.moviehouse.data.TubeWatchHistoryFile
 import dev.sourovstore.moviehouse.data.TubeNewPipeRef
 import dev.sourovstore.moviehouse.data.TubeNewPipeSubs
 import dev.sourovstore.moviehouse.data.TubeBackup
@@ -254,6 +256,67 @@ fun TubeBackupPage() {
         }
     }
 
+    val historyExportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val json = TubeWatchHistoryFile.encode(
+                        TubeHistoryStore.history,
+                    )
+                    context.contentResolver.openOutputStream(uri, "wt")
+                        ?.use { out ->
+                            out.write(json.toByteArray(Charsets.UTF_8))
+                        } ?: error("no stream")
+                }.isSuccess
+            }
+            busy = false
+            say(
+                if (ok) {
+                    "Watch history exported successfully"
+                } else {
+                    "Failed to export watch history"
+                },
+            )
+        }
+    }
+
+    val historyImportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                val text = runCatching {
+                    context.contentResolver.openInputStream(uri)
+                        ?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()
+                val entries = text?.let {
+                    TubeWatchHistoryFile.decode(
+                        it,
+                        System.currentTimeMillis(),
+                    )
+                }
+                entries?.let { TubeHistoryStore.merge(it) }
+            }
+            busy = false
+            say(
+                when (outcome) {
+                    null -> "No watch history entries found in " +
+                        "this file."
+                    0 -> "That history is already here. " +
+                        "Nothing changed."
+                    else -> "Imported $outcome watch history " +
+                        "entries."
+                },
+            )
+        }
+    }
+
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -353,6 +416,17 @@ fun TubeBackupPage() {
                         "newpipe_subscriptions.json",
                     )
                 }
+                BackupRow(
+                    icon = Icons.Outlined.FileUpload,
+                    title = "Watch history",
+                    body = "Export as YouTube-history JSON " +
+                        "(imports into LibreTube and Flow).",
+                    enabled = !busy,
+                ) {
+                    historyExportPicker.launch(
+                        "mh-tube-watch-history.json",
+                    )
+                }
             }
 
             BackupTab.IMPORT -> {
@@ -378,6 +452,29 @@ fun TubeBackupPage() {
                     enabled = !busy,
                 ) {
                     newPipeImportPicker.launch(
+                        arrayOf("application/json", "text/plain", "*/*"),
+                    )
+                }
+                BackupGroup("History")
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import Watch History",
+                    body = "Import your watch history from a " +
+                        "YouTube-history JSON file.",
+                    enabled = !busy,
+                ) {
+                    historyImportPicker.launch(
+                        arrayOf("application/json", "text/plain", "*/*"),
+                    )
+                }
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import FreeTube History",
+                    body = "Import your watch history from a " +
+                        "FreeTube export JSON file.",
+                    enabled = !busy,
+                ) {
+                    historyImportPicker.launch(
                         arrayOf("application/json", "text/plain", "*/*"),
                     )
                 }
