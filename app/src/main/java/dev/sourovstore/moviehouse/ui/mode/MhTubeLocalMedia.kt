@@ -1536,14 +1536,52 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "Queue",
-                        color = MhTextPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
+                Row(
+                    Modifier.padding(bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "UP NEXT",
+                            color = MhTextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp,
+                        )
+                        Text(
+                            text = localQueue.size.toString() +
+                                if (localQueue.size == 1) {
+                                    " track"
+                                } else {
+                                    " tracks"
+                                },
+                            color = MhTextSecondary,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    if (localQueue.size > 1) {
+                        FilledTonalIconButton(
+                            onClick = {
+                                localQueue = localQueue.shuffled()
+                            },
+                            modifier = Modifier.size(
+                                width = 52.dp,
+                                height = 42.dp,
+                            ),
+                            shape = RoundedCornerShape(
+                                topStart = 21.dp,
+                                bottomStart = 21.dp,
+                                topEnd = 6.dp,
+                                bottomEnd = 6.dp,
+                            ),
+                        ) {
+                            Icon(
+                                Icons.Filled.Shuffle,
+                                contentDescription = "Shuffle queue",
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                     if (localQueue.isNotEmpty()) {
                         Text(
                             text = "Clear",
