@@ -59,6 +59,10 @@ import androidx.compose.material.icons.rounded.AddToQueue
 import androidx.compose.material.icons.rounded.HeartBroken
 import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
@@ -109,6 +113,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposePath
 import androidx.graphics.shapes.CornerRounding
 import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.star
 import androidx.graphics.shapes.toPath
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -137,6 +142,7 @@ import dev.sourovstore.moviehouse.data.TubeMusicBrowseDoor
 import dev.sourovstore.moviehouse.data.TubeMusicHome
 import dev.sourovstore.moviehouse.data.TubeMusicSaveStore
 import dev.sourovstore.moviehouse.data.TubeMusicSearchResult
+import dev.sourovstore.moviehouse.data.TubeSavedCollection
 import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeSong
@@ -281,6 +287,11 @@ fun TubeMusicScreen(
     // set. The queue is the shelf it was tapped in.
     var currentSong by remember { mutableStateOf<TubeSong?>(null) }
     var queueSongs by remember { mutableStateOf<List<TubeSong>>(emptyList()) }
+    // The album/playlist whose long-press menu stands (Flow's
+    // collection quick actions); null closes it.
+    var collectionMenu by remember {
+        mutableStateOf<TubeSavedCollection?>(null)
+    }
 
     // A song menu's queue rows (Flow's Play next / Add to queue / Start
     // radio). With nothing playing there is no queue to stand in, so
@@ -1485,6 +1496,20 @@ fun TubeMusicScreen(
                                                         album.title,
                                                     )
                                                 },
+                                                onLongPress = {
+                                                    collectionMenu =
+                                                        TubeSavedCollection(
+                                                            kind =
+                                                                TubeSavedCollectionKind.ALBUM,
+                                                            id = album.browseId,
+                                                            title = album.title,
+                                                            subtitle =
+                                                                album.subtitle,
+                                                            thumbnailUrl =
+                                                                album.thumbnailUrl,
+                                                            savedAt = 0L,
+                                                        )
+                                                },
                                             )
                                         }
                                         items(
@@ -1505,6 +1530,22 @@ fun TubeMusicScreen(
                                                         playlist.playlistId,
                                                         playlist.title,
                                                     )
+                                                },
+                                                onLongPress = {
+                                                    collectionMenu =
+                                                        TubeSavedCollection(
+                                                            kind =
+                                                                TubeSavedCollectionKind.PLAYLIST,
+                                                            id =
+                                                                playlist.playlistId,
+                                                            title =
+                                                                playlist.title,
+                                                            subtitle =
+                                                                playlist.channelName,
+                                                            thumbnailUrl =
+                                                                playlist.thumbnailUrl,
+                                                            savedAt = 0L,
+                                                        )
                                                 },
                                             )
                                         }
@@ -1725,6 +1766,26 @@ fun TubeMusicScreen(
             onSongChange = { currentSong = it },
             onOpenArtist = { id -> onOpenArtist(id, currentSong?.artist.orEmpty()) },
             onOpenAlbum = { id -> onOpenAlbum(id, currentSong?.album.orEmpty()) },
+        )
+    }
+    collectionMenu?.let { target ->
+        TubeMusicCollectionMenuSheet(
+            target = target,
+            onDismiss = { collectionMenu = null },
+            onPlay = { songs, shuffle ->
+                if (songs.isNotEmpty()) {
+                    queueSongs = if (shuffle) songs.shuffled() else songs
+                    currentSong = queueSongs.first()
+                }
+            },
+            onStartRadio = startSongRadio,
+            onOpen = {
+                if (target.kind == TubeSavedCollectionKind.ALBUM) {
+                    onOpenAlbum(target.id, target.title)
+                } else {
+                    onOpenPlaylist(target.id, target.title)
+                }
+            },
         )
     }
     saveLikedPicked?.let { picked ->
@@ -2494,6 +2555,159 @@ internal fun TubeMusicDetailsPage(
     }
 }
 
+/**
+ * An album or playlist's long-press menu, Flow's
+ * MusicCollectionQuickActionsSheet shape: header, Play / Shuffle /
+ * Start radio, then Add to library (Saved to library once kept),
+ * Share, Open. Play and Shuffle fetch the collection's songs;
+ * radio starts from its first song. Own code.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TubeMusicCollectionMenuSheet(
+    target: TubeSavedCollection,
+    onDismiss: () -> Unit,
+    onPlay: (List<TubeSong>, Boolean) -> Unit,
+    onStartRadio: (TubeSong) -> Unit,
+    onOpen: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val saved = TubeMusicSaveStore.isSaved(target.kind, target.id)
+    fun play(shuffle: Boolean, radio: Boolean) {
+        onDismiss()
+        scope.launch {
+            val browseId = if (
+                target.kind == TubeSavedCollectionKind.ALBUM
+            ) {
+                target.id
+            } else {
+                "VL" + target.id
+            }
+            val songs = TubeClient.musicAlbum(browseId)?.songs.orEmpty()
+            if (songs.isEmpty()) {
+                Toast.makeText(
+                    context,
+                    "Could not load this collection. Try again.",
+                    Toast.LENGTH_LONG,
+                ).show()
+            } else if (radio) {
+                onStartRadio(songs.first())
+            } else {
+                onPlay(songs, shuffle)
+            }
+        }
+    }
+    ModalBottomSheet(
+        onDismissRequest = { onDismiss() },
+        sheetState = rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+        ),
+        containerColor = MhBg,
+    ) {
+        Column(
+            Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 24.dp),
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MhCard),
+                ) {
+                    if (!target.thumbnailUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = target.thumbnailUrl,
+                            contentDescription = target.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = target.title,
+                        color = MhTextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (target.subtitle.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = target.subtitle,
+                            color = MhTextSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                TubeMusicPrimaryAction(
+                    Icons.Filled.PlayArrow, "Play",
+                ) { play(shuffle = false, radio = false) }
+                TubeMusicPrimaryAction(
+                    Icons.Outlined.Shuffle, "Shuffle",
+                ) { play(shuffle = true, radio = false) }
+                TubeMusicPrimaryAction(
+                    Icons.Outlined.Radio, "Start radio",
+                ) { play(shuffle = false, radio = true) }
+            }
+            TubeMusicMenuRow(
+                if (saved) Icons.Filled.Bookmark
+                else Icons.Outlined.BookmarkBorder,
+                if (saved) "Saved to library" else "Add to library",
+            ) {
+                TubeMusicSaveStore.toggleCollection(
+                    target.kind, target.id, target.title,
+                    target.subtitle, target.thumbnailUrl,
+                )
+                onDismiss()
+            }
+            TubeMusicMenuRow(Icons.Outlined.Share, "Share") {
+                onDismiss()
+                val url = if (
+                    target.kind == TubeSavedCollectionKind.ALBUM
+                ) {
+                    "https://music.youtube.com/browse/" + target.id
+                } else {
+                    "https://music.youtube.com/playlist?list=" +
+                        target.id
+                }
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, url)
+                }
+                context.startActivity(
+                    Intent.createChooser(send, target.title),
+                )
+            }
+            TubeMusicMenuRow(
+                Icons.AutoMirrored.Outlined.OpenInNew, "Open",
+            ) {
+                onDismiss()
+                onOpen()
+            }
+        }
+    }
+}
+
 /** One row of the song quick-actions sheet. */
 @Composable
 private fun TubeMusicMenuRow(
@@ -2764,7 +2978,6 @@ internal fun TubeMusicSectionHeaderWithSeeAll(
  * an 84dp round artist portrait centred over its name; 6dp from
  * artwork to title, title one line, subtitle one line under it.
  */
-@Composable
 /** Flow's artist portrait wears Material's 9-sided cookie shape
  *  (flowArtistShape). Our material3 does not publish MaterialShapes,
  *  so the same shape is built with the graphics-shapes library at
@@ -2785,12 +2998,15 @@ private fun tubeArtistCookieShape() = GenericShape { size, _ ->
     addPath(path.asComposePath())
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun TubeMusicCollectionCard(
     title: String,
     subtitle: String,
     thumbnailUrl: String?,
     round: Boolean,
     onOpen: () -> Unit,
+    onLongPress: (() -> Unit)? = null,
 ) {
     val artSize = if (round) 84.dp else 128.dp
     Column(
@@ -2801,7 +3017,10 @@ private fun TubeMusicCollectionCard(
         },
         modifier = Modifier
             .width(artSize)
-            .clickable { onOpen() },
+            .combinedClickable(
+                onClick = { onOpen() },
+                onLongClick = onLongPress,
+            ),
     ) {
         Box(
             Modifier
