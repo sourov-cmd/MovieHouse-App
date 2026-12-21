@@ -8073,19 +8073,20 @@ private fun TubeCommentsSection(
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(MhCard).clickable { onExpand() }
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .clickable { onExpand() }
             .padding(12.dp),
     ) {
         Text(
             text = listOfNotNull("Comments", countText?.replace("Comments","")?.trim()?.takeIf { it.isNotBlank() })
                 .joinToString(" · "),
-            color = MhTextPrimary,
-            fontSize = 14.sp,
+            style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
         )
-        Spacer(Modifier.height(12.dp))
         when {
             failed && comments.isEmpty() -> {
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = "Comments could not be loaded.",
                     color = MhTextSecondary,
@@ -8100,6 +8101,7 @@ private fun TubeCommentsSection(
                 }
             }
             comments.isEmpty() && loading -> {
+                Spacer(Modifier.height(8.dp))
                 CircularProgressIndicator(
                     color = MhTubeAccent,
                     strokeWidth = 2.dp,
@@ -8107,13 +8109,15 @@ private fun TubeCommentsSection(
                 )
             }
             comments.isEmpty() -> {
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "No comments yet",
-                    color = MhTextSecondary,
-                    fontSize = 14.sp,
+                    text = "Add a comment...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             else -> {
+                Spacer(Modifier.height(12.dp))
                 val first = comments.first()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!first.authorAvatarUrl.isNullOrBlank()) {
@@ -8121,7 +8125,8 @@ private fun TubeCommentsSection(
                             model = first.authorAvatarUrl,
                             contentDescription = first.authorName,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(24.dp).clip(CircleShape),
+                            modifier = Modifier.size(24.dp).clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
                         )
                     } else {
                         Box(
@@ -8139,8 +8144,8 @@ private fun TubeCommentsSection(
                     Spacer(Modifier.width(12.dp))
                     Text(
                         text = first.text,
-                        color = MhTextPrimary,
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
