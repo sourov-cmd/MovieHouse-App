@@ -517,6 +517,8 @@ object TubeDownloadLocation {
                 },
             meta?.tubeViewCount?.takeIf { it > 0 }
                 ?.let { "viewCount" to it.toString() },
+            meta?.tubeChapters?.takeIf { it.isNotBlank() }
+                ?.let { "chapters" to it },
         ).toMap()
         return TubeMp4Tags.tag(
             plain,

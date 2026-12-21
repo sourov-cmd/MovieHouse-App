@@ -2347,6 +2347,7 @@ fun TubeWatchScreen(
                 playback = pb,
                 playingCodecMime = player.videoFormat?.sampleMimeType,
                 inPane = inPane,
+                chapters = chapters,
                 onDismiss = { downloadOpen = false },
             )
         }

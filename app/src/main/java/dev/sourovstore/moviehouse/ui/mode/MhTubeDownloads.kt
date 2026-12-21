@@ -95,6 +95,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.offline.Download
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeCaptionTrack
+import dev.sourovstore.moviehouse.data.TubeChapter
 import dev.sourovstore.moviehouse.data.TubeDownloadRules
 import dev.sourovstore.moviehouse.data.TubePlayback
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
@@ -174,6 +175,8 @@ fun TubeDownloadSheet(
     // In the wide layout the sheet stands in the supporting pane
     // itself, Flow's side panel, instead of rising over the page.
     inPane: Boolean = false,
+    // The watch page's chapters for the file's chapters tag.
+    chapters: List<TubeChapter> = emptyList(),
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -612,6 +615,7 @@ fun TubeDownloadSheet(
                             TubeDownloads.start(
                                 context, playback, stream,
                                 companionPick = companion,
+                                chapters = chapters,
                             ) != null
                         ) {
                             if (stream.isAudioOnly || subtitleChoice == null) {

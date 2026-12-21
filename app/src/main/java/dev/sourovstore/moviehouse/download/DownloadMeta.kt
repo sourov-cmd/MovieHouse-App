@@ -84,6 +84,10 @@ data class DownloadMeta(
     val tubeChannelId: String = "",
     val tubeDescription: String = "",
     val tubeViewCount: Long = 0,
+    /** The video's chapters as one compact JSON list
+     *  [{title,startSeconds}], Flow's chapters tag; blank
+     *  when the download started without a chapter list. */
+    val tubeChapters: String = "",
 ) {
     /** "Mirzapur · S2 E4" or just the film's name. What the shelf shows as a heading. */
     val display: String

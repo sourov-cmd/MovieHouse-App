@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import dev.sourovstore.moviehouse.data.TubeCaptionTrack
+import dev.sourovstore.moviehouse.data.TubeChapter
 import dev.sourovstore.moviehouse.data.TubeDownloadRules
 import dev.sourovstore.moviehouse.data.TubePlayback
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
@@ -75,6 +76,9 @@ object TubeDownloads {
         // (its Audio Track row); null takes the standing pick —
         // the Preferred Audio Language's track, else the original.
         companionPick: TubeStream? = null,
+        // The watch page's chapters, kept in the file like
+        // Flow keeps them; empty from starts with no list.
+        chapters: List<TubeChapter> = emptyList(),
     ): String? {
         if (!stream.playable) return null
         val url = stream.url ?: return null
@@ -116,6 +120,7 @@ object TubeDownloads {
                         playback.description,
                     ),
                     tubeViewCount = playback.viewCount,
+                    tubeChapters = encodeChapters(chapters),
                 )
                 val request = DownloadRequest.Builder(
                     oneId, android.net.Uri.parse(one.url!!),
@@ -148,6 +153,35 @@ object TubeDownloads {
             }
             id
         }.getOrNull()
+    }
+
+    /** Flow's chapter list for a download: titled, in start
+     *  order, one per start, at most 300, titles trimmed and
+     *  capped at 120 chars, as one compact JSON tag. */
+    private fun encodeChapters(chapters: List<TubeChapter>): String {
+        val kept = chapters
+            .filter { it.title.isNotBlank() && it.startSeconds >= 0 }
+            .sortedBy { it.startSeconds }
+            .distinctBy { it.startSeconds }
+            .take(300)
+        if (kept.isEmpty()) return ""
+        val array = org.json.JSONArray()
+        for (chapter in kept) {
+            val title = chapter.title.trim()
+            val capped = if (title.length <= 120) {
+                title
+            } else if (Character.isHighSurrogate(title[119])) {
+                title.substring(0, 119)
+            } else {
+                title.substring(0, 120)
+            }
+            array.put(
+                org.json.JSONObject()
+                    .put("title", capped)
+                    .put("startSeconds", chapter.startSeconds),
+            )
+        }
+        return array.toString()
     }
 
     /** Flow's description cap: 2000 chars, never splitting a
