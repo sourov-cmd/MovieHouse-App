@@ -135,6 +135,8 @@ data class TubeLocalFile(
     val artist: String = "",
     val album: String = "",
     val path: String = "",
+    val fileName: String = "",
+    val modifiedMs: Long = 0L,
 ) {
     val folderKey: String get() = folderId.ifBlank { folderName }
 }
@@ -1941,6 +1943,9 @@ private fun scanLocalMedia(
                 val addedCol = cursor.getColumnIndex(
                     MediaStore.MediaColumns.DATE_ADDED,
                 )
+                val modifiedCol = cursor.getColumnIndex(
+                    MediaStore.MediaColumns.DATE_MODIFIED,
+                )
                 val sizeCol = cursor.getColumnIndex(
                     MediaStore.MediaColumns.SIZE,
                 )
@@ -2078,6 +2083,18 @@ private fun scanLocalMedia(
                         } else {
                             ""
                         },
+                        fileName = if (nameCol >= 0 &&
+                            !cursor.isNull(nameCol)
+                        ) {
+                            cursor.getString(nameCol).orEmpty()
+                        } else {
+                            ""
+                        },
+                        modifiedMs = if (modifiedCol >= 0) {
+                            cursor.getLong(modifiedCol) * 1000L
+                        } else {
+                            0L
+                        },
                         path = if (pathCol >= 0 &&
                             !cursor.isNull(pathCol)
                         ) {
@@ -2100,7 +2117,120 @@ private fun scanLocalMedia(
         isVideo = false,
         subtitleColumn = MediaStore.Audio.Media.ARTIST,
     )
-    return out
+    return applyEmbeddedTags(context, out)
+}
+
+
+/**
+ * The file's own embedded words over MediaStore's copy (Flow
+ * LocalEmbeddedTags): Matroska/WebM title, artist and album are read
+ * once and kept on disk keyed by modified:size, damaged-looking
+ * MediaStore text is read first, and reads for gone files are
+ * forgotten. Other containers keep MediaStore's text for now.
+ */
+private fun applyEmbeddedTags(
+    context: android.content.Context,
+    files: List<TubeLocalFile>,
+): List<TubeLocalFile> {
+    fun isMatroska(file: TubeLocalFile): Boolean {
+        val mime = file.mimeType.lowercase()
+        val name = file.fileName.lowercase()
+        return mime.contains("matroska") || mime.contains("webm") ||
+            name.endsWith(".mkv") || name.endsWith(".webm") ||
+            name.endsWith(".mka")
+    }
+    fun stamp(file: TubeLocalFile): String =
+        "${file.modifiedMs}:${file.sizeBytes}"
+    fun damaged(file: TubeLocalFile): Boolean =
+        listOf(file.title, file.artist, file.album).any { field ->
+            field.any { it == '?' || it == '\uFFFD' }
+        }
+    val cacheFile = java.io.File(
+        context.filesDir,
+        "tube_local_embedded_tags.tsv",
+    )
+    val cache = mutableMapOf<String, Pair<String, TubeEmbeddedText>>()
+    runCatching {
+        if (cacheFile.isFile) {
+            cacheFile.readLines().forEach { line ->
+                val parts = line.split("\t")
+                if (parts.size == 5) {
+                    fun decode(value: String): String? =
+                        value.takeIf { it.isNotEmpty() }?.let {
+                            String(
+                                android.util.Base64.decode(
+                                    it,
+                                    android.util.Base64.NO_WRAP,
+                                ),
+                                Charsets.UTF_8,
+                            )
+                        }
+                    cache[parts[0]] = parts[1] to TubeEmbeddedText(
+                        decode(parts[2]),
+                        decode(parts[3]),
+                        decode(parts[4]),
+                    )
+                }
+            }
+        }
+    }
+    val targets = files.filter { isMatroska(it) }
+        .sortedByDescending { damaged(it) }
+    var changed = false
+    for (file in targets) {
+        val key = file.uri.toString()
+        if (cache[key]?.first == stamp(file)) continue
+        val read = runCatching {
+            context.contentResolver.openFileDescriptor(file.uri, "r")
+                ?.use { descriptor ->
+                    java.io.FileInputStream(descriptor.fileDescriptor)
+                        .channel.use { TubeMatroskaTags.read(it) }
+                }
+        }.getOrNull() ?: TubeEmbeddedText()
+        cache[key] = stamp(file) to read
+        changed = true
+    }
+    val present = files.mapTo(HashSet()) { it.uri.toString() }
+    if (cache.keys.retainAll(present)) changed = true
+    if (changed) {
+        runCatching {
+            fun encode(value: String?): String =
+                value?.let {
+                    android.util.Base64.encodeToString(
+                        it.toByteArray(Charsets.UTF_8),
+                        android.util.Base64.NO_WRAP,
+                    )
+                }.orEmpty()
+            cacheFile.writeText(
+                cache.entries.joinToString("\n") { (key, entry) ->
+                    listOf(
+                        key,
+                        entry.first,
+                        encode(entry.second.title),
+                        encode(entry.second.artist),
+                        encode(entry.second.album),
+                    ).joinToString("\t")
+                },
+            )
+        }
+    }
+    return files.map { file ->
+        val embedded = cache[file.uri.toString()]
+            ?.takeIf { it.first == stamp(file) }?.second
+            ?: return@map file
+        val artist = embedded.artist ?: file.artist
+        file.copy(
+            title = embedded.title ?: file.title,
+            artist = artist,
+            album = embedded.album ?: file.album,
+            subtitle = if (file.isVideo) {
+                file.subtitle
+            } else {
+                listOf(artist, formatLocalDuration(file.durationMs))
+                    .filter { it.isNotBlank() }.joinToString("  ·  ")
+            },
+        )
+    }
 }
 
 private fun formatLocalDuration(ms: Long): String {
