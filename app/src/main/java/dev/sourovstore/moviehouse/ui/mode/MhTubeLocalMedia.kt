@@ -18,6 +18,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -31,6 +34,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +42,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -82,6 +87,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -91,14 +97,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil3.compose.AsyncImage
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhSurface
@@ -279,6 +290,53 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
     // The kept queue is read back after the first scan; until
     // then nothing is saved, so an empty start cannot wipe it.
     var queueRestored by remember { mutableStateOf(false) }
+    val queueRows = remember {
+        mutableStateListOf<TubeLocalFile>()
+    }
+    val queueKeys = remember { mutableStateListOf<String>() }
+    val queueListState = rememberLazyListState()
+    val queueHaptics = LocalHapticFeedback.current
+    val queueReorderState =
+        rememberReorderableLazyListState(queueListState) {
+                from, to ->
+            val fromIndex = from.index
+            val toIndex = to.index
+            if (fromIndex in queueRows.indices &&
+                toIndex in queueRows.indices &&
+                fromIndex != toIndex
+            ) {
+                queueRows.add(
+                    toIndex,
+                    queueRows.removeAt(fromIndex),
+                )
+                queueKeys.add(
+                    toIndex,
+                    queueKeys.removeAt(fromIndex),
+                )
+                localQueue = queueRows.toList()
+            }
+        }
+    fun syncQueueRows() {
+        if (queueRows.toList() != localQueue) {
+            queueRows.clear()
+            queueRows.addAll(localQueue)
+            queueKeys.clear()
+            val seen = mutableMapOf<String, Int>()
+            queueKeys.addAll(localQueue.map { file ->
+                val baseKey = file.uri.toString()
+                val occurrence = seen[baseKey] ?: 0
+                seen[baseKey] = occurrence + 1
+                baseKey + "#" + occurrence
+            })
+        }
+    }
+    LaunchedEffect(queueOpen, localQueue) {
+        if (queueOpen &&
+            !queueReorderState.isAnyItemDragging
+        ) {
+            syncQueueRows()
+        }
+    }
     val localPrefs = remember {
         context.getSharedPreferences(
             "mh_tube_local_media",
@@ -551,7 +609,10 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                     }
                 }
                 if (localQueue.isNotEmpty()) {
-                    IconButton(onClick = { queueOpen = true }) {
+                    IconButton(onClick = {
+                        syncQueueRows()
+                        queueOpen = true
+                    }) {
                         Icon(
                             Icons.AutoMirrored.Outlined.PlaylistPlay,
                             contentDescription =
@@ -1486,11 +1547,62 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                         modifier = Modifier.padding(vertical = 16.dp),
                     )
                 }
-                localQueue.forEachIndexed { index, queued ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable {
+                LazyColumn(
+                    state = queueListState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp),
+                ) {
+                    itemsIndexed(
+                        queueRows,
+                        key = { index, _ ->
+                            queueKeys.getOrNull(index) ?: index
+                        },
+                    ) { index, queued ->
+                        ReorderableItem(
+                            state = queueReorderState,
+                            key = queueKeys.getOrNull(index)
+                                ?: index,
+                        ) { isDragging ->
+                            val queueScale by
+                                animateFloatAsState(
+                                    targetValue = if (isDragging) {
+                                        1.02f
+                                    } else {
+                                        1f
+                                    },
+                                    animationSpec = spring(
+                                        dampingRatio =
+                                            Spring.DampingRatioNoBouncy,
+                                        stiffness =
+                                            Spring.StiffnessMediumLow,
+                                    ),
+                                    label = "localQueueRowLift",
+                                )
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .graphicsLayer {
+                                        scaleX = queueScale
+                                        scaleY = queueScale
+                                    }
+                                    .longPressDraggableHandle(
+                                        onDragStarted = {
+                                            queueHaptics
+                                                .performHapticFeedback(
+                                                    HapticFeedbackType
+                                                        .LongPress,
+                                                )
+                                        },
+                                        onDragStopped = {
+                                            queueHaptics
+                                                .performHapticFeedback(
+                                                    HapticFeedbackType
+                                                        .GestureEnd,
+                                                )
+                                        },
+                                    )
+                                    .clickable {
                                 localQueue =
                                     localQueue.drop(index + 1)
                                 queueOpen = false
@@ -1591,6 +1703,8 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                                     "Remove from queue",
                                 tint = MhTextSecondary,
                             )
+                        }
+                            }
                         }
                     }
                 }
