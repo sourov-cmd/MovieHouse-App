@@ -506,6 +506,17 @@ object TubeDownloadLocation {
                 ?.let { "thumbnailUrl" to it },
             meta?.tubeCollectionId?.takeIf { it.isNotBlank() }
                 ?.let { "playlistId" to it },
+            meta?.tubeChannelId?.takeIf { it.isNotBlank() }
+                ?.let { "channelId" to it },
+            meta?.tubeDescription?.takeIf { it.isNotBlank() }
+                ?.let { "description" to it },
+            (meta?.tubeVideoId?.takeIf { it.isNotBlank() } ?: videoId)
+                ?.let {
+                    "sourceUrl" to
+                        "https://www.youtube.com/watch?v=" + it
+                },
+            meta?.tubeViewCount?.takeIf { it > 0 }
+                ?.let { "viewCount" to it.toString() },
         ).toMap()
         return TubeMp4Tags.tag(
             plain,
@@ -515,6 +526,12 @@ object TubeDownloadLocation {
                 artist = meta?.tubeChannel?.takeIf { it.isNotBlank() },
                 custom = custom,
                 cover = coverJpeg(meta?.poster, music = mime.startsWith("audio")),
+                description = meta?.tubeDescription
+                    ?.takeIf { it.isNotBlank() },
+                sourceUrl = (meta?.tubeVideoId
+                    ?.takeIf { it.isNotBlank() } ?: videoId)?.let {
+                    "https://www.youtube.com/watch?v=" + it
+                },
             ),
         )
     }

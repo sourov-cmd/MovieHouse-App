@@ -30,6 +30,10 @@ object TubeMp4Tags {
         val artist: String?,
         val custom: Map<String, String>,
         val cover: ByteArray?,
+        val album: String? = null,
+        val description: String? = null,
+        val sourceUrl: String? = null,
+        val lyrics: String? = null,
     )
 
     private class TopBox(val type: String, val start: Long, val size: Long)
@@ -133,6 +137,18 @@ object TubeMp4Tags {
             if (clean.isNotEmpty()) {
                 atoms += box(byteArrayOf(0xA9.toByte()) + "ART".toByteArray(), dataAtom(1, clean.toByteArray(Charsets.UTF_8)))
             }
+        }
+        fields.album?.takeIf { it.isNotBlank() }?.let {
+            atoms += box(byteArrayOf(0xA9.toByte()) + "alb".toByteArray(), dataAtom(1, it.toByteArray(Charsets.UTF_8)))
+        }
+        fields.description?.takeIf { it.isNotBlank() }?.let {
+            atoms += box("desc".toByteArray(), dataAtom(1, it.toByteArray(Charsets.UTF_8)))
+        }
+        fields.sourceUrl?.takeIf { it.isNotBlank() }?.let {
+            atoms += box(byteArrayOf(0xA9.toByte()) + "cmt".toByteArray(), dataAtom(1, it.toByteArray(Charsets.UTF_8)))
+        }
+        fields.lyrics?.takeIf { it.isNotBlank() }?.let {
+            atoms += box(byteArrayOf(0xA9.toByte()) + "lyr".toByteArray(), dataAtom(1, it.toByteArray(Charsets.UTF_8)))
         }
         coverType(fields.cover)?.let { type ->
             atoms += box("covr".toByteArray(), dataAtom(type, fields.cover!!))

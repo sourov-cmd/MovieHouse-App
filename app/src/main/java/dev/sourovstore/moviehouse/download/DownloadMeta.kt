@@ -75,6 +75,15 @@ data class DownloadMeta(
     val tubeCollectionId: String = "",
     val tubeCollectionTitle: String = "",
     val tubeCollectionTotal: Int = 0,
+    /**
+     * MH Tube tag fields (Flow embeds the same kinds in the file):
+     * the channel id, the description capped at Flow's 2000 chars,
+     * and the view count at download time, so the exported file
+     * can name where it came from. Blank/0 on older downloads.
+     */
+    val tubeChannelId: String = "",
+    val tubeDescription: String = "",
+    val tubeViewCount: Long = 0,
 ) {
     /** "Mirzapur · S2 E4" or just the film's name. What the shelf shows as a heading. */
     val display: String

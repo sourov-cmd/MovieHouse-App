@@ -111,6 +111,11 @@ object TubeDownloads {
                     tubeCollectionId = collection?.id ?: "",
                     tubeCollectionTitle = collection?.title ?: "",
                     tubeCollectionTotal = collection?.total ?: 0,
+                    tubeChannelId = playback.channelId ?: "",
+                    tubeDescription = cappedDescription(
+                        playback.description,
+                    ),
+                    tubeViewCount = playback.viewCount,
                 )
                 val request = DownloadRequest.Builder(
                     oneId, android.net.Uri.parse(one.url!!),
@@ -143,6 +148,19 @@ object TubeDownloads {
             }
             id
         }.getOrNull()
+    }
+
+    /** Flow's description cap: 2000 chars, never splitting a
+     *  surrogate pair. */
+    private fun cappedDescription(text: String): String {
+        val clean = text.trim()
+        if (clean.length <= 2000) return clean
+        val end = if (Character.isHighSurrogate(clean[1999])) {
+            1999
+        } else {
+            2000
+        }
+        return clean.substring(0, end)
     }
 
     /**
