@@ -239,20 +239,85 @@ object TubeClient {
         return true
     }
 
-    /**
-     * A stream minted by [identity] refused to open. The
-     * identity is gated for 30 minutes; VISIONOS and
-     * ANDROID_VR are walled per visitor rather than per
-     * client, so a gate on either also replaces the visitor
-     * identity - a fresh visitor is served on them again.
-     */
-    fun reportStreamRefused(identity: String?) {
-        val key = identity?.takeIf { it.isNotBlank() }
-            ?.uppercase() ?: return
+    // PO-token refusals per identity: demoted on the second
+    // strike only, one can be a cold attestation the next
+    // mint fixes (Flow's rule).
+    private val tokenRefusalStrikes =
+        java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    private fun gateIdentity(key: String) {
         gatedUntilMs[key] =
             System.currentTimeMillis() + 30L * 60L * 1000L
+        // VISIONOS and ANDROID_VR are walled per visitor
+        // rather than per client, so a gate on either also
+        // replaces the visitor identity - a fresh visitor
+        // is served on them again.
         if (key == "VISIONOS" || key == "ANDROID_VR") {
             clearVisitorData()
+        }
+    }
+
+    /**
+     * Why a refused stream URL was refused, as far as the URL
+     * itself can tell (Flow's classification): EXPIRED when
+     * its expire deadline has passed (30s grace for clock
+     * skew), ATTESTATION when the deadline stands and no pot
+     * rides the URL, TOKEN when a pot rode it and was still
+     * refused, UNKNOWN when no deadline is readable.
+     */
+    private fun denialKindOf(url: String?): String {
+        val query = url?.substringAfter('?', "")
+            ?.substringBefore('#') ?: return "UNKNOWN"
+        var expire: Long? = null
+        var pot = false
+        for (pair in query.split('&')) {
+            val eq = pair.indexOf('=')
+            if (eq < 0) continue
+            when (pair.substring(0, eq)) {
+                "expire" -> expire =
+                    pair.substring(eq + 1).toLongOrNull()
+                "pot" -> pot = pair.length > eq + 1
+            }
+        }
+        val deadline = expire ?: return "UNKNOWN"
+        val nowSeconds = System.currentTimeMillis() / 1000
+        if (deadline - nowSeconds <= 30L) return "EXPIRED"
+        return if (pot) "TOKEN" else "ATTESTATION"
+    }
+
+    /**
+     * A stream minted by [identity] refused to open; [url] is
+     * the refused stream's own address. Returns whether the
+     * caller's one re-ask should skip this identity: an
+     * expired URL gates nothing and re-asks the same ladder
+     * for a fresh URL, an attestation gate demotes the
+     * identity for 30 minutes, a refused token demotes only
+     * on its second strike, and an unreadable URL gates
+     * nothing but still steps aside for the re-ask.
+     */
+    fun reportStreamRefused(
+        identity: String?,
+        url: String? = null,
+    ): Boolean {
+        val key = identity?.takeIf { it.isNotBlank() }
+            ?.uppercase() ?: return false
+        return when (denialKindOf(url)) {
+            "EXPIRED" -> false
+            "ATTESTATION" -> {
+                gateIdentity(key)
+                true
+            }
+            "TOKEN" -> {
+                val strikes = tokenRefusalStrikes.merge(
+                    key, 1, Int::plus,
+                ) ?: 1
+                if (strikes >= 2) {
+                    tokenRefusalStrikes.remove(key)
+                    gateIdentity(key)
+                }
+                true
+            }
+            else -> true
         }
     }
 

@@ -809,8 +809,16 @@ private fun TubeShortPage(
         val servedBy = playback?.sourceIdentity
         if (playError && !identityRetried && servedBy != null) {
             identityRetried = true
-            TubeClient.reportStreamRefused(servedBy)
-            loadPlayback(skip = setOf(servedBy))
+            val skipServed = TubeClient.reportStreamRefused(
+                servedBy,
+                playback?.muxedStreams?.firstOrNull()?.url
+                    ?: playback?.videoStreams
+                        ?.firstOrNull()?.url,
+            )
+            loadPlayback(
+                skip = if (skipServed) setOf(servedBy)
+                else emptySet(),
+            )
         }
     }
     // Skip Silence rides the reel (Flow: ExoPlayer's own switch).

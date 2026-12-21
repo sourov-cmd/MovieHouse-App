@@ -985,8 +985,14 @@ fun TubeWatchScreen(
             servedBy != null
         ) {
             identityRetried = true
-            TubeClient.reportStreamRefused(servedBy)
-            loadWatch(skip = setOf(servedBy))
+            val skipServed = TubeClient.reportStreamRefused(
+                servedBy,
+                playback?.videoStreams?.firstOrNull()?.url,
+            )
+            loadWatch(
+                skip = if (skipServed) setOf(servedBy)
+                else emptySet(),
+            )
         }
     }
 
