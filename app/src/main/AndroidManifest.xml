@@ -211,6 +211,11 @@
             android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- MH Tube Wellbeing: the bedtime reminder alarm lands here. -->
+        <receiver
+            android:name=".ui.mode.TubeBedtimeReceiver"
+            android:exported="false" />
+
         <!-- হোম স্ক্রিনের উইজেট। প্রথমবার অ্যাপ খুললে একবার অফার করা হয়
              (WidgetOffer), তারপর আর জ্বালানো হয় না। -->
         <receiver

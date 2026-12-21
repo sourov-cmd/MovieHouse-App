@@ -149,6 +149,14 @@ object TubeSettingsStore {
     private val _appLockEnabled = mutableStateOf(false)
     private val _appLockDelayMinutes = mutableStateOf(0)
     private val _appLockHideInRecents = mutableStateOf(false)
+    private val _bedtimeEnabled = mutableStateOf(false)
+    private val _bedtimeStartMinutes = mutableStateOf(23 * 60)
+    private val _wakeMinutes = mutableStateOf(7 * 60)
+    private val _breakReminderEnabled = mutableStateOf(false)
+    private val _breakFrequencyMinutes = mutableStateOf(30)
+    private val _dailyLimitEnabled = mutableStateOf(false)
+    private val _dailyLimitMinutes = mutableStateOf(120)
+    private val _dailyLimitCountMusic = mutableStateOf(false)
     private val _ambientGlow = mutableStateOf(false)
     private val _groupedQualitySelector = mutableStateOf(false)
     private val _sidePanelWidth = mutableStateOf(SIDE_PANEL_DEFAULT)
@@ -378,6 +386,16 @@ object TubeSettingsStore {
     val appLockEnabled: Boolean get() = _appLockEnabled.value
     val appLockDelayMinutes: Int get() = _appLockDelayMinutes.value
     val appLockHideInRecents: Boolean get() = _appLockHideInRecents.value
+
+    /** Flow's Wellbeing: bedtime, break reminder, daily limit. */
+    val bedtimeEnabled: Boolean get() = _bedtimeEnabled.value
+    val bedtimeStartMinutes: Int get() = _bedtimeStartMinutes.value
+    val wakeMinutes: Int get() = _wakeMinutes.value
+    val breakReminderEnabled: Boolean get() = _breakReminderEnabled.value
+    val breakFrequencyMinutes: Int get() = _breakFrequencyMinutes.value
+    val dailyLimitEnabled: Boolean get() = _dailyLimitEnabled.value
+    val dailyLimitMinutes: Int get() = _dailyLimitMinutes.value
+    val dailyLimitCountMusic: Boolean get() = _dailyLimitCountMusic.value
 
     /** The page around the small player glows with the video's colours (Flow's ambient glow, off by default). */
     val ambientGlow: Boolean get() = _ambientGlow.value
@@ -975,6 +993,20 @@ object TubeSettingsStore {
         _appLockDelayMinutes.value =
             sp.getInt(K_APP_LOCK_DELAY, 0).takeIf { it in APP_LOCK_DELAYS } ?: 0
         _appLockHideInRecents.value = sp.getBoolean(K_APP_LOCK_HIDE, false)
+        _bedtimeEnabled.value = sp.getBoolean(K_BEDTIME, false)
+        _bedtimeStartMinutes.value =
+            sp.getInt(K_BEDTIME_START, 23 * 60).coerceIn(0, 1439)
+        _wakeMinutes.value = sp.getInt(K_WAKE, 7 * 60).coerceIn(0, 1439)
+        _breakReminderEnabled.value = sp.getBoolean(K_BREAK, false)
+        _breakFrequencyMinutes.value =
+            sp.getInt(K_BREAK_FREQ, 30).takeIf { it in BREAK_FREQUENCIES }
+                ?: 30
+        _dailyLimitEnabled.value = sp.getBoolean(K_DAILY_LIMIT, false)
+        _dailyLimitMinutes.value =
+            sp.getInt(K_DAILY_LIMIT_MIN, 120)
+                .takeIf { it in 15..480 && it % 15 == 0 } ?: 120
+        _dailyLimitCountMusic.value =
+            sp.getBoolean(K_DAILY_LIMIT_MUSIC, false)
         _ambientGlow.value = sp.getBoolean(K_AMBIENT_GLOW, false)
         _groupedQualitySelector.value =
             sp.getBoolean(K_GROUPED_QUALITY_SELECTOR, false)
@@ -1504,6 +1536,58 @@ object TubeSettingsStore {
     fun setAppLockHideInRecents(on: Boolean) {
         _appLockHideInRecents.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_APP_LOCK_HIDE, on).apply()
+    }
+
+    fun setBedtimeEnabled(on: Boolean) {
+        _bedtimeEnabled.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_BEDTIME, on).apply()
+    }
+
+    fun setBedtimeStartMinutes(minutes: Int) {
+        _bedtimeStartMinutes.value = minutes.coerceIn(0, 1439)
+        if (::sp.isInitialized) {
+            sp.edit().putInt(K_BEDTIME_START, _bedtimeStartMinutes.value).apply()
+        }
+    }
+
+    fun setWakeMinutes(minutes: Int) {
+        _wakeMinutes.value = minutes.coerceIn(0, 1439)
+        if (::sp.isInitialized) {
+            sp.edit().putInt(K_WAKE, _wakeMinutes.value).apply()
+        }
+    }
+
+    fun setBreakReminderEnabled(on: Boolean) {
+        _breakReminderEnabled.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_BREAK, on).apply()
+    }
+
+    fun setBreakFrequencyMinutes(minutes: Int) {
+        if (minutes !in BREAK_FREQUENCIES) return
+        _breakFrequencyMinutes.value = minutes
+        if (::sp.isInitialized) sp.edit().putInt(K_BREAK_FREQ, minutes).apply()
+    }
+
+    fun setDailyLimitEnabled(on: Boolean) {
+        _dailyLimitEnabled.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_DAILY_LIMIT, on).apply()
+        }
+    }
+
+    fun setDailyLimitMinutes(minutes: Int) {
+        if (minutes !in 15..480 || minutes % 15 != 0) return
+        _dailyLimitMinutes.value = minutes
+        if (::sp.isInitialized) {
+            sp.edit().putInt(K_DAILY_LIMIT_MIN, minutes).apply()
+        }
+    }
+
+    fun setDailyLimitCountMusic(on: Boolean) {
+        _dailyLimitCountMusic.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_DAILY_LIMIT_MUSIC, on).apply()
+        }
     }
 
     fun setAmbientGlow(on: Boolean) {
@@ -2470,9 +2554,21 @@ object TubeSettingsStore {
     private const val K_APP_LOCK = "app_lock_enabled"
     private const val K_APP_LOCK_DELAY = "app_lock_delay_minutes"
     private const val K_APP_LOCK_HIDE = "app_lock_hide_in_recents"
+    private const val K_BEDTIME = "wellbeing_bedtime_enabled"
+    private const val K_BEDTIME_START = "wellbeing_bedtime_start"
+    private const val K_WAKE = "wellbeing_wake"
+    private const val K_BREAK = "wellbeing_break_enabled"
+    private const val K_BREAK_FREQ = "wellbeing_break_frequency"
+    private const val K_DAILY_LIMIT = "wellbeing_daily_limit_enabled"
+    private const val K_DAILY_LIMIT_MIN = "wellbeing_daily_limit_minutes"
+    private const val K_DAILY_LIMIT_MUSIC = "wellbeing_daily_limit_music"
 
     /** Flow's Lock after choices, in minutes; 0 is Immediately. */
     val APP_LOCK_DELAYS: List<Int> = listOf(0, 1, 5, 15)
+
+    /** Flow's break-reminder frequencies, in minutes. */
+    val BREAK_FREQUENCIES: List<Int> =
+        listOf(5, 10, 15, 20, 30, 45, 60, 90, 120)
     private const val K_AMBIENT_GLOW = "ambient_glow"
     private const val K_GROUPED_QUALITY_SELECTOR = "grouped_quality_selector"
     private const val K_SIDE_PANEL_WIDTH = "fullscreen_side_panel_width"

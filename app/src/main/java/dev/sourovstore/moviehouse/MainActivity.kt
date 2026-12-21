@@ -105,6 +105,8 @@ import dev.sourovstore.moviehouse.ui.clips.ClipsScreen
 import dev.sourovstore.moviehouse.ui.mode.MhTubeIntroScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeAppLock
 import dev.sourovstore.moviehouse.ui.mode.TubeAppLockScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeTimesUpScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeWellbeing
 import dev.sourovstore.moviehouse.ui.mode.MhTubeShellScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeCategoriesScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeOnboardingScreen
@@ -542,6 +544,7 @@ class MainActivity : FragmentActivity() {
         // own preferences, so the screens read the saved values.
         TubeSettingsStore.init(applicationContext)
         TubeAppLock.install(applicationContext)
+        TubeWellbeing.install(applicationContext)
         TubeAiList.init(applicationContext)
         dev.sourovstore.moviehouse.data.TubeScrobble
             .init(applicationContext)
@@ -2013,6 +2016,11 @@ class MainActivity : FragmentActivity() {
                 // PiP window itself, which keeps playing like Flow's).
                 if (TubeAppLock.locked == true && !inOwnPip) {
                     TubeAppLockScreen()
+                }
+                // Flow's Time's up page stands over the app, held
+                // back from the PiP window like the app lock.
+                if (TubeWellbeing.timesUp && !inOwnPip) {
+                    TubeTimesUpScreen()
                 }
             }
         }

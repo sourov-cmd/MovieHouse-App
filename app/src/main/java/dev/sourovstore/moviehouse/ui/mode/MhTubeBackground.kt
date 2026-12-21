@@ -128,6 +128,7 @@ object TubeBackgroundPlay {
     private val widgetListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             appContext?.let { TubeWidgets.refreshPlayback(it) }
+            TubeWellbeing.onPlaybackChanged()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -151,6 +152,7 @@ object TubeBackgroundPlay {
             watched = exo
         }
         TubeWidgets.refreshPlayback(context)
+        TubeWellbeing.onPlaybackChanged()
         if (TubeSettingsStore.backgroundPlay && exo.isPlaying) start(context)
     }
 
@@ -164,6 +166,7 @@ object TubeBackgroundPlay {
             watched = null
         }
         TubeWidgets.refreshPlayback(context)
+        TubeWellbeing.onPlaybackChanged()
         stop(context)
     }
 

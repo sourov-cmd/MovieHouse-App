@@ -241,6 +241,7 @@ private enum class TubeSettingsPage(val title: String) {
     DOWNLOADS("Downloads"),
     HISTORY("History & privacy"),
     NOTIFICATIONS("Notifications"),
+    WELLBEING("Wellbeing"),
     SECURITY("Security"),
     ABOUT("About MH Tube"),
     CRASH("Crash report"),
@@ -571,6 +572,15 @@ fun TubeSettingsScreen(
                                 icon = Icons.Outlined.NotificationsNone,
                                 shape = shape,
                                 onTap = { pageName = TubeSettingsPage.NOTIFICATIONS.name },
+                            )
+                        },
+                        TubeSettingsIndexRow("wellbeing screen time digital wellbeing sleep bedtime break watch time usage daily limit time limit") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Wellbeing",
+                                body = "Watch time and break reminders",
+                                icon = Icons.Outlined.Spa,
+                                shape = shape,
+                                onTap = { pageName = TubeSettingsPage.WELLBEING.name },
                             )
                         },
                         TubeSettingsIndexRow("security app lock unlock fingerprint face pin hide recent apps") { shape ->
@@ -1639,6 +1649,10 @@ fun TubeSettingsScreen(
                         }
                     },
                 )
+            }
+
+            TubeSettingsPage.WELLBEING -> {
+                TubeWellbeingPage()
             }
 
             TubeSettingsPage.SECURITY -> {
