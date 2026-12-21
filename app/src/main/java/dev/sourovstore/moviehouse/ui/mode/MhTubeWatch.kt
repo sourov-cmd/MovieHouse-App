@@ -73,6 +73,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.StickyNote2
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Schedule
@@ -266,6 +270,7 @@ import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeFollowStore
 import dev.sourovstore.moviehouse.data.TubeNoteKind
 import dev.sourovstore.moviehouse.data.TubeNoteStore
+import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubeNoteSubject
 import dev.sourovstore.moviehouse.data.TubePlayback
 import dev.sourovstore.moviehouse.data.TubeReaction
@@ -3774,12 +3779,12 @@ fun TubeWatchScreen(
                                     val fChannelId = nextChannelId
                                     val fChannelName = nextChannelName
                                     if (!fChannelId.isNullOrBlank() && !fChannelName.isNullOrBlank()) {
-                                        Spacer(Modifier.height(10.dp))
+                                        Spacer(Modifier.height(12.dp))
                                         TubeChannelRow(fChannelId, fChannelName, nextChannelAvatar, nextSubscriberText) {
                                             onOpenChannel(fChannelId, fChannelName)
                                         }
                                     }
-                                    Spacer(Modifier.height(10.dp))
+                                    Spacer(Modifier.height(8.dp))
                                     TubeWatchFailedActions(
                                         videoId = videoId,
                                         videoTitle = titleHint,
@@ -3804,7 +3809,7 @@ fun TubeWatchScreen(
 
                         if (pb != null) {
                             item {
-                                Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                                Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
                                     Text(
                                         text = rememberTubeDisplayTitle(
                                             videoId,
@@ -3816,7 +3821,6 @@ fun TubeWatchScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Spacer(Modifier.height(4.dp))
                                     TubeViewsLine(
                                         listOfNotNull(
                                             formatViews(pb.viewCount) ?: nextViewsText,
@@ -3845,106 +3849,12 @@ fun TubeWatchScreen(
                                     // the name is already in the line above.
                                     val channelId = pb.channelId
                                     if (!channelId.isNullOrBlank() && pb.channelName.isNotBlank()) {
-                                        Spacer(Modifier.height(10.dp))
-                                        Row(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .clickable { onOpenChannel(channelId, pb.channelName) },
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Box(
-                                                Modifier.size(44.dp).clip(CircleShape)
-                                                    .background(MhCard),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Text(
-                                                    text = pb.channelName.take(1).uppercase(),
-                                                    color = MhTextPrimary,
-                                                    fontSize = 16.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                )
-                                            }
-                                            Spacer(Modifier.width(12.dp))
-                                            Column(Modifier.weight(1f)) {
-                                                Text(
-                                                    text = pb.channelName,
-                                                    color = MhTextPrimary,
-                                                    fontSize = 15.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                if (!nextSubscriberText.isNullOrBlank()) {
-                                                    Text(
-                                                        text = nextSubscriberText!!,
-                                                        color = MhTextSecondary,
-                                                        fontSize = 12.sp,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                }
-                                            }
-                                            Spacer(Modifier.width(8.dp))
-                                            TubeSubscribeControl(channelId, pb.channelName)
+                                        Spacer(Modifier.height(12.dp))
+                                        TubeChannelRow(channelId, pb.channelName, nextChannelAvatar, nextSubscriberText) {
+                                            onOpenChannel(channelId, pb.channelName)
                                         }
                                     }
-                                    // Quality: Auto first, then every playable
-                                    // picture the play call returned, best first.
-                                    val qualities = if (pb.isLiveNow) {
-                                        emptyList()
-                                    } else {
-                                        pb.videoStreams.sortedByDescending { it.height }
-                                    }
-                                    if (qualities.isNotEmpty()) {
-                                        Spacer(Modifier.height(10.dp))
-                                        TubeQualityRow(
-                                            qualities = qualities,
-                                            chosen = chosenQuality,
-                                            onPick = { chosenQuality = it },
-                                        )
-                                    }
-                                    // Speed: the offered speeds, the pick
-                                    // kept in settings for the next video.
-                                    Spacer(Modifier.height(10.dp))
-                                    TubeSpeedRow(speed = speed) { picked ->
-                                        speed = picked
-                                        speedPicked = true
-                                        TubeSettingsStore.saveChosenSpeed(
-                                            picked, playback?.channelId,
-                                        )
-                                    }
-                                    // Subtitles: Off, then each caption
-                                    // track the answer offers. No tracks,
-                                    // no row — nothing pretends at them.
-                                    if (pb.captions.isNotEmpty()) {
-                                        Spacer(Modifier.height(10.dp))
-                                        TubeCaptionRow(
-                                            tracks = pb.captions,
-                                            chosen = captionTrack,
-                                        ) { picked ->
-                                            captionTrack = picked
-                                            picked?.let {
-                                                TubeSettingsStore
-                                                    .setPreferredSubtitleLanguage(
-                                                        it.languageCode,
-                                                    )
-                                            }
-                                        }
-                                    }
-                                    // Save: this video into one of the viewer's
-                                    // own local lists (queue step 5, playlist
-                                    // screen) — the sheet holds the lists.
-                                    // Note: the viewer's own note on this video
-                                    // (queue step 5, notes screen) — the editor
-                                    // stamps the current play position into it.
-                                    // EQ: the equalizer page (queue step 5,
-                                    // equalizer screen) — its pick shapes this
-                                    // player's sound.
-                                    // Play on: hand this video to another
-                                    // device at the place reached (queue
-                                    // step 5, play-on screen) — the sheet
-                                    // holds the QR code and the link.
-                                    Spacer(Modifier.height(10.dp))
+                                    Spacer(Modifier.height(8.dp))
                                     Row(
                                         Modifier
                                             .fillMaxWidth()
@@ -3976,18 +3886,43 @@ fun TubeWatchScreen(
                                             )
                                         }
                                         Spacer(Modifier.width(8.dp))
+                                        val isSaved = TubePlaylistStore.contains(
+                                            TubePlaylistStore.WATCH_LATER_ID, videoId,
+                                        ) || TubePlaylistStore.playlists.any {
+                                            TubePlaylistStore.contains(it.playlistId, videoId)
+                                        }
                                         Button(
                                             onClick = { saveOpen = true },
-                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (isSaved) {
+                                                    MaterialTheme.colorScheme.secondaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                                },
+                                                contentColor = if (isSaved) {
+                                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                            ),
+                                            contentPadding = PaddingValues(
+                                                horizontal = 14.dp, vertical = 8.dp,
+                                            ),
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Outlined.BookmarkBorder,
-                                                contentDescription = "Save",
-                                                tint = MhTextPrimary,
+                                                imageVector = if (isSaved) {
+                                                    Icons.Filled.Bookmark
+                                                } else {
+                                                    Icons.Outlined.BookmarkBorder
+                                                },
+                                                contentDescription = null,
                                                 modifier = Modifier.size(18.dp),
                                             )
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Save", color = MhTextPrimary, fontSize = 14.sp)
+                                            Text(
+                                                if (isSaved) "Saved" else "Save",
+                                                fontSize = 14.sp,
+                                            )
                                         }
                                         // Download (night queue 1): save
                                         // this video for offline. The label
@@ -4005,53 +3940,86 @@ fun TubeWatchScreen(
                                         }
                                         if (pb.videoStreams.isNotEmpty() || dlState != null) {
                                             Spacer(Modifier.width(8.dp))
+                                            val isDownloaded = dlState?.state ==
+                                                Download.STATE_COMPLETED
                                             Button(
                                                 onClick = {
                                                     closeTubeSheets()
                                                     downloadOpen = true
                                                 },
                                                 enabled = pb.videoStreams.isNotEmpty(),
-                                                colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = if (isDownloaded) {
+                                                        MaterialTheme.colorScheme.secondaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                                    },
+                                                    contentColor = if (isDownloaded) {
+                                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    },
+                                                ),
+                                                contentPadding = PaddingValues(
+                                                    horizontal = 14.dp, vertical = 8.dp,
+                                                ),
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.Download,
-                                                    contentDescription = "Download",
-                                                    tint = if (dlState?.state ==
-                                                        Download.STATE_COMPLETED
-                                                    ) MhTubeAccent else MhTextPrimary,
+                                                    imageVector = if (isDownloaded) {
+                                                        Icons.Outlined.CheckCircle
+                                                    } else {
+                                                        Icons.Outlined.Download
+                                                    },
+                                                    contentDescription = null,
                                                     modifier = Modifier.size(18.dp),
                                                 )
                                                 Spacer(Modifier.width(6.dp))
                                                 Text(
-                                                    text = when (dlState?.state) {
-                                                        Download.STATE_COMPLETED -> "Downloaded"
-                                                        Download.STATE_DOWNLOADING -> {
-                                                            val pct = dlState.percentDownloaded
-                                                            if (!pct.isNaN() && pct >= 0f) {
-                                                                "Downloading ${pct.toInt()}%"
-                                                            } else "Downloading"
-                                                        }
-                                                        Download.STATE_QUEUED -> "Queued"
-                                                        else -> "Download"
+                                                    text = if (isDownloaded) {
+                                                        "Downloaded"
+                                                    } else {
+                                                        "Download"
                                                     },
-                                                    color = MhTextPrimary,
                                                     fontSize = 14.sp,
                                                 )
                                             }
                                         }
                                         Spacer(Modifier.width(8.dp))
+                                        val hasNote = TubeNoteStore.noteFor(
+                                            TubeNoteKind.VIDEO, videoId,
+                                        ) != null
                                         Button(
                                             onClick = { noteOpen = true },
-                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (hasNote) {
+                                                    MaterialTheme.colorScheme.secondaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                                },
+                                                contentColor = if (hasNote) {
+                                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                            ),
+                                            contentPadding = PaddingValues(
+                                                horizontal = 14.dp, vertical = 8.dp,
+                                            ),
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.StickyNote2,
-                                                contentDescription = "Note",
-                                                tint = MhTextPrimary,
+                                                imageVector = if (hasNote) {
+                                                    Icons.Filled.StickyNote2
+                                                } else {
+                                                    Icons.Outlined.StickyNote2
+                                                },
+                                                contentDescription = null,
                                                 modifier = Modifier.size(18.dp),
                                             )
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Note", color = MhTextPrimary, fontSize = 14.sp)
+                                            Text(
+                                                if (hasNote) "Note" else "Add note",
+                                                fontSize = 14.sp,
+                                            )
                                         }
                                         Spacer(Modifier.width(8.dp))
                                         TubeActionButton(
@@ -4073,23 +4041,6 @@ fun TubeWatchScreen(
                                             Icons.Outlined.Timer,
                                             "Copy at time", copyAtTime,
                                         )
-                                        Spacer(Modifier.width(8.dp))
-                                        Button(
-                                            onClick = onOpenEqualizer,
-                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
-                                        ) {
-                                            Text("EQ", color = MhTextPrimary, fontSize = 14.sp)
-                                        }
-                                        Spacer(Modifier.width(8.dp))
-                                        Button(
-                                            onClick = {
-                                                playOnPositionMs = positionMs
-                                                playOnOpen = true
-                                            },
-                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
-                                        ) {
-                                            Text("Play on", color = MhTextPrimary, fontSize = 14.sp)
-                                        }
                                     }
                                 }
                             }
@@ -6189,67 +6140,91 @@ private fun TubeLikeDislikePill(
     onLike: () -> Unit,
 ) {
     val reaction = TubeReactionStore.reactions[videoId]
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(MhCard),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val liked = reaction == TubeReaction.LIKE
+    val disliked = reaction == TubeReaction.DISLIKE
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             Modifier
+                .height(40.dp)
+                .clip(
+                    RoundedCornerShape(
+                        topStart = 20.dp, bottomStart = 20.dp,
+                        topEnd = 4.dp, bottomEnd = 4.dp,
+                    ),
+                )
+                .background(
+                    if (liked) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                )
                 .clickable { onLike() }
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = if (reaction == TubeReaction.LIKE) {
+                imageVector = if (liked) {
                     Icons.Filled.ThumbUp
                 } else {
                     Icons.Outlined.ThumbUp
                 },
                 contentDescription = "Like",
-                tint = if (reaction == TubeReaction.LIKE) {
-                    MhTubeAccent
+                tint = if (liked) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
                 } else {
-                    MhTextPrimary
+                    MaterialTheme.colorScheme.onSurface
                 },
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(6.dp))
             Text(
-                text = tubeLikeCountText(
-                    likeCountText,
-                    reaction == TubeReaction.LIKE,
-                ) ?: "Like",
-                color = MhTextPrimary,
+                text = if (likeCountText.isNullOrBlank()) {
+                    if (liked) "Liked" else "Like"
+                } else {
+                    tubeLikeCountText(likeCountText, liked) ?: "Like"
+                },
+                color = if (liked) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
                 fontSize = 14.sp,
             )
         }
-        Box(
-            Modifier
-                .width(1.dp)
-                .height(20.dp)
-                .background(MhTextSecondary.copy(alpha = 0.35f)),
-        )
         Row(
             Modifier
+                .height(40.dp)
+                .clip(
+                    RoundedCornerShape(
+                        topStart = 4.dp, bottomStart = 4.dp,
+                        topEnd = 20.dp, bottomEnd = 20.dp,
+                    ),
+                )
+                .background(
+                    if (disliked) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                )
                 .clickable {
                     TubeReactionStore.toggle(videoId, TubeReaction.DISLIKE)
                 }
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = if (reaction == TubeReaction.DISLIKE) {
+                imageVector = if (disliked) {
                     Icons.Filled.ThumbDown
                 } else {
                     Icons.Outlined.ThumbDown
                 },
                 contentDescription = "Dislike",
-                tint = if (reaction == TubeReaction.DISLIKE) {
-                    MhTubeAccent
+                tint = if (disliked) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
                 } else {
-                    MhTextPrimary
+                    MaterialTheme.colorScheme.onSurface
                 },
                 modifier = Modifier.size(18.dp),
             )
@@ -6257,7 +6232,12 @@ private fun TubeLikeDislikePill(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     formatCount(dislikeCount),
-                    color = MhTextPrimary, fontSize = 14.sp,
+                    color = if (disliked) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    fontSize = 14.sp,
                 )
             }
         }
@@ -6282,7 +6262,7 @@ private fun TubeViewsLine(
         publishedText?.takeIf { it.isNotBlank() && viewsText?.contains(it) != true },
     ).joinToString(" \u2022 ")
     Row(
-        Modifier.clickable { onMore() },
+        Modifier.clickable { onMore() }.padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (line.isNotBlank()) {
@@ -6612,7 +6592,10 @@ private fun TubeChannelRow(
     subscriberText: String? = null,
     onOpen: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Row(
             Modifier.weight(1f).clickable { onOpen() },
             verticalAlignment = Alignment.CenterVertically,
@@ -6627,10 +6610,13 @@ private fun TubeChannelRow(
             }
             Spacer(Modifier.width(12.dp))
             Column {
-                Text(name, color = MhTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                Text(name, color = MhTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!subscriberText.isNullOrBlank()) {
-                    Text(subscriberText, color = MhTextSecondary, fontSize = 12.sp,
+                val compactSubscribers = subscriberText
+                    ?.removeSuffix(" subscribers")
+                    ?.removeSuffix(" subscriber")
+                if (!compactSubscribers.isNullOrBlank()) {
+                    Text(compactSubscribers, color = MhTextSecondary, fontSize = 12.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -6649,14 +6635,18 @@ private fun TubeActionButton(
 ) {
     Button(
         onClick = onClick,
-        colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
     ) {
         Icon(
-            icon, contentDescription = label,
-            tint = MhTextPrimary, modifier = Modifier.size(18.dp),
+            icon, contentDescription = null,
+            modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.width(6.dp))
-        Text(label, color = MhTextPrimary, fontSize = 14.sp)
+        Text(label, fontSize = 14.sp)
     }
 }
 
@@ -7928,46 +7918,85 @@ private fun TubeWatchFailedActions(
             )
         }
         Spacer(Modifier.width(8.dp))
+        val isSaved = TubePlaylistStore.contains(
+            TubePlaylistStore.WATCH_LATER_ID, videoId,
+        ) || TubePlaylistStore.playlists.any {
+            TubePlaylistStore.contains(it.playlistId, videoId)
+        }
         Button(
             onClick = onSave,
-            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (isSaved) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                contentColor = if (isSaved) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+            ),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         ) {
             Icon(
-                imageVector = Icons.Outlined.BookmarkBorder,
-                contentDescription = "Save",
-                tint = MhTextPrimary,
+                imageVector = if (isSaved) {
+                    Icons.Filled.Bookmark
+                } else {
+                    Icons.Outlined.BookmarkBorder
+                },
+                contentDescription = null,
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(6.dp))
-            Text("Save", color = MhTextPrimary, fontSize = 14.sp)
+            Text(if (isSaved) "Saved" else "Save", fontSize = 14.sp)
         }
         Spacer(Modifier.width(8.dp))
         Button(
             onClick = onDownload,
-            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         ) {
             Icon(
-                imageVector = Icons.Rounded.Download,
-                contentDescription = "Download",
-                tint = MhTextPrimary,
+                imageVector = Icons.Outlined.Download,
+                contentDescription = null,
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(6.dp))
-            Text("Download", color = MhTextPrimary, fontSize = 14.sp)
+            Text("Download", fontSize = 14.sp)
         }
         Spacer(Modifier.width(8.dp))
+        val hasNote = TubeNoteStore.noteFor(TubeNoteKind.VIDEO, videoId) != null
         Button(
             onClick = onNote,
-            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (hasNote) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                contentColor = if (hasNote) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+            ),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         ) {
             Icon(
-                imageVector = Icons.Rounded.StickyNote2,
-                contentDescription = "Note",
-                tint = MhTextPrimary,
+                imageVector = if (hasNote) {
+                    Icons.Filled.StickyNote2
+                } else {
+                    Icons.Outlined.StickyNote2
+                },
+                contentDescription = null,
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(6.dp))
-            Text("Note", color = MhTextPrimary, fontSize = 14.sp)
+            Text(if (hasNote) "Note" else "Add note", fontSize = 14.sp)
         }
         Spacer(Modifier.width(8.dp))
         TubeActionButton(Icons.Outlined.Headphones, "Background", onBackground)
@@ -7977,13 +8006,6 @@ private fun TubeWatchFailedActions(
         TubeActionButton(Icons.Outlined.Link, "Copy link", onCopyLink)
         Spacer(Modifier.width(8.dp))
         TubeActionButton(Icons.Outlined.Timer, "Copy at time", onCopyAtTime)
-        Spacer(Modifier.width(8.dp))
-        Button(
-            onClick = onPlayOn,
-            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
-        ) {
-            Text("Play on", color = MhTextPrimary, fontSize = 14.sp)
-        }
     }
 }
 

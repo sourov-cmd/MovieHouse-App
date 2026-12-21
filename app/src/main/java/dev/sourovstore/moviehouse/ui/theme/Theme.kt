@@ -66,6 +66,16 @@ private val Scheme = darkColorScheme(
     onSurface = MhTextPrimary,
     surfaceVariant = MhCard,
     onSurfaceVariant = MhTextSecondary,
+    secondaryContainer = Color(0xFF424242),
+    onSecondaryContainer = MhTextPrimary,
+    error = MhRedBright,
+    onError = Color.Black,
+    errorContainer = Color(0xFF4A2528),
+    onErrorContainer = MhTextPrimary,
+    outline = Color(0xFF838383),
+    outlineVariant = Color(0xFF343434),
+    surfaceContainerHigh = Color(0xFF303030),
+    surfaceContainerHighest = Color(0xFF3A3A3A),
 )
 
 val MhType = Typography(
