@@ -395,7 +395,11 @@ fun TubeBackupPage() {
         }
     }
 
-    fun importPlaylistCsv(uri: Uri, forceWatchLater: Boolean) {
+    fun importPlaylistCsv(
+        uri: Uri,
+        forceWatchLater: Boolean,
+        isMusic: Boolean = false,
+    ) {
         busy = true
         scope.launch {
             val outcome = withContext(Dispatchers.IO) {
@@ -417,12 +421,13 @@ fun TubeBackupPage() {
                     .orEmpty()
                 if (ids.isEmpty()) return@withContext null
                 val name = TubePlaylistCsv.playlistName(displayName)
-                val watchLater = forceWatchLater ||
-                    TubePlaylistCsv.isWatchLater(displayName, name)
+                val watchLater = !isMusic && (forceWatchLater ||
+                    TubePlaylistCsv.isWatchLater(displayName, name))
                 val listId = if (watchLater) {
                     TubePlaylistStore.WATCH_LATER_ID
                 } else {
-                    TubePlaylistStore.create(name)?.playlistId
+                    TubePlaylistStore.create(name, isMusic)
+                        ?.playlistId
                 } ?: return@withContext "" to -1
                 val now = System.currentTimeMillis()
                 val added = TubePlaylistStore.mergeItems(
@@ -470,6 +475,19 @@ fun TubeBackupPage() {
     ) { uri ->
         if (uri != null) importPlaylistCsv(uri, forceWatchLater = true)
     }
+
+    val musicPlaylistCsvPicker =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri != null) {
+                importPlaylistCsv(
+                    uri,
+                    forceWatchLater = false,
+                    isMusic = true,
+                )
+            }
+        }
 
     val likesPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -1310,6 +1328,22 @@ fun TubeBackupPage() {
                     enabled = !busy,
                 ) {
                     watchLaterCsvPicker.launch(
+                        arrayOf(
+                            "text/comma-separated-values",
+                            "text/csv",
+                            "text/plain",
+                        ),
+                    )
+                }
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import YouTube Music Playlist",
+                    body = "Import a music playlist from " +
+                        "YouTube Music Takeout CSV. Appears " +
+                        "under Music Playlists.",
+                    enabled = !busy,
+                ) {
+                    musicPlaylistCsvPicker.launch(
                         arrayOf(
                             "text/comma-separated-values",
                             "text/csv",
