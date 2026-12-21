@@ -608,7 +608,9 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                         )
                     }
                 }
-                if (localQueue.isNotEmpty()) {
+                if (localQueue.isNotEmpty() ||
+                    playing != null
+                ) {
                     IconButton(onClick = {
                         syncQueueRows()
                         queueOpen = true
@@ -1538,6 +1540,44 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                                 .padding(8.dp),
                         )
                     }
+                }
+                playing?.let { current ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(30.dp))
+                            .background(MhCard)
+                            .padding(
+                                horizontal = 10.dp,
+                                vertical = 8.dp,
+                            ),
+                        verticalAlignment =
+                            Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = MhTubeAccent,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "Now playing",
+                                color = MhTextSecondary,
+                                fontSize = 12.sp,
+                            )
+                            Text(
+                                text = current.title,
+                                color = MhTubeAccent,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                 }
                 if (localQueue.isEmpty()) {
                     Text(
