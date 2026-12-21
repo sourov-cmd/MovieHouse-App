@@ -674,6 +674,21 @@ fun TubeMusicAlbumScreen(
     }
     val audioControl = remember(browseId) { TubeAudioControl() }
     val scope = rememberCoroutineScope()
+    // The album/playlist whose long-press menu stands on a similar
+    // shelf (Flow's collection quick actions on the album page too).
+    var collectionMenu by remember(browseId) {
+        mutableStateOf<TubeSavedCollection?>(null)
+    }
+    val startSongRadio: (TubeSong) -> Unit = { song ->
+        queueSongs = listOf(song)
+        currentSong = song
+        scope.launch {
+            val fetched = TubeClient.musicRadio(song.videoId)?.songs.orEmpty()
+            if (currentSong?.videoId == song.videoId && fetched.isNotEmpty()) {
+                queueSongs = TubeMusicRadio.start(song, fetched)
+            }
+        }
+    }
     BackHandler(enabled = selectedIds != null) { selectedIds = null }
 
     suspend fun loadAlbum() {
@@ -1055,6 +1070,7 @@ fun TubeMusicAlbumScreen(
                             onOpenAlbum = onOpenAlbum,
                             onOpenPlaylist = onOpenPlaylist,
                             onOpenSeeAll = onOpenSeeAll,
+                            onCollectionMenu = { collectionMenu = it },
                         )
                         if (continuation != null) {
                             item {
@@ -1242,6 +1258,26 @@ fun TubeMusicAlbumScreen(
             onDismiss = {
                 savePicked = null
                 selectedIds = null
+            },
+        )
+    }
+    collectionMenu?.let { target ->
+        TubeMusicCollectionMenuSheet(
+            target = target,
+            onDismiss = { collectionMenu = null },
+            onPlay = { songs, shuffle ->
+                if (songs.isNotEmpty()) {
+                    queueSongs = if (shuffle) songs.shuffled() else songs
+                    currentSong = queueSongs.first()
+                }
+            },
+            onStartRadio = startSongRadio,
+            onOpen = {
+                if (target.kind == TubeSavedCollectionKind.ALBUM) {
+                    onOpenAlbum(target.id, target.title)
+                } else {
+                    onOpenPlaylist(target.id, target.title)
+                }
             },
         )
     }
