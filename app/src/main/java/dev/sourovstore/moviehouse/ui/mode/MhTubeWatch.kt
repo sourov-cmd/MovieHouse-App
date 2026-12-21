@@ -816,7 +816,9 @@ fun TubeWatchScreen(
         failed = false
         TubeDiagnostics.record("loadWatch start videoId=$videoId")
         val (got, next) = coroutineScope {
-            val pb = async { TubeClient.player(videoId) }
+            val pb = async {
+                TubeClient.player(videoId, includeWebClients = true)
+            }
             val nx = async { TubeClient.watchNext(videoId) }
             pb.await() to nx.await()
         }

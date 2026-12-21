@@ -40,7 +40,7 @@ object TubeDeArrow {
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
-        .build()
+        .tubeProxy()
 
     /** What an earlier answer already said, for a card's first frame. */
     @Synchronized

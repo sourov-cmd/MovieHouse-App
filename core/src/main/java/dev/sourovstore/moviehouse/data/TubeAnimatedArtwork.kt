@@ -251,7 +251,7 @@ object TubeAnimatedArtwork {
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
-        .build()
+        .tubeProxy()
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)

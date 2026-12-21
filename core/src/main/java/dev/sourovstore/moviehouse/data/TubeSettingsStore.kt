@@ -157,6 +157,8 @@ object TubeSettingsStore {
     private val _dailyLimitEnabled = mutableStateOf(false)
     private val _dailyLimitMinutes = mutableStateOf(120)
     private val _dailyLimitCountMusic = mutableStateOf(false)
+    private val _proxyConfig = mutableStateOf(TubeProxyConfig())
+    private val _streamClient = mutableStateOf(TubeStreamClient.AUTOMATIC)
     private val _ambientGlow = mutableStateOf(false)
     private val _groupedQualitySelector = mutableStateOf(false)
     private val _sidePanelWidth = mutableStateOf(SIDE_PANEL_DEFAULT)
@@ -396,6 +398,10 @@ object TubeSettingsStore {
     val dailyLimitEnabled: Boolean get() = _dailyLimitEnabled.value
     val dailyLimitMinutes: Int get() = _dailyLimitMinutes.value
     val dailyLimitCountMusic: Boolean get() = _dailyLimitCountMusic.value
+
+    /** Flow's Network: the saved proxy and the stream-client pick. */
+    val proxyConfig: TubeProxyConfig get() = _proxyConfig.value
+    val streamClient: TubeStreamClient get() = _streamClient.value
 
     /** The page around the small player glows with the video's colours (Flow's ambient glow, off by default). */
     val ambientGlow: Boolean get() = _ambientGlow.value
@@ -1007,6 +1013,24 @@ object TubeSettingsStore {
                 .takeIf { it in 15..480 && it % 15 == 0 } ?: 120
         _dailyLimitCountMusic.value =
             sp.getBoolean(K_DAILY_LIMIT_MUSIC, false)
+        _proxyConfig.value = TubeProxyConfig(
+            enabled = sp.getBoolean(K_PROXY_ENABLED, false),
+            type = if (sp.getString(K_PROXY_TYPE, "http") == "socks5") {
+                TubeProxyType.SOCKS5
+            } else {
+                TubeProxyType.HTTP
+            },
+            host = sp.getString(K_PROXY_HOST, "") ?: "",
+            port = sp.getInt(K_PROXY_PORT, 8080),
+            username = sp.getString(K_PROXY_USERNAME, "") ?: "",
+            password = TubeSecretBox.unseal(
+                sp.getString(K_PROXY_PASSWORD, "") ?: "",
+            ),
+            bypassOnVpn = sp.getBoolean(K_PROXY_BYPASS_VPN, false),
+        )
+        TubeProxy.update(_proxyConfig.value)
+        _streamClient.value =
+            TubeStreamClient.fromKey(sp.getString(K_STREAM_CLIENT, null))
         _ambientGlow.value = sp.getBoolean(K_AMBIENT_GLOW, false)
         _groupedQualitySelector.value =
             sp.getBoolean(K_GROUPED_QUALITY_SELECTOR, false)
@@ -1515,6 +1539,45 @@ object TubeSettingsStore {
     fun setTimedCommentsFollow(on: Boolean) {
         _timedCommentsFollow.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_TIMED_COMMENTS_FOLLOW, on).apply()
+    }
+
+    /**
+     * The Network page's Save: the whole proxy lands at once (a
+     * half-typed host never reroutes anything), the password sealed
+     * at rest, and the live selector takes it over immediately.
+     */
+    fun setProxyConfig(config: TubeProxyConfig) {
+        val saved = config.copy(
+            host = config.host.trim(),
+            username = config.username.trim(),
+        )
+        _proxyConfig.value = saved
+        TubeProxy.update(saved)
+        if (::sp.isInitialized) {
+            sp.edit()
+                .putBoolean(K_PROXY_ENABLED, saved.enabled)
+                .putString(
+                    K_PROXY_TYPE,
+                    if (saved.type == TubeProxyType.SOCKS5) "socks5"
+                    else "http",
+                )
+                .putString(K_PROXY_HOST, saved.host)
+                .putInt(K_PROXY_PORT, saved.port)
+                .putString(K_PROXY_USERNAME, saved.username)
+                .putString(
+                    K_PROXY_PASSWORD, TubeSecretBox.seal(saved.password),
+                )
+                .putBoolean(K_PROXY_BYPASS_VPN, saved.bypassOnVpn)
+                .apply()
+        }
+    }
+
+    /** The stream-client pick saves at once, apart from the proxy. */
+    fun setStreamClient(client: TubeStreamClient) {
+        _streamClient.value = client
+        if (::sp.isInitialized) {
+            sp.edit().putString(K_STREAM_CLIENT, client.key).apply()
+        }
     }
 
     fun setAmbientMode(on: Boolean) {
@@ -2562,6 +2625,14 @@ object TubeSettingsStore {
     private const val K_DAILY_LIMIT = "wellbeing_daily_limit_enabled"
     private const val K_DAILY_LIMIT_MIN = "wellbeing_daily_limit_minutes"
     private const val K_DAILY_LIMIT_MUSIC = "wellbeing_daily_limit_music"
+    private const val K_PROXY_ENABLED = "network_proxy_enabled"
+    private const val K_PROXY_TYPE = "network_proxy_type"
+    private const val K_PROXY_HOST = "network_proxy_host"
+    private const val K_PROXY_PORT = "network_proxy_port"
+    private const val K_PROXY_USERNAME = "network_proxy_username"
+    private const val K_PROXY_PASSWORD = "network_proxy_password_sealed"
+    private const val K_PROXY_BYPASS_VPN = "network_proxy_bypass_vpn"
+    private const val K_STREAM_CLIENT = "network_stream_client"
 
     /** Flow's Lock after choices, in minutes; 0 is Immediately. */
     val APP_LOCK_DELAYS: List<Int> = listOf(0, 1, 5, 15)

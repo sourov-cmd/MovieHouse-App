@@ -386,7 +386,7 @@ object TubeAiList {
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
-        .build()
+        .tubeProxy()
 
     private fun get(path: String): ByteArray? = runCatching {
         client.newCall(

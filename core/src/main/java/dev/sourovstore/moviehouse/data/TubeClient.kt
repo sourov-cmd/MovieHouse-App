@@ -66,7 +66,7 @@ object TubeClient {
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
-        .build()
+        .tubeProxy()
 
     private const val BASE = "https://www.youtube.com/youtubei/v1"
     private const val MUSIC_BASE = "https://music.youtube.com/youtubei/v1"
@@ -161,6 +161,52 @@ object TubeClient {
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 " +
                 "(KHTML, like Gecko) Version/26.0 Safari/605.1.15",
         ),
+        /**
+         * The newer visionOS build Flow's stream-client choice
+         * offers as visionOS Experimental; asked first only when
+         * the viewer picks it in Network settings.
+         */
+        VISIONOS_1_06(
+            "VISIONOS", "1.06",
+            "com.google.visionosyoutube/1.06 (RealityDevice14,1; U; " +
+                "CPU visionOS 27_2 like Mac OS X; en_US) gzip",
+        ),
+        /**
+         * The mobile-web identity (Network's Mobile web pick). Its
+         * formats are signed and ciphered, which our direct-URL
+         * player usually cannot open; asked first only from the
+         * watch page when picked, an unplayable answer falls
+         * through to the usual ladder.
+         */
+        MWEB(
+            "MWEB", "2.20261123.09.00",
+            "Mozilla/5.0 (iPad; CPU OS 16_7_10 like Mac OS X) " +
+                "AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+                "Version/16.6 Mobile/15E148 Safari/604.1,gzip(gfe)",
+        ),
+        /**
+         * The Samsung Tizen TV identity (Network's TV pick), asked
+         * anonymously with its Tizen device fields; without them
+         * the player answer asks for a reload. Its formats are
+         * signed, so an unplayable answer falls through.
+         */
+        TVHTML5(
+            "TVHTML5", "5.20260707",
+            "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) " +
+                "AppleWebKit/538.1 (KHTML, like Gecko) " +
+                "Version/2.4.0 TV Safari/538.1",
+        ),
+        /**
+         * PlayStation's TV identity (Network's TV Simply pick);
+         * signed formats again, so it falls through when nothing
+         * playable stands in its answer.
+         */
+        TVHTML5_SIMPLY(
+            "TVHTML5_SIMPLY", "1.1",
+            "Mozilla/5.0 (PS4; Leanback Shell) Gecko/20100101 " +
+                "Firefox/65.0 LeanbackShell/01.00.01.75 " +
+                "Sony PS4/ (PS4, , no, CH)",
+        ),
     }
 
     /** Called beside [ModeStore.init] in MainActivity: restores the visitor identity. */
@@ -201,6 +247,18 @@ object TubeClient {
         if (identity == TubeIdentity.VISIONOS) {
             append(",\"osName\":\"visionOS\",\"osVersion\":\"26.5.23O471\"")
             append(",\"deviceMake\":\"Apple\",\"deviceModel\":\"RealityDevice17,1\"")
+        }
+        if (identity == TubeIdentity.VISIONOS_1_06) {
+            append(",\"osName\":\"visionOS\",\"osVersion\":\"27.2\"")
+            append(",\"deviceMake\":\"Apple\",\"deviceModel\":\"RealityDevice14,1\"")
+        }
+        if (identity == TubeIdentity.TVHTML5) {
+            append(",\"osName\":\"Tizen\",\"osVersion\":\"2.4.0\"")
+            append(",\"deviceMake\":\"Samsung\",\"deviceModel\":\"SmartTV\"")
+        }
+        if (identity == TubeIdentity.TVHTML5_SIMPLY) {
+            append(",\"osName\":\"PlayStation 4\"")
+            append(",\"deviceMake\":\"Sony\",\"deviceModel\":\"PS4\"")
         }
         if (visitor != null) append(",\"visitorData\":").append(q(visitor))
         append("},\"user\":{\"lockedSafetyMode\":false},\"request\":{\"useSsl\":true}}")
@@ -406,17 +464,27 @@ object TubeClient {
      * answer's. A finished stream with playable files never makes the
      * second call: it plays its files like any upload.
      */
-    suspend fun player(videoId: String): TubePlayback? {
+    suspend fun player(
+        videoId: String,
+        includeWebClients: Boolean = false,
+    ): TubePlayback? {
         // Flow asks a ladder of clients, never one alone. Ours keeps
         // the phone-proven ANDROID_VR first and only falls through
         // to VISIONOS, then IOS, when an answer is missing or holds
         // nothing playable; the first playable answer wins, and if
         // none is playable the first real answer stands for the
         // error card. A playable VR answer makes no extra call.
+        // The Network stream-client pick is asked before the ladder
+        // (web picks only where includeWebClients stands: the watch
+        // page — Shorts, music and downloads skip them, Flow's
+        // rule), and its unplayable answer falls through the same.
         var pb: TubePlayback? = null
-        for (identity in listOf(
-            TubeIdentity.ANDROID_VR, TubeIdentity.VISIONOS, TubeIdentity.IOS,
-        )) {
+        val ladder = TubeSettingsStore.streamClient
+            .ladderNames(includeWebClients)
+            .mapNotNull { name ->
+                TubeIdentity.entries.find { it.name == name }
+            }
+        for (identity in ladder) {
             val answer = post("player", identity, "\"videoId\":${q(videoId)}")
                 ?.let { parsePlayer(it) } ?: continue
             if (pb == null) pb = answer

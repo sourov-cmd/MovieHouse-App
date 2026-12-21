@@ -363,7 +363,7 @@ object TubeSponsorBlock {
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
-        .build()
+        .tubeProxy()
 
     suspend fun segments(videoId: String): List<TubeSponsorSegment> =
         withContext(Dispatchers.IO) {

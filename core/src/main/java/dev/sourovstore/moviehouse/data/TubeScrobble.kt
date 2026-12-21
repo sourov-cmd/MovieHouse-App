@@ -82,7 +82,7 @@ object TubeScrobble {
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
-        .build()
+        .tubeProxy()
 
     private fun md5(text: String): String =
         MessageDigest.getInstance("MD5")

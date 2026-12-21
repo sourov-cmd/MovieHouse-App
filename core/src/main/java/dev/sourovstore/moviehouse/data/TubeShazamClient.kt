@@ -31,7 +31,7 @@ object TubeShazamClient {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
-            .build()
+            .tubeProxy()
     }
 
     private val userAgents = listOf(
