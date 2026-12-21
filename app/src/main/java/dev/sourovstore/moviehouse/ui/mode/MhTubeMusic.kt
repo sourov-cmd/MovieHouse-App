@@ -91,6 +91,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1018,32 +1021,47 @@ fun TubeMusicScreen(
                                     Box(Modifier.weight(1f)) {
                                         TubeMusicSectionTitle("Quick picks")
                                     }
-                                    TextButton(onClick = {
-                                        queueSongs = quickPicks
-                                        currentSong = quickPicks.first()
-                                    }) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            queueSongs = quickPicks
+                                            currentSong = quickPicks.first()
+                                        },
+                                        contentPadding = PaddingValues(
+                                            horizontal = 12.dp,
+                                            vertical = 0.dp,
+                                        ),
+                                        modifier = Modifier.height(32.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.PlayArrow,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
                                         Text(
                                             "Play all",
-                                            color = MhTubeAccent,
-                                            fontSize = 14.sp,
+                                            fontSize = 13.sp,
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                     }
                                 }
                             }
                             item {
+                              BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                val laneWidth = (maxWidth - 24.dp - 48.dp)
+                                    .coerceIn(240.dp, 360.dp)
                                 LazyHorizontalGrid(
                                     rows = GridCells.Fixed(4),
                                     contentPadding = PaddingValues(
-                                        horizontal = 16.dp,
+                                        horizontal = 12.dp,
                                     ),
                                     horizontalArrangement =
                                         Arrangement.spacedBy(8.dp),
                                     verticalArrangement =
-                                        Arrangement.spacedBy(8.dp),
+                                        Arrangement.spacedBy(2.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(56.dp * 4 + 8.dp * 3),
+                                        .height(64.dp * 4 + 2.dp * 3),
                                 ) {
                                     gridItems(
                                         quickPicks,
@@ -1051,7 +1069,7 @@ fun TubeMusicScreen(
                                     ) { song ->
                                         Row(
                                             Modifier
-                                                .width(280.dp)
+                                                .width(laneWidth)
                                                 .fillMaxHeight()
                                                 .clip(RoundedCornerShape(12.dp))
                                                 .background(MhCard)
@@ -1059,7 +1077,10 @@ fun TubeMusicScreen(
                                                     queueSongs = quickPicks
                                                     currentSong = song
                                                 }
-                                                .padding(end = 12.dp),
+                                                .padding(
+                                                    horizontal = 12.dp,
+                                                    vertical = 8.dp,
+                                                ),
                                             verticalAlignment =
                                                 Alignment.CenterVertically,
                                         ) {
@@ -1069,25 +1090,36 @@ fun TubeMusicScreen(
                                                 contentScale =
                                                     ContentScale.Crop,
                                                 modifier = Modifier
-                                                    .size(56.dp)
+                                                    .size(48.dp)
+                                                    .clip(
+                                                        RoundedCornerShape(
+                                                            8.dp,
+                                                        ),
+                                                    )
                                                     .background(MhBg),
                                             )
-                                            Spacer(Modifier.width(12.dp))
-                                            Column {
+                                            Spacer(Modifier.width(16.dp))
+                                            Column(Modifier.weight(1f)) {
                                                 Text(
                                                     text = song.title,
-                                                    color = MhTextPrimary,
-                                                    fontSize = 14.sp,
+                                                    style = MaterialTheme
+                                                        .typography.bodyLarge,
                                                     fontWeight =
                                                         FontWeight.Medium,
+                                                    color = MhTextPrimary,
                                                     maxLines = 1,
                                                     overflow =
                                                         TextOverflow.Ellipsis,
                                                 )
+                                                Spacer(
+                                                    Modifier.height(4.dp),
+                                                )
                                                 Text(
                                                     text = song.artist,
-                                                    color = MhTextSecondary,
-                                                    fontSize = 12.sp,
+                                                    style = MaterialTheme
+                                                        .typography.bodySmall,
+                                                    color = MhTextPrimary
+                                                        .copy(alpha = 0.6f),
                                                     maxLines = 1,
                                                     overflow =
                                                         TextOverflow.Ellipsis,
@@ -1096,6 +1128,7 @@ fun TubeMusicScreen(
                                         }
                                     }
                                 }
+                              }
                                 Spacer(Modifier.height(8.dp))
                             }
                         }
@@ -1134,6 +1167,146 @@ fun TubeMusicScreen(
                                     onOpenSeeAll = onOpenSeeAll,
                                 )
                             }
+                            val rankedShelf =
+                                shelf.title.contains("Trending", true) ||
+                                    shelf.title.contains("Charts", true)
+                            if (rankedShelf && shelf.songs.isNotEmpty()) {
+                                item {
+                                  BoxWithConstraints(
+                                      Modifier.fillMaxWidth(),
+                                  ) {
+                                    val laneWidth =
+                                        (maxWidth - 24.dp - 56.dp)
+                                            .coerceIn(240.dp, 320.dp)
+                                    LazyHorizontalGrid(
+                                        rows = GridCells.Fixed(4),
+                                        contentPadding = PaddingValues(
+                                            horizontal = 12.dp,
+                                        ),
+                                        horizontalArrangement =
+                                            Arrangement.spacedBy(8.dp),
+                                        verticalArrangement =
+                                            Arrangement.spacedBy(2.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(64.dp * 4 + 2.dp * 3),
+                                    ) {
+                                        gridItems(
+                                            shelf.songs.take(20)
+                                                .withIndex().toList(),
+                                            key = {
+                                                "charts:" +
+                                                    it.value.videoId
+                                            },
+                                        ) { (index, song) ->
+                                            Row(
+                                                Modifier
+                                                    .width(laneWidth)
+                                                    .fillMaxHeight()
+                                                    .clip(
+                                                        RoundedCornerShape(
+                                                            12.dp,
+                                                        ),
+                                                    )
+                                                    .background(MhCard)
+                                                    .clickable {
+                                                        queueSongs =
+                                                            shelf.songs
+                                                        currentSong = song
+                                                    }
+                                                    .padding(
+                                                        horizontal = 12.dp,
+                                                        vertical = 8.dp,
+                                                    ),
+                                                verticalAlignment =
+                                                    Alignment
+                                                        .CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = "#" +
+                                                        (index + 1),
+                                                    style = MaterialTheme
+                                                        .typography
+                                                        .labelSmall,
+                                                    fontWeight =
+                                                        FontWeight.Bold,
+                                                    color = if (index < 3) {
+                                                        MhTubeAccent
+                                                    } else {
+                                                        MhTextSecondary
+                                                    },
+                                                    modifier = Modifier
+                                                        .padding(end = 4.dp),
+                                                )
+                                                Spacer(
+                                                    Modifier.width(8.dp),
+                                                )
+                                                AsyncImage(
+                                                    model =
+                                                        song.thumbnailUrl,
+                                                    contentDescription =
+                                                        null,
+                                                    contentScale =
+                                                        ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .clip(
+                                                            RoundedCornerShape(
+                                                                8.dp,
+                                                            ),
+                                                        )
+                                                        .background(MhBg),
+                                                )
+                                                Spacer(
+                                                    Modifier.width(16.dp),
+                                                )
+                                                Column(
+                                                    Modifier.weight(1f),
+                                                ) {
+                                                    Text(
+                                                        text = song.title,
+                                                        style =
+                                                            MaterialTheme
+                                                                .typography
+                                                                .bodyLarge,
+                                                        fontWeight =
+                                                            FontWeight
+                                                                .Medium,
+                                                        color =
+                                                            MhTextPrimary,
+                                                        maxLines = 1,
+                                                        overflow =
+                                                            TextOverflow
+                                                                .Ellipsis,
+                                                    )
+                                                    Spacer(
+                                                        Modifier
+                                                            .height(4.dp),
+                                                    )
+                                                    Text(
+                                                        text = song.artist,
+                                                        style =
+                                                            MaterialTheme
+                                                                .typography
+                                                                .bodySmall,
+                                                        color =
+                                                            MhTextPrimary
+                                                                .copy(
+                                                                    alpha =
+                                                                        0.6f,
+                                                                ),
+                                                        maxLines = 1,
+                                                        overflow =
+                                                            TextOverflow
+                                                                .Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                  }
+                                }
+                            } else {
                             items(shelf.songs, key = { it.videoId }) { song ->
                                 TubeMusicSongRow(
                                     song = song,
@@ -1155,6 +1328,7 @@ fun TubeMusicScreen(
                                         onOpenVideo(song.videoId, song.title)
                                     },
                                 )
+                            }
                             }
                             // Albums, artists and playlists stand as
                             // Flow's card lane under the shelf header:
