@@ -18,7 +18,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -1554,12 +1561,58 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                         verticalAlignment =
                             Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                            tint = MhTubeAccent,
-                            modifier = Modifier.size(24.dp),
-                        )
+                        val localQueueWave =
+                            rememberInfiniteTransition(
+                                label = "localQueueWave",
+                            )
+                        Box(
+                            Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MhSurface),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(1.5.dp),
+                                verticalAlignment =
+                                    Alignment.CenterVertically,
+                            ) {
+                                repeat(3) { barIndex ->
+                                    val barHeight by
+                                        localQueueWave.animateFloat(
+                                            initialValue = 6f,
+                                            targetValue = 16f,
+                                            animationSpec =
+                                                infiniteRepeatable(
+                                                    animation = tween(
+                                                        durationMillis = 350,
+                                                        easing =
+                                                            FastOutSlowInEasing,
+                                                    ),
+                                                    repeatMode =
+                                                        RepeatMode.Reverse,
+                                                    initialStartOffset =
+                                                        StartOffset(
+                                                            120 * barIndex,
+                                                        ),
+                                                ),
+                                            label = "localQueueBar",
+                                        )
+                                    Box(
+                                        Modifier
+                                            .width(2.5.dp)
+                                            .height(barHeight.dp)
+                                            .clip(
+                                                RoundedCornerShape(
+                                                    1.25.dp,
+                                                ),
+                                            )
+                                            .background(MhTubeAccent),
+                                    )
+                                }
+                            }
+                        }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
