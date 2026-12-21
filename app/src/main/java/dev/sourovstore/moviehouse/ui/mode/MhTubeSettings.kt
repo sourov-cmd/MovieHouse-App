@@ -1003,6 +1003,12 @@ fun TubeSettingsScreen(
                     selected = TubeSettingsStore.feedColumns,
                     onPick = { TubeSettingsStore.setFeedColumns(it) },
                 )
+                TubeSettingsSwitchRow(
+                    title = "Library previews",
+                    body = "Show a row of items under each Library section",
+                    checked = TubeSettingsStore.libraryPreviews,
+                    onChange = { TubeSettingsStore.setLibraryPreviews(it) },
+                )
                 TubeSettingsChoiceRow(
                     title = "Loading animation",
                     body = "How the grey placeholders move while a feed " +

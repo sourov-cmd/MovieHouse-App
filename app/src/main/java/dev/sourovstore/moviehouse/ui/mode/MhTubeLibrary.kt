@@ -153,6 +153,7 @@ fun TubeLibraryScreen(
     var playlistsOpen by remember { mutableStateOf(false) }
     var localMediaOpen by remember { mutableStateOf(false) }
     var downloadsOpen by remember { mutableStateOf(false) }
+    var savedShortsOpen by remember { mutableStateOf(false) }
     // Flow's shelves stand as placeholders while their rows land
     // (its flows start empty); ours read local stores, so the
     // placeholder stands for the first frame only, no timer.
@@ -190,6 +191,13 @@ fun TubeLibraryScreen(
     }
     if (localMediaOpen) {
         TubeLocalMediaPage(onBack = { localMediaOpen = false })
+        return
+    }
+    if (savedShortsOpen) {
+        TubeSavedShortsPage(
+            onBack = { savedShortsOpen = false },
+            onOpenVideo = onOpenVideo,
+        )
         return
     }
     if (downloadsOpen) {
@@ -278,7 +286,119 @@ fun TubeLibraryScreen(
                 }
             }
 
-            if (!shelvesReady && !libraryEmpty) {
+            if (!TubeSettingsStore.libraryPreviews) {
+                // Flow with previews off: no shelves, no empty state,
+                // the "Your Content" section list with counts.
+                item {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        Text(
+                            text = "Your Content",
+                            color = MhTubeAccent,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(
+                                horizontal = 8.dp, vertical = 8.dp,
+                            ),
+                        )
+                        if (TubeSettingsStore.showHistoryShelf) {
+                            TubeLibraryNavRow(
+                                icon = Icons.Outlined.History,
+                                title = "History",
+                                subtitle = when (history.size) {
+                                    1 -> "1 item"
+                                    else -> "${history.size} items"
+                                },
+                                onClick = { historyOpen = true },
+                            )
+                        }
+                        if (TubeSettingsStore.showPlaylistsShelf) {
+                            val count = playlists.size +
+                                savedCollections.size
+                            TubeLibraryNavRow(
+                                icon = Icons.AutoMirrored.Outlined
+                                    .PlaylistPlay,
+                                title = "Playlists",
+                                subtitle = when (count) {
+                                    1 -> "1 playlist"
+                                    else -> "$count playlists"
+                                },
+                                onClick = { playlistsOpen = true },
+                            )
+                        }
+                        if (TubeSettingsStore.showWatchLaterShelf) {
+                            TubeLibraryNavRow(
+                                icon = Icons.Outlined.WatchLater,
+                                title = "Watch Later",
+                                subtitle = when (watchLater.size) {
+                                    1 -> "1 video"
+                                    else -> "${watchLater.size} videos"
+                                },
+                                onClick = {
+                                    onOpenLocalPlaylist(
+                                        TubePlaylistStore.WATCH_LATER_ID,
+                                        "Watch Later",
+                                    )
+                                },
+                            )
+                        }
+                        if (TubeSettingsStore.showLikedVideosShelf) {
+                            TubeLibraryNavRow(
+                                icon = Icons.Outlined.ThumbUp,
+                                title = "Liked videos",
+                                subtitle = when (likedVideos.size) {
+                                    1 -> "1 video"
+                                    else -> "${likedVideos.size} videos"
+                                },
+                                onClick = {
+                                    onOpenLocalPlaylist(
+                                        TubePlaylistStore.LIKED_VIDEOS_ID,
+                                        "Liked videos",
+                                    )
+                                },
+                            )
+                        }
+                        if (TubeSettingsStore.showLikedMusicShelf) {
+                            TubeLibraryNavRow(
+                                icon = Icons.Outlined.FavoriteBorder,
+                                title = "Liked music",
+                                subtitle = when (likedSongs.size) {
+                                    1 -> "1 song"
+                                    else -> "${likedSongs.size} songs"
+                                },
+                                onClick = {
+                                    if (likedSongs.isNotEmpty()) {
+                                        queueSongs = likedSongs
+                                        currentSong = likedSongs.first()
+                                    }
+                                },
+                            )
+                        }
+                        if (TubeSettingsStore.showDownloadsShelf) {
+                            TubeLibraryNavRow(
+                                icon = Icons.Outlined.Download,
+                                title = "Downloads",
+                                subtitle = when (libraryDownloads.size) {
+                                    0 -> "No downloads yet"
+                                    1 -> "1 item"
+                                    else -> "${libraryDownloads.size} items"
+                                },
+                                onClick = { downloadsOpen = true },
+                            )
+                        }
+                        if (TubeSettingsStore.effectiveSavedShortsShelf) {
+                            TubeLibraryNavRow(
+                                icon = Icons.Outlined.VideoLibrary,
+                                title = "Saved Shorts",
+                                subtitle = when (savedShorts.size) {
+                                    1 -> "1 Short"
+                                    else -> "${savedShorts.size} Shorts"
+                                },
+                                onClick = { savedShortsOpen = true },
+                            )
+                        }
+                    }
+                }
+            } else if (!shelvesReady && !libraryEmpty) {
                 if (TubeSettingsStore.showHistoryShelf) item {
                     TubeLibraryShelfHeader(
                         icon = Icons.Outlined.History,
@@ -591,7 +711,10 @@ fun TubeLibraryScreen(
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                     )
-                    if (libraryEmpty && TubeSettingsStore.showDownloadsShelf) {
+                    if (libraryEmpty &&
+                        TubeSettingsStore.libraryPreviews &&
+                        TubeSettingsStore.showDownloadsShelf
+                    ) {
                         TubeLibraryNavRow(
                             icon = Icons.Outlined.Download,
                             title = "Downloads",
@@ -1125,6 +1248,63 @@ private fun TubeLibraryPageRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+/**
+ * The Saved Shorts section page: back, title, every saved short as a
+ * row opening the video, like the shelf cards do.
+ */
+@Composable
+private fun TubeSavedShortsPage(
+    onBack: () -> Unit,
+    onOpenVideo: (video: dev.sourovstore.moviehouse.data.TubeVideo) -> Unit,
+) {
+    val savedShorts = TubePlaylistStore.videosOf(
+        TubePlaylistStore.SAVED_SHORTS_ID,
+    )
+    androidx.activity.compose.BackHandler { onBack() }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MhBg),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                tint = MhTextPrimary,
+                modifier = Modifier
+                    .clickable { onBack() }
+                    .padding(8.dp),
+            )
+            Text(
+                text = "Saved Shorts",
+                color = MhTextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (savedShorts.isEmpty()) {
+            TubeLibraryEmptyShelf("No saved shorts yet")
+        } else {
+            LazyColumn(Modifier.fillMaxWidth()) {
+                items(savedShorts, key = { it.videoId }) { video ->
+                    TubeLibraryPageRow(
+                        title = rememberTubeDisplayTitle(video),
+                        subtitle = video.channelName,
+                        thumbnailUrl = video.thumbnailUrl,
+                        onOpen = { onOpenVideo(video) },
+                    )
+                }
+            }
         }
     }
 }

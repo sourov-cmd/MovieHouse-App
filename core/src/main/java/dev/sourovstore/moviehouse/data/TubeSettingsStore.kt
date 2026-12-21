@@ -211,6 +211,7 @@ object TubeSettingsStore {
         mutableStateOf(QUEUE_SWIPE_REMOVE)
     private val _miniLongPress = mutableStateOf(MINI_LONG_PRESS_NOTHING)
     private val _miniBarProgress = mutableStateOf(MINI_PROGRESS_NONE)
+    private val _libraryPreviews = mutableStateOf(true)
     private val _showHistoryShelf = mutableStateOf(true)
     private val _showPlaylistsShelf = mutableStateOf(true)
     private val _showWatchLaterShelf = mutableStateOf(true)
@@ -579,6 +580,10 @@ object TubeSettingsStore {
 
     /** How the music mini bar shows progress (Flow: none). */
     val miniBarProgress: String get() = _miniBarProgress.value
+
+    /** Flow's Library previews master switch (default on): off
+     *  swaps the shelves for the section list. */
+    val libraryPreviews: Boolean get() = _libraryPreviews.value
 
     /** Library shelves shown or hidden (Flow's library settings). */
     val showHistoryShelf: Boolean get() = _showHistoryShelf.value
@@ -1125,6 +1130,8 @@ object TubeSettingsStore {
         _miniBarProgress.value = sp.getString(K_MINI_BAR_PROGRESS, null)
             ?.takeIf { it in MINI_PROGRESS_OPTIONS }
             ?: MINI_PROGRESS_NONE
+        _libraryPreviews.value =
+            sp.getBoolean(K_LIBRARY_PREVIEWS, true)
         _showHistoryShelf.value = sp.getBoolean(K_SHELF_HISTORY, true)
         _showPlaylistsShelf.value = sp.getBoolean(K_SHELF_PLAYLISTS, true)
         _showWatchLaterShelf.value = sp.getBoolean(K_SHELF_WATCH_LATER, true)
@@ -1954,6 +1961,13 @@ object TubeSettingsStore {
         }
     }
 
+    fun setLibraryPreviews(on: Boolean) {
+        _libraryPreviews.value = on
+        if (::sp.isInitialized) {
+            sp.edit().putBoolean(K_LIBRARY_PREVIEWS, on).apply()
+        }
+    }
+
     fun setShowHistoryShelf(on: Boolean) {
         _showHistoryShelf.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_SHELF_HISTORY, on).apply()
@@ -2778,6 +2792,7 @@ object TubeSettingsStore {
             ?.filter { it in MINI_BAR_BUTTONS }
             ?.distinct()?.take(MAX_MINI_BAR_BUTTONS)
             ?: DEFAULT_MINI_BAR_BUTTONS
+    private const val K_LIBRARY_PREVIEWS = "library_previews"
     private const val K_SHELF_HISTORY = "shelf_history"
     private const val K_SHELF_PLAYLISTS = "shelf_playlists"
     private const val K_SHELF_WATCH_LATER = "shelf_watch_later"
