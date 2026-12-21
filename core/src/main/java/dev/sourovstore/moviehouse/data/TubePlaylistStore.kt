@@ -219,7 +219,7 @@ object TubePlaylistStore {
      */
     fun mergeItems(incoming: List<TubeLocalPlaylistItem>): Int {
         val knownLists = playlists.map { it.playlistId }.toSet() +
-            setOf(WATCH_LATER_ID, LIKED_VIDEOS_ID)
+            setOf(WATCH_LATER_ID, LIKED_VIDEOS_ID, SAVED_SHORTS_ID)
         val before = items.map { it.playlistId to it.videoId }.toSet()
         val merged = (items + incoming.filter {
             it.videoId.isNotBlank() && it.playlistId in knownLists

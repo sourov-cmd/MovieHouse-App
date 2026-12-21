@@ -64,6 +64,7 @@ import dev.sourovstore.moviehouse.data.TubeTakeoutHtml
 import dev.sourovstore.moviehouse.data.TubeLibreTubePlaylists
 import dev.sourovstore.moviehouse.data.TubeNewPipeHistory
 import dev.sourovstore.moviehouse.data.TubeNewPipePlaylists
+import dev.sourovstore.moviehouse.data.TubePlaylistFile
 import dev.sourovstore.moviehouse.data.TubeLocalPlaylistItem
 import dev.sourovstore.moviehouse.data.TubePlaylistCsv
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
@@ -768,6 +769,248 @@ fun TubeBackupPage() {
             }
         }
 
+    val playlistsExportPicker =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/zip"),
+        ) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            busy = true
+            scope.launch {
+                val count = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val items = TubePlaylistStore.allItems()
+                        fun listEntry(
+                            name: String,
+                            kind: String,
+                            playlistId: String,
+                        ): TubePlaylistFile.Entry? {
+                            val rows = items
+                                .filter { it.playlistId == playlistId }
+                                .sortedBy { it.addedAt }
+                            if (rows.isEmpty()) return null
+                            return TubePlaylistFile.Entry(
+                                name = name,
+                                kind = kind,
+                                isMusic = false,
+                                videos = rows.map { row ->
+                                    TubePlaylistFile.Video(
+                                        videoId = row.videoId,
+                                        title = row.title,
+                                        channelName = row.channelName,
+                                        thumbnailUrl = row.thumbnailUrl,
+                                        addedAt = row.addedAt,
+                                    )
+                                },
+                            )
+                        }
+                        val entries = mutableListOf<TubePlaylistFile.Entry>()
+                        listEntry(
+                            "Watch later",
+                            "watch_later",
+                            TubePlaylistStore.WATCH_LATER_ID,
+                        )?.let { entries += it }
+                        listEntry(
+                            "Liked videos",
+                            "liked",
+                            TubePlaylistStore.LIKED_VIDEOS_ID,
+                        )?.let { entries += it }
+                        val likedMusic =
+                            TubeMusicSaveStore.likedSongsWithTime()
+                        if (likedMusic.isNotEmpty()) {
+                            entries += TubePlaylistFile.Entry(
+                                name = "Liked music",
+                                kind = "liked_music",
+                                isMusic = true,
+                                videos = likedMusic.map { row ->
+                                    TubePlaylistFile.Video(
+                                        videoId = row.song.videoId,
+                                        title = row.song.title,
+                                        channelName = row.song.artist,
+                                        thumbnailUrl =
+                                            row.song.thumbnailUrl,
+                                        addedAt = row.likedAt,
+                                    )
+                                },
+                            )
+                        }
+                        listEntry(
+                            "Saved Shorts",
+                            "saved_shorts",
+                            TubePlaylistStore.SAVED_SHORTS_ID,
+                        )?.let { entries += it }
+                        for (list in TubePlaylistStore.playlists) {
+                            val rows = items
+                                .filter { it.playlistId == list.playlistId }
+                                .sortedBy { it.addedAt }
+                            entries += TubePlaylistFile.Entry(
+                                name = list.name,
+                                kind = null,
+                                isMusic = false,
+                                videos = rows.map { row ->
+                                    TubePlaylistFile.Video(
+                                        videoId = row.videoId,
+                                        title = row.title,
+                                        channelName = row.channelName,
+                                        thumbnailUrl = row.thumbnailUrl,
+                                        addedAt = row.addedAt,
+                                    )
+                                },
+                            )
+                        }
+                        context.contentResolver
+                            .openOutputStream(uri, "wt")
+                            ?.use { out ->
+                                out.write(
+                                    TubePlaylistFile.encodeArchive(
+                                        entries,
+                                        System.currentTimeMillis(),
+                                    ),
+                                )
+                            } ?: error("no stream")
+                        entries.size
+                    }.getOrNull()
+                }
+                busy = false
+                say(
+                    when {
+                        count == null -> "Couldn't save the playlists"
+                        count == 1 -> "Saved 1 playlist"
+                        else -> "Saved $count playlists"
+                    },
+                )
+            }
+        }
+
+    val playlistsImportPicker =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            busy = true
+            scope.launch {
+                val outcome = withContext(Dispatchers.IO) {
+                    val bytes = runCatching {
+                        context.contentResolver.openInputStream(uri)
+                            ?.use { it.readBytes() }
+                    }.getOrNull() ?: return@withContext null
+                    val entries = TubePlaylistFile.decode(bytes)
+                        ?: return@withContext null
+                    var made = 0
+                    var added = 0
+                    var skippedMusic = 0
+                    val now = System.currentTimeMillis()
+                    for (entry in entries) {
+                        val fixedId = when (entry.kind) {
+                            "watch_later" ->
+                                TubePlaylistStore.WATCH_LATER_ID
+                            "liked" ->
+                                TubePlaylistStore.LIKED_VIDEOS_ID
+                            "saved_shorts" ->
+                                TubePlaylistStore.SAVED_SHORTS_ID
+                            else -> null
+                        }
+                        when {
+                            entry.kind == "liked_music" -> {
+                                added += TubeMusicSaveStore.mergeLiked(
+                                    entry.videos.mapIndexed { index, video ->
+                                        TubeLikedSong(
+                                            song = TubeSong(
+                                                videoId = video.videoId,
+                                                title = video.title
+                                                    .ifBlank {
+                                                        "Untitled song"
+                                                    },
+                                                artist = video.channelName,
+                                                album = null,
+                                                thumbnailUrl =
+                                                    video.thumbnailUrl,
+                                                durationText = null,
+                                            ),
+                                            likedAt = video.addedAt
+                                                ?: (now - index),
+                                        )
+                                    },
+                                )
+                            }
+                            fixedId != null -> {
+                                added += TubePlaylistStore.mergeItems(
+                                    entry.videos.mapIndexed { index, video ->
+                                        TubeLocalPlaylistItem(
+                                            playlistId = fixedId,
+                                            videoId = video.videoId,
+                                            title = video.title.ifBlank {
+                                                "Untitled video"
+                                            },
+                                            channelName = video.channelName,
+                                            thumbnailUrl =
+                                                video.thumbnailUrl,
+                                            addedAt = video.addedAt
+                                                ?: (now + index),
+                                        )
+                                    },
+                                )
+                            }
+                            entry.isMusic -> skippedMusic++
+                            else -> {
+                                val created = TubePlaylistStore.create(
+                                    entry.name.ifBlank {
+                                        "Imported playlist"
+                                    },
+                                ) ?: continue
+                                made++
+                                added += TubePlaylistStore.mergeItems(
+                                    entry.videos.mapIndexed { index, video ->
+                                        TubeLocalPlaylistItem(
+                                            playlistId = created.playlistId,
+                                            videoId = video.videoId,
+                                            title = video.title.ifBlank {
+                                                "Untitled video"
+                                            },
+                                            channelName = video.channelName,
+                                            thumbnailUrl =
+                                                video.thumbnailUrl,
+                                            addedAt = video.addedAt
+                                                ?: (now + index),
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    Triple(made, added, skippedMusic)
+                }
+                busy = false
+                say(
+                    when {
+                        outcome == null ->
+                            "That file is not a playlists file " +
+                                "Flow or MH Tube saved. " +
+                                "Nothing changed."
+                        outcome.first == 0 && outcome.second == 0 &&
+                            outcome.third == 0 ->
+                            "Those playlists are already here. " +
+                                "Nothing changed."
+                        else -> buildString {
+                            append("Imported ")
+                            append(outcome.first)
+                            append(" playlists with ")
+                            append(outcome.second)
+                            append(" videos.")
+                            if (outcome.third > 0) {
+                                append(" ")
+                                append(outcome.third)
+                                append(
+                                    " music playlists were left " +
+                                        "out: local music " +
+                                        "playlists are not built yet.",
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+        }
+
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -878,7 +1121,21 @@ fun TubeBackupPage() {
                         "mh-tube-watch-history.json",
                     )
                 }
+                BackupRow(
+                    icon = Icons.Outlined.FileUpload,
+                    title = "Playlists",
+                    body = "Your playlists, Watch later, likes " +
+                        "and Saved Shorts in one file Flow " +
+                        "can import",
+                    enabled = !busy,
+                ) {
+                    playlistsExportPicker.launch(
+                        "mh_tube_playlists_" +
+                            "${System.currentTimeMillis()}.zip",
+                    )
+                }
             }
+
 
             BackupTab.IMPORT -> {
                 BackupGroup("Restore")
@@ -892,6 +1149,26 @@ fun TubeBackupPage() {
                 ) {
                     importPicker.launch(
                         arrayOf("application/json", "text/plain", "*/*"),
+                    )
+                }
+                BackupGroup("Playlists")
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import playlists",
+                    body = "Import a playlists ZIP or single " +
+                        "playlist file saved by Flow or " +
+                        "MH Tube. Watch later, likes and " +
+                        "Saved Shorts go back into their " +
+                        "own lists.",
+                    enabled = !busy,
+                ) {
+                    playlistsImportPicker.launch(
+                        arrayOf(
+                            "application/zip",
+                            "application/json",
+                            "application/octet-stream",
+                            "*/*",
+                        ),
                     )
                 }
                 BackupGroup("NewPipe")
