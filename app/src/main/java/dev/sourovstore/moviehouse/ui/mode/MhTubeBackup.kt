@@ -55,6 +55,10 @@ import dev.sourovstore.moviehouse.data.TubeWatchHistoryFile
 import dev.sourovstore.moviehouse.data.TubeNewPipeRef
 import dev.sourovstore.moviehouse.data.TubeNewPipeSubs
 import dev.sourovstore.moviehouse.data.TubeSubsFile
+import dev.sourovstore.moviehouse.data.TubeLikedSong
+import dev.sourovstore.moviehouse.data.TubeMusicSaveStore
+import dev.sourovstore.moviehouse.data.TubeSong
+import dev.sourovstore.moviehouse.data.TubeTakeoutLikes
 import dev.sourovstore.moviehouse.data.TubeLocalPlaylistItem
 import dev.sourovstore.moviehouse.data.TubePlaylistCsv
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
@@ -460,6 +464,103 @@ fun TubeBackupPage() {
         if (uri != null) importPlaylistCsv(uri, forceWatchLater = true)
     }
 
+    val likesPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val added = withContext(Dispatchers.IO) {
+                val bytes = runCatching {
+                    context.contentResolver.openInputStream(uri)
+                        ?.use { it.readBytes() }
+                }.getOrNull() ?: return@withContext -1
+                val text = if (bytes.size >= 2 &&
+                    bytes[0] == 'P'.code.toByte() &&
+                    bytes[1] == 'K'.code.toByte()
+                ) {
+                    var found: String? = null
+                    runCatching {
+                        java.util.zip.ZipInputStream(
+                            java.io.ByteArrayInputStream(bytes),
+                        ).use { zip ->
+                            var entry = zip.nextEntry
+                            while (entry != null && found == null) {
+                                if (!entry.isDirectory &&
+                                    TubeTakeoutLikes
+                                        .isMyActivityEntry(entry.name)
+                                ) {
+                                    found = zip.readBytes()
+                                        .toString(Charsets.UTF_8)
+                                } else {
+                                    zip.closeEntry()
+                                    entry = zip.nextEntry
+                                }
+                            }
+                        }
+                    }
+                    found
+                } else {
+                    bytes.toString(Charsets.UTF_8)
+                } ?: return@withContext -1
+                val likes = TubeTakeoutLikes.decode(text)
+                    ?: return@withContext -1
+                if (likes.isEmpty()) return@withContext 0
+                val videoLikes = likes.filterNot { it.isMusic }
+                val musicLikes = likes.filter { it.isMusic }
+                val addedVideos = TubePlaylistStore.mergeItems(
+                    videoLikes.map { like ->
+                        TubeLocalPlaylistItem(
+                            playlistId =
+                                TubePlaylistStore.LIKED_VIDEOS_ID,
+                            videoId = like.videoId,
+                            title = like.title,
+                            channelName = like.channelName,
+                            thumbnailUrl =
+                                "https://i.ytimg.com/vi/" +
+                                    like.videoId + "/hqdefault.jpg",
+                            addedAt = like.likedAt,
+                        )
+                    },
+                )
+                val addedMusic = TubeMusicSaveStore.mergeLiked(
+                    musicLikes.map { like ->
+                        TubeLikedSong(
+                            song = TubeSong(
+                                videoId = like.videoId,
+                                title = like.title,
+                                artist = like.channelName,
+                                album = null,
+                                thumbnailUrl =
+                                    "https://i.ytimg.com/vi/" +
+                                        like.videoId +
+                                        "/hqdefault.jpg",
+                                durationText = null,
+                            ),
+                            likedAt = like.likedAt,
+                        )
+                    },
+                )
+                addedVideos + addedMusic
+            }
+            busy = false
+            say(
+                when {
+                    added < 0 ->
+                        "That file could not be read as a " +
+                            "My Activity export. Pick its " +
+                            "YouTube JSON file, or the ZIP " +
+                            "that holds it."
+                    added == 0 ->
+                        "No new likes found in that file. " +
+                            "Nothing changed."
+                    else -> "Imported " + added +
+                        " liked videos and songs."
+                },
+            )
+        }
+    }
+
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -642,6 +743,22 @@ fun TubeBackupPage() {
                             "text/comma-separated-values",
                             "text/csv",
                             "text/plain",
+                        ),
+                    )
+                }
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import Likes",
+                    body = "Import liked videos from a Google " +
+                        "Takeout My Activity export (JSON).",
+                    enabled = !busy,
+                ) {
+                    likesPicker.launch(
+                        arrayOf(
+                            "application/json",
+                            "application/zip",
+                            "application/octet-stream",
+                            "*/*",
                         ),
                     )
                 }
