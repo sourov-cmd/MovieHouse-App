@@ -62,6 +62,7 @@ import dev.sourovstore.moviehouse.data.TubeTakeoutLikes
 import dev.sourovstore.moviehouse.data.TubeRecentSearchStore
 import dev.sourovstore.moviehouse.data.TubeTakeoutHtml
 import dev.sourovstore.moviehouse.data.TubeLibreTubePlaylists
+import dev.sourovstore.moviehouse.data.TubeNewPipeHistory
 import dev.sourovstore.moviehouse.data.TubeLocalPlaylistItem
 import dev.sourovstore.moviehouse.data.TubePlaylistCsv
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
@@ -663,6 +664,44 @@ fun TubeBackupPage() {
             }
         }
 
+    val newPipeHistoryPicker =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            busy = true
+            scope.launch {
+                val added = withContext(Dispatchers.IO) {
+                    val bytes = runCatching {
+                        context.contentResolver.openInputStream(uri)
+                            ?.use { it.readBytes() }
+                    }.getOrNull() ?: return@withContext -1
+                    val rows = TubeNewPipeHistory.decode(
+                        bytes,
+                        context.cacheDir,
+                        System.currentTimeMillis(),
+                    ) ?: return@withContext -1
+                    TubeHistoryStore.merge(rows)
+                }
+                busy = false
+                say(
+                    when {
+                        added < 0 ->
+                            "That file is not a NewPipe " +
+                                "backup with watch history. " +
+                                "Pick the backup ZIP or " +
+                                "newpipe.db. Nothing changed."
+                        added == 0 ->
+                            "No new watch history found " +
+                                "in that file. Nothing changed."
+                        else -> "Imported " + added +
+                            " videos into your watch " +
+                            "history from NewPipe."
+                    },
+                )
+            }
+        }
+
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -799,6 +838,23 @@ fun TubeBackupPage() {
                 ) {
                     newPipeImportPicker.launch(
                         arrayOf("application/json", "text/plain", "*/*"),
+                    )
+                }
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import NewPipe History",
+                    body = "Import your watch history from a " +
+                        "NewPipe backup ZIP or newpipe.db " +
+                        "file.",
+                    enabled = !busy,
+                ) {
+                    newPipeHistoryPicker.launch(
+                        arrayOf(
+                            "application/zip",
+                            "application/octet-stream",
+                            "application/x-sqlite3",
+                            "*/*",
+                        ),
                     )
                 }
                 BackupGroup("YouTube and Google Takeout")
