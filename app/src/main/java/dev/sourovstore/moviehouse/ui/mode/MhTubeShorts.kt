@@ -809,6 +809,7 @@ private fun TubeShortPage(
         val servedBy = playback?.sourceIdentity
         if (playError && !identityRetried && servedBy != null) {
             identityRetried = true
+            TubeClient.reportStreamRefused(servedBy)
             loadPlayback(skip = setOf(servedBy))
         }
     }

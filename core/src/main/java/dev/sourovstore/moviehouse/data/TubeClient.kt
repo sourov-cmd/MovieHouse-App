@@ -222,6 +222,40 @@ object TubeClient {
         sp?.edit()?.remove(K_VISITOR)?.apply()
     }
 
+    // Clients whose stream bytes GVS refused, remembered for
+    // 30 minutes so the ladder stops restarting at one
+    // (Flow's gate memory). In memory only: a gate belongs to
+    // the current network and visitor, so a stale one on disk
+    // would demote a working client after a network move.
+    private val gatedUntilMs =
+        java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private fun isGated(name: String): Boolean {
+        val until = gatedUntilMs[name] ?: return false
+        if (System.currentTimeMillis() >= until) {
+            gatedUntilMs.remove(name, until)
+            return false
+        }
+        return true
+    }
+
+    /**
+     * A stream minted by [identity] refused to open. The
+     * identity is gated for 30 minutes; VISIONOS and
+     * ANDROID_VR are walled per visitor rather than per
+     * client, so a gate on either also replaces the visitor
+     * identity - a fresh visitor is served on them again.
+     */
+    fun reportStreamRefused(identity: String?) {
+        val key = identity?.takeIf { it.isNotBlank() }
+            ?.uppercase() ?: return
+        gatedUntilMs[key] =
+            System.currentTimeMillis() + 30L * 60L * 1000L
+        if (key == "VISIONOS" || key == "ANDROID_VR") {
+            clearVisitorData()
+        }
+    }
+
     private fun clientVersion(identity: TubeIdentity): String =
         if (identity == TubeIdentity.WEB) webVersion ?: identity.defaultVersion
         else identity.defaultVersion
@@ -488,6 +522,10 @@ object TubeClient {
             .mapNotNull { name ->
                 TubeIdentity.entries.find { it.name == name }
             }
+            // A client GVS is refusing walks last, not first:
+            // demoted, never dropped, so it is still reached
+            // when nothing else answers.
+            .sortedBy { if (isGated(it.name)) 1 else 0 }
         for (identity in ladder) {
             val answer = post("player", identity, "\"videoId\":${q(videoId)}")
                 ?.let { parsePlayer(it) }

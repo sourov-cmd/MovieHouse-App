@@ -985,6 +985,7 @@ fun TubeWatchScreen(
             servedBy != null
         ) {
             identityRetried = true
+            TubeClient.reportStreamRefused(servedBy)
             loadWatch(skip = setOf(servedBy))
         }
     }
