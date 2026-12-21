@@ -1189,9 +1189,19 @@ fun TubeMusicScreen(
                         // compact track rows from the home feed's
                         // songs, twenty of them, so the lane stands
                         // full instead of trailing blank rows.
+                        // Flow sectionOrder: a cold phone (no
+                        // liked songs, no saved collections)
+                        // leads Charts, then Moods, then the
+                        // rest; Quick picks leads only once
+                        // the phone holds its own keeps.
+                        val coldStart = likedSongs.isEmpty() &&
+                            savedCollections.isEmpty()
                         val quickPicks = shelves.flatMap { it.songs }
                             .distinctBy { it.videoId }
                             .take(20)
+                        val emitQuickPicks:
+                            androidx.compose.foundation.lazy
+                                .LazyListScope.() -> Unit = {
                         if (quickPicks.isNotEmpty() && pickedChip == null) {
                             item {
                                 Row(
@@ -1314,6 +1324,8 @@ fun TubeMusicScreen(
                                 Spacer(Modifier.height(8.dp))
                             }
                         }
+                        }
+                        if (!coldStart) emitQuickPicks()
                         if (savedCollections.isNotEmpty()) {
                             item { TubeMusicSectionTitle("Saved") }
                             items(
@@ -1716,6 +1728,17 @@ fun TubeMusicScreen(
                                     )
                                 }
                             }
+                            // Cold phone: Quick picks stands
+                            // after Charts and Moods, like
+                            // Flow's cold_start anchors.
+                            if (shelfIndex == moodsAfterIndex &&
+                                pickedChip == null && coldStart
+                            ) {
+                                emitQuickPicks()
+                            }
+                        }
+                        if (coldStart && displayShelves.isEmpty()) {
+                            emitQuickPicks()
                         }
                         if (home?.continuation != null) {
                             item {
