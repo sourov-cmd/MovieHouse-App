@@ -190,6 +190,12 @@ internal object TubeMusicMemory {
     var home: TubeMusicHome? = null
     /** The charts page's songs for the home's Charts shelf (Flow). */
     var chartSongs: List<TubeSong> = emptyList()
+    /** The charts page's playlists ("Charts in <country>", Flow). */
+    var chartPlaylists:
+        List<dev.sourovstore.moviehouse.data.TubePlaylist> = emptyList()
+    /** The charts page's artists ("Top artists in <country>", Flow). */
+    var chartArtists:
+        List<dev.sourovstore.moviehouse.data.TubeChannel> = emptyList()
     var failed: Boolean = false
     var scrollIndex: Int = 0
     var scrollOffset: Int = 0
@@ -210,6 +216,8 @@ internal object TubeMusicMemory {
         epoch = currentEpoch
         home = null
         chartSongs = emptyList()
+        chartPlaylists = emptyList()
+        chartArtists = emptyList()
         failed = false
         scrollIndex = 0
         scrollOffset = 0
@@ -241,6 +249,12 @@ fun TubeMusicScreen(
 
     var home by remember { mutableStateOf(TubeMusicMemory.home) }
     var chartSongs by remember { mutableStateOf(TubeMusicMemory.chartSongs) }
+    var chartPlaylists by remember {
+        mutableStateOf(TubeMusicMemory.chartPlaylists)
+    }
+    var chartArtists by remember {
+        mutableStateOf(TubeMusicMemory.chartArtists)
+    }
     var loading by remember { mutableStateOf(home == null && !TubeMusicMemory.failed) }
     var failed by remember { mutableStateOf(TubeMusicMemory.failed) }
     var paging by remember { mutableStateOf(false) }
@@ -457,6 +471,20 @@ fun TubeMusicScreen(
             if (songs.isNotEmpty()) {
                 chartSongs = songs
                 TubeMusicMemory.chartSongs = songs
+            }
+            val playlists = charts?.shelves.orEmpty()
+                .flatMap { it.playlists }
+                .distinctBy { it.playlistId }
+            if (playlists.isNotEmpty()) {
+                chartPlaylists = playlists
+                TubeMusicMemory.chartPlaylists = playlists
+            }
+            val artists = charts?.shelves.orEmpty()
+                .flatMap { it.artists }
+                .distinctBy { it.channelId }
+            if (artists.isNotEmpty()) {
+                chartArtists = artists
+                TubeMusicMemory.chartArtists = artists
             }
         }
         val got = TubeClient.musicHome()
@@ -1179,17 +1207,66 @@ fun TubeMusicScreen(
                             it.title.equals("Trending", true) ||
                                 it.title.equals("Charts", true)
                         }
-                        val displayShelves =
+                        // Flow's CHARTS order: the ranked songs,
+                        // then "Charts in <country>" playlists,
+                        // then "Top artists in <country>".
+                        val chartCountry =
+                            dev.sourovstore.moviehouse.data
+                                .tubeRegionName(
+                                    TubeSettingsStore.trendingRegion,
+                                )
+                        val chartBlock = buildList {
                             if (chartSongs.isNotEmpty() &&
-                                pickedChip == null && !homeHasChart
+                                !homeHasChart
                             ) {
-                                listOf(
+                                add(
                                     dev.sourovstore.moviehouse.data
                                         .TubeMusicShelf(
                                             title = "Trending",
                                             songs = chartSongs,
                                         ),
-                                ) + shelves
+                                )
+                            }
+                            if (chartPlaylists.isNotEmpty()) {
+                                add(
+                                    dev.sourovstore.moviehouse.data
+                                        .TubeMusicShelf(
+                                            title = if (
+                                                chartCountry.isBlank()
+                                            ) {
+                                                "Global charts"
+                                            } else {
+                                                "Charts in " +
+                                                    chartCountry
+                                            },
+                                            songs = emptyList(),
+                                            playlists = chartPlaylists,
+                                        ),
+                                )
+                            }
+                            if (chartArtists.isNotEmpty()) {
+                                add(
+                                    dev.sourovstore.moviehouse.data
+                                        .TubeMusicShelf(
+                                            title = if (
+                                                chartCountry.isBlank()
+                                            ) {
+                                                "Top artists worldwide"
+                                            } else {
+                                                "Top artists in " +
+                                                    chartCountry
+                                            },
+                                            songs = emptyList(),
+                                            artists = chartArtists,
+                                        ),
+                                )
+                            }
+                        }
+                        val displayShelves =
+                            if (chartBlock.isNotEmpty() &&
+                                pickedChip == null
+                            ) {
+                                chartBlock + shelves
                             } else {
                                 shelves
                             }
