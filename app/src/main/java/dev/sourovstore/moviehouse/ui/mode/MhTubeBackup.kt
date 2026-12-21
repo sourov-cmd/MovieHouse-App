@@ -64,6 +64,7 @@ import dev.sourovstore.moviehouse.data.TubeTakeoutHtml
 import dev.sourovstore.moviehouse.data.TubeLibreTubePlaylists
 import dev.sourovstore.moviehouse.data.TubeNewPipeHistory
 import dev.sourovstore.moviehouse.data.TubeNewPipePlaylists
+import dev.sourovstore.moviehouse.data.TubeMetrolist
 import dev.sourovstore.moviehouse.data.TubePlaylistFile
 import dev.sourovstore.moviehouse.data.TubeLocalPlaylistItem
 import dev.sourovstore.moviehouse.data.TubePlaylistCsv
@@ -769,6 +770,75 @@ fun TubeBackupPage() {
             }
         }
 
+    val metrolistPicker =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            busy = true
+            scope.launch {
+                val outcome = withContext(Dispatchers.IO) {
+                    val bytes = runCatching {
+                        context.contentResolver.openInputStream(uri)
+                            ?.use { it.readBytes() }
+                    }.getOrNull() ?: return@withContext -1 to 0
+                    val lists = TubeMetrolist.decode(
+                        bytes,
+                        context.cacheDir,
+                        System.currentTimeMillis(),
+                    ) ?: return@withContext -1 to 0
+                    var made = 0
+                    var added = 0
+                    for (list in lists) {
+                        val created = TubePlaylistStore
+                            .create(list.name, isMusic = true)
+                            ?: break
+                        made++
+                        val now = System.currentTimeMillis()
+                        added += TubePlaylistStore.mergeItems(
+                            list.songs.mapIndexed { index, song ->
+                                TubeLocalPlaylistItem(
+                                    playlistId = created.playlistId,
+                                    videoId = song.videoId,
+                                    title = song.title.ifBlank {
+                                        "Untitled song"
+                                    },
+                                    channelName = song.artistNames,
+                                    thumbnailUrl = song.thumbnailUrl
+                                        ?: "https://i.ytimg.com/vi/" +
+                                        song.videoId +
+                                        "/hqdefault.jpg",
+                                    addedAt = now + index,
+                                )
+                            },
+                        )
+                    }
+                    made to added
+                }
+                busy = false
+                say(
+                    when {
+                        outcome.first < 0 ->
+                            "That file is not a Metrolist " +
+                                "backup with music playlists. " +
+                                "Pick the backup ZIP. " +
+                                "Nothing changed."
+                        outcome.first == 0 ->
+                            "No music playlists with songs " +
+                                "found in that file, or your " +
+                                "playlists are full. " +
+                                "Nothing changed."
+                        else -> "Imported " + outcome.first +
+                            " music playlists with " +
+                            outcome.second +
+                            " songs from Metrolist. " +
+                            "They stand in Music, under " +
+                            "Your playlists."
+                    },
+                )
+            }
+        }
+
     val playlistsExportPicker =
         rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("application/zip"),
@@ -1300,6 +1370,20 @@ fun TubeBackupPage() {
                 ) {
                     libreTubePlaylistsPicker.launch(
                         arrayOf("application/json"),
+                    )
+                }
+                BackupGroup("Metrolist")
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import from Metrolist",
+                    body = "Import music playlists from a " +
+                        "Metrolist backup file (.zip). " +
+                        "Playlists appear in your Music " +
+                        "Library.",
+                    enabled = !busy,
+                ) {
+                    metrolistPicker.launch(
+                        arrayOf("application/zip", "*/*"),
                     )
                 }
                 BackupGroup("History")
