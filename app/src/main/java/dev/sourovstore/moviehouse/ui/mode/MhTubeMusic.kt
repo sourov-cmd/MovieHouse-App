@@ -141,6 +141,7 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * MH TUBE — MUSIC TAB (owner, 2026-12-10 — queue step 5, tenth screen)
@@ -187,6 +188,8 @@ import kotlinx.coroutines.launch
  */
 internal object TubeMusicMemory {
     var home: TubeMusicHome? = null
+    /** The charts page's songs for the home's Charts shelf (Flow). */
+    var chartSongs: List<TubeSong> = emptyList()
     var failed: Boolean = false
     var scrollIndex: Int = 0
     var scrollOffset: Int = 0
@@ -206,6 +209,7 @@ internal object TubeMusicMemory {
         if (epoch == currentEpoch) return
         epoch = currentEpoch
         home = null
+        chartSongs = emptyList()
         failed = false
         scrollIndex = 0
         scrollOffset = 0
@@ -236,6 +240,7 @@ fun TubeMusicScreen(
     TubeMusicMemory.clearIfStale(TubeSettingsStore.contentEpoch)
 
     var home by remember { mutableStateOf(TubeMusicMemory.home) }
+    var chartSongs by remember { mutableStateOf(TubeMusicMemory.chartSongs) }
     var loading by remember { mutableStateOf(home == null && !TubeMusicMemory.failed) }
     var failed by remember { mutableStateOf(TubeMusicMemory.failed) }
     var paging by remember { mutableStateOf(false) }
@@ -442,6 +447,18 @@ fun TubeMusicScreen(
         // indicator; only a first load shows the skeleton.
         if (keepContent) refreshing = true else loading = true
         failed = false
+        scope.launch {
+            val charts = withTimeoutOrNull(8_000L) {
+                TubeClient.musicCharts()
+            }
+            val songs = charts?.shelves.orEmpty()
+                .flatMap { it.songs }
+                .distinctBy { it.videoId }
+            if (songs.isNotEmpty()) {
+                chartSongs = songs
+                TubeMusicMemory.chartSongs = songs
+            }
+        }
         val got = TubeClient.musicHome()
         if (got != null) {
             home = got
@@ -1154,12 +1171,33 @@ fun TubeMusicScreen(
                         }
                         // Flow cold-start order: Charts, then the
                         // moods shelf, then the rest; with no charts
-                        // shelf it stands after the last shelf.
-                        val moodsAfterIndex = shelves.indexOfFirst {
-                            it.title.contains("Trending", true) ||
-                                it.title.contains("Charts", true)
-                        }.let { if (it >= 0) it else shelves.lastIndex }
-                        shelves.forEachIndexed { shelfIndex, shelf ->
+                        // shelf it stands after the last shelf. The
+                        // charts page's songs stand as the Charts
+                        // shelf unless a home shelf already carries
+                        // the chart under its own title.
+                        val homeHasChart = shelves.any {
+                            it.title.equals("Trending", true) ||
+                                it.title.equals("Charts", true)
+                        }
+                        val displayShelves =
+                            if (chartSongs.isNotEmpty() &&
+                                pickedChip == null && !homeHasChart
+                            ) {
+                                listOf(
+                                    dev.sourovstore.moviehouse.data
+                                        .TubeMusicShelf(
+                                            title = "Trending",
+                                            songs = chartSongs,
+                                        ),
+                                ) + shelves
+                            } else {
+                                shelves
+                            }
+                        val moodsAfterIndex = displayShelves.indexOfFirst {
+                            it.title.equals("Trending", true) ||
+                                it.title.equals("Charts", true)
+                        }.let { if (it >= 0) it else displayShelves.lastIndex }
+                        displayShelves.forEachIndexed { shelfIndex, shelf ->
                             item {
                                 TubeMusicSectionHeaderWithSeeAll(
                                     title = shelf.title,
@@ -1168,8 +1206,8 @@ fun TubeMusicScreen(
                                 )
                             }
                             val rankedShelf =
-                                shelf.title.contains("Trending", true) ||
-                                    shelf.title.contains("Charts", true)
+                                shelf.title.equals("Trending", true) ||
+                                    shelf.title.equals("Charts", true)
                             if (rankedShelf && shelf.songs.isNotEmpty()) {
                                 item {
                                   BoxWithConstraints(

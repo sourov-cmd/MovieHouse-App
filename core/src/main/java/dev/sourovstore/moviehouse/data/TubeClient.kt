@@ -941,7 +941,13 @@ object TubeClient {
      * song.
      */
     suspend fun musicCharts(): TubeMusicHome? {
-        return post("browse", TubeIdentity.WEB_REMIX, "\"browseId\":\"FEmusic_charts\"", base = MUSIC_BASE)
+        // Flow's charts request: the charts params and the country as
+        // the form's selected value, so the chart is the region's own.
+        val extra = "\"browseId\":\"FEmusic_charts\"," +
+            "\"params\":\"ggMGCgQIgAQ%3D\"," +
+            "\"formData\":{\"selectedValues\":[" +
+            q(TubeSettingsStore.trendingRegion) + "]}"
+        return post("browse", TubeIdentity.WEB_REMIX, extra, base = MUSIC_BASE)
             ?.let { parseMusicHome(it, selfBrowseId = "FEmusic_charts") }
     }
 
