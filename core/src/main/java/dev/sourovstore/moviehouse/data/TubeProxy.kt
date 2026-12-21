@@ -1,5 +1,9 @@
 package dev.sourovstore.moviehouse.data
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -18,6 +22,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import okhttp3.Authenticator
 import okhttp3.Credentials
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import okhttp3.OkHttpClient
 
 /**
@@ -263,6 +268,56 @@ object TubeProxy {
     internal fun register(client: OkHttpClient) {
         liveClients.add(client)
     }
+
+    private var watchingVpn = false
+
+    /**
+     * Watches the phone's own default network for a VPN (Flow's
+     * rule: a split-tunnel exclusion counts as off, because the
+     * default network then carries no VPN transport). Losing the
+     * default network reads as no VPN.
+     */
+    fun install(context: Context) {
+        if (watchingVpn) return
+        watchingVpn = true
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+            ?: return
+        fun refresh() {
+            val caps = manager.activeNetwork?.let {
+                manager.getNetworkCapabilities(it)
+            }
+            setVpnActive(
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true,
+            )
+        }
+        refresh()
+        manager.registerDefaultNetworkCallback(
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(
+                    network: Network,
+                    caps: NetworkCapabilities,
+                ) {
+                    setVpnActive(
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+                    )
+                }
+
+                override fun onLost(network: Network) = setVpnActive(false)
+            },
+        )
+    }
+
+    /**
+     * The client player bytes open through, so a saved proxy
+     * carries the stream itself and not only the asking (Flow
+     * opens its player over a proxy-aware OkHttp source too).
+     */
+    private val playerClient: OkHttpClient by lazy {
+        OkHttpClient.Builder().tubeProxy()
+    }
+
+    fun httpDataSourceFactory(): OkHttpDataSource.Factory =
+        OkHttpDataSource.Factory(playerClient)
 }
 
 /**

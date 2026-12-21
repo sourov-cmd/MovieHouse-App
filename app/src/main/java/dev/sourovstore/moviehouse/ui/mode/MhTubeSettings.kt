@@ -74,6 +74,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.outlined.TextFields
@@ -241,6 +242,7 @@ private enum class TubeSettingsPage(val title: String) {
     DOWNLOADS("Downloads"),
     HISTORY("History & privacy"),
     NOTIFICATIONS("Notifications"),
+    NETWORK("Network"),
     WELLBEING("Wellbeing"),
     SECURITY("Security"),
     ABOUT("About MH Tube"),
@@ -262,6 +264,10 @@ fun TubeSettingsScreen(
 ) {
     // Which clear action is waiting for its second, confirming tap.
     var confirming by remember { mutableStateOf<String?>(null) }
+    // Flow's Network Save stands in the page header, enabled
+    // only while the draft differs and is valid.
+    var networkCanSave by remember { mutableStateOf(false) }
+    var networkSave by remember { mutableStateOf<(() -> Unit)?>(null) }
     val context = LocalContext.current
     // The download folder picker (Settings > Downloads), grant kept by
     // TubeDownloadLocation; already-finished downloads copy over.
@@ -358,6 +364,15 @@ fun TubeSettingsScreen(
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
             )
+            if (page == TubeSettingsPage.NETWORK) {
+                Spacer(Modifier.weight(1f))
+                TextButton(
+                    onClick = { networkSave?.invoke() },
+                    enabled = networkCanSave,
+                ) {
+                    Text("Save", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+            }
         }
 
         when (page) {
@@ -572,6 +587,15 @@ fun TubeSettingsScreen(
                                 icon = Icons.Outlined.NotificationsNone,
                                 shape = shape,
                                 onTap = { pageName = TubeSettingsPage.NOTIFICATIONS.name },
+                            )
+                        },
+                        TubeSettingsIndexRow("network proxy socks http vpn connection stream client player client visionos web tv android vr buffering playback") { shape ->
+                            TubeSettingsCardNavRow(
+                                title = "Network",
+                                body = "Proxy for remote traffic",
+                                icon = Icons.Outlined.Public,
+                                shape = shape,
+                                onTap = { pageName = TubeSettingsPage.NETWORK.name },
                             )
                         },
                         TubeSettingsIndexRow("wellbeing screen time digital wellbeing sleep bedtime break watch time usage daily limit time limit") { shape ->
@@ -1649,6 +1673,13 @@ fun TubeSettingsScreen(
                         }
                     },
                 )
+            }
+
+            TubeSettingsPage.NETWORK -> {
+                TubeNetworkPage { canSave, save ->
+                    networkCanSave = canSave
+                    networkSave = save
+                }
             }
 
             TubeSettingsPage.WELLBEING -> {

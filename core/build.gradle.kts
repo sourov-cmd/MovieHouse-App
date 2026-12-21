@@ -56,6 +56,7 @@ dependencies {
     api(libs.media3.exoplayer.hls)
     api(libs.media3.exoplayer.dash)
     api(libs.media3.datasource)
+    api(libs.media3.datasource.okhttp)
     api(libs.okhttp)
     api(libs.bouncycastle.bcprov)
     api(libs.androidx.work.runtime.ktx)

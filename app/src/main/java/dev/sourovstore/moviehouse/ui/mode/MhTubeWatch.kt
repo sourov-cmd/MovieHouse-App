@@ -244,7 +244,6 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -4579,7 +4578,7 @@ internal fun tubeMediaSource(
     context: android.content.Context? = null,
     audioTrackKey: String? = null,
 ): androidx.media3.exoplayer.source.MediaSource? {
-    val factory = ProgressiveMediaSource.Factory(DefaultHttpDataSource.Factory())
+    val factory = ProgressiveMediaSource.Factory(dev.sourovstore.moviehouse.data.TubeProxy.httpDataSourceFactory())
     fun single(url: String) = factory.createMediaSource(MediaItem.fromUri(url))
     // With a caption track picked, the picture's item carries it as a
     // WebVTT subtitle configuration and DefaultMediaSourceFactory
@@ -4602,7 +4601,7 @@ internal fun tubeMediaSource(
                 ),
             )
             .build()
-        return DefaultMediaSourceFactory(DefaultHttpDataSource.Factory())
+        return DefaultMediaSourceFactory(dev.sourovstore.moviehouse.data.TubeProxy.httpDataSourceFactory())
             .createMediaSource(item)
     }
     val hls = pb.hlsManifestUrl?.takeIf { it.isNotBlank() }
@@ -4631,7 +4630,7 @@ internal fun tubeMediaSource(
                 }
             }
             .build()
-        return DefaultMediaSourceFactory(DefaultHttpDataSource.Factory())
+        return DefaultMediaSourceFactory(dev.sourovstore.moviehouse.data.TubeProxy.httpDataSourceFactory())
             .createMediaSource(item)
     }
     // Auto climbs only to streams this device decodes smoothly and,

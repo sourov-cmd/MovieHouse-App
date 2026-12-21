@@ -89,7 +89,6 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import coil3.compose.AsyncImage
@@ -748,7 +747,7 @@ fun TubeAudioMiniPlayer(
                 if (pb != null) setLoudnessVolume(active, pb.loudnessVolume(audio))
                 active.volume = baseVolume(active)
                 active.setMediaSource(
-                    ProgressiveMediaSource.Factory(DefaultHttpDataSource.Factory())
+                    ProgressiveMediaSource.Factory(dev.sourovstore.moviehouse.data.TubeProxy.httpDataSourceFactory())
                         .createMediaSource(MediaItem.fromUri(audioUrl)),
                 )
                 active.prepare()
@@ -1002,7 +1001,7 @@ fun TubeAudioMiniPlayer(
             if (TubeSettingsStore.allowsWatchHistory()) {
                 TubeHistoryStore.record(s.videoId, s.title, s.artist, s.thumbnailUrl)
             }
-            val source = ProgressiveMediaSource.Factory(DefaultHttpDataSource.Factory())
+            val source = ProgressiveMediaSource.Factory(dev.sourovstore.moviehouse.data.TubeProxy.httpDataSourceFactory())
                 .createMediaSource(MediaItem.fromUri(audioUrl))
             setLoudnessVolume(player, pb.loudnessVolume(audio))
             player.volume = baseVolume(player)
@@ -1113,7 +1112,7 @@ fun TubeAudioMiniPlayer(
                 if (pb != null) setLoudnessVolume(standby, pb.loudnessVolume(audio))
                 standby.volume = 0f
                 standby.setMediaSource(
-                    ProgressiveMediaSource.Factory(DefaultHttpDataSource.Factory())
+                    ProgressiveMediaSource.Factory(dev.sourovstore.moviehouse.data.TubeProxy.httpDataSourceFactory())
                         .createMediaSource(MediaItem.fromUri(audioUrl)),
                 )
                 standby.prepare()
