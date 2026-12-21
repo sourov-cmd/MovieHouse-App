@@ -862,6 +862,7 @@ fun TubeMusicScreen(
                     onAddToQueue = addSongToQueue,
                     onStartRadio = startSongRadio,
                     onWatchVideo = { song -> onOpenVideo(song.videoId, song.title) },
+                    onCollectionMenu = { collectionMenu = it },
                 )
                 loading -> TubeMusicSkeleton(Modifier.fillMaxSize())
                 failed -> TubeMusicError(onRetry = { scope.launch { loadMusic() } })
@@ -2564,7 +2565,7 @@ internal fun TubeMusicDetailsPage(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TubeMusicCollectionMenuSheet(
+internal fun TubeMusicCollectionMenuSheet(
     target: TubeSavedCollection,
     onDismiss: () -> Unit,
     onPlay: (List<TubeSong>, Boolean) -> Unit,
@@ -2798,6 +2799,7 @@ private fun TubeMusicSearchBody(
     onAddToQueue: ((TubeSong) -> Unit)? = null,
     onStartRadio: ((TubeSong) -> Unit)? = null,
     onWatchVideo: ((TubeSong) -> Unit)? = null,
+    onCollectionMenu: ((TubeSavedCollection) -> Unit)? = null,
 ) {
     val empty = result == null ||
         (result.songs.isEmpty() && result.albums.isEmpty() && result.artists.isEmpty())
@@ -2873,6 +2875,20 @@ private fun TubeMusicSearchBody(
                             thumbnailUrl = album.thumbnailUrl,
                             round = false,
                             onOpen = { onOpenAlbum(album.browseId, album.title) },
+                            onLongPress = onCollectionMenu?.let { menu ->
+                                {
+                                    menu(
+                                        TubeSavedCollection(
+                                            kind = TubeSavedCollectionKind.ALBUM,
+                                            id = album.browseId,
+                                            title = album.title,
+                                            subtitle = album.subtitle,
+                                            thumbnailUrl = album.thumbnailUrl,
+                                            savedAt = 0L,
+                                        ),
+                                    )
+                                }
+                            },
                         )
                     }
                 }
@@ -3066,7 +3082,10 @@ private fun TubeMusicCollectionCard(
     }
 }
 
-/** One album or artist from Music search: poster (round for an artist), name, subtitle. */
+/** One album or artist from Music search: poster (round for an artist), name, subtitle.
+ *  An album/playlist row long-presses into the collection menu
+ *  (Flow); an artist row is given none. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TubeMusicBrowseRow(
     title: String,
@@ -3074,12 +3093,16 @@ internal fun TubeMusicBrowseRow(
     thumbnailUrl: String?,
     round: Boolean,
     onOpen: () -> Unit,
+    onLongPress: (() -> Unit)? = null,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
             .height(72.dp)
-            .clickable { onOpen() }
+            .combinedClickable(
+                onClick = { onOpen() },
+                onLongClick = onLongPress,
+            )
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

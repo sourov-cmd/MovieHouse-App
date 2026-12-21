@@ -17,7 +17,9 @@ import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material3.Icon
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -65,6 +67,8 @@ import dev.sourovstore.moviehouse.data.TubeMusicAlbumCard
 import dev.sourovstore.moviehouse.data.TubeMusicAlbumPage
 import dev.sourovstore.moviehouse.data.TubeMusicArtistPage
 import dev.sourovstore.moviehouse.data.TubeMusicBrowseShelf
+import dev.sourovstore.moviehouse.data.TubeMusicRadio
+import dev.sourovstore.moviehouse.data.TubeSavedCollection
 import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeSong
@@ -178,6 +182,21 @@ fun TubeMusicArtistScreen(
     var isPlaying by remember(browseId) { mutableStateOf(false) }
     val audioControl = remember(browseId) { TubeAudioControl() }
     val scope = rememberCoroutineScope()
+    // The album/playlist whose long-press menu stands (Flow's
+    // collection quick actions on the artist page too).
+    var collectionMenu by remember(browseId) {
+        mutableStateOf<TubeSavedCollection?>(null)
+    }
+    val startSongRadio: (TubeSong) -> Unit = { song ->
+        queueSongs = listOf(song)
+        currentSong = song
+        scope.launch {
+            val fetched = TubeClient.musicRadio(song.videoId)?.songs.orEmpty()
+            if (currentSong?.videoId == song.videoId && fetched.isNotEmpty()) {
+                queueSongs = TubeMusicRadio.start(song, fetched)
+            }
+        }
+    }
 
     suspend fun loadArtist() {
         if (loading) return
@@ -370,6 +389,16 @@ fun TubeMusicArtistScreen(
                                     TubeMusicAlbumCardView(
                                         album = album,
                                         onOpen = { onOpenAlbum(album.browseId, album.title) },
+                                        onLongPress = {
+                                            collectionMenu = TubeSavedCollection(
+                                                kind = TubeSavedCollectionKind.ALBUM,
+                                                id = album.browseId,
+                                                title = album.title,
+                                                subtitle = album.subtitle,
+                                                thumbnailUrl = album.thumbnailUrl,
+                                                savedAt = 0L,
+                                            )
+                                        },
                                     )
                                 }
                             }
@@ -391,6 +420,7 @@ fun TubeMusicArtistScreen(
                         onOpenArtist = onOpenArtist,
                         onOpenAlbum = onOpenAlbum,
                         onOpenPlaylist = onOpenPlaylist,
+                        onCollectionMenu = { collectionMenu = it },
                     )
                     if (restDoors.isNotEmpty()) {
                         item {
@@ -491,18 +521,44 @@ fun TubeMusicArtistScreen(
             onOpenAlbum = { id -> onOpenAlbum(id, currentSong?.album.orEmpty()) },
         )
     }
+    collectionMenu?.let { target ->
+        TubeMusicCollectionMenuSheet(
+            target = target,
+            onDismiss = { collectionMenu = null },
+            onPlay = { songs, shuffle ->
+                if (songs.isNotEmpty()) {
+                    queueSongs = if (shuffle) songs.shuffled() else songs
+                    currentSong = queueSongs.first()
+                }
+            },
+            onStartRadio = startSongRadio,
+            onOpen = {
+                if (target.kind == TubeSavedCollectionKind.ALBUM) {
+                    onOpenAlbum(target.id, target.title)
+                } else {
+                    onOpenPlaylist(target.id, target.title)
+                }
+            },
+        )
+    }
 }
 
-/** One album card: square poster, title, subtitle — a tap opens the album. */
+/** One album card: square poster, title, subtitle — a tap opens the album,
+ *  a long press opens its collection menu (Flow). */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TubeMusicAlbumCardView(
     album: TubeMusicAlbumCard,
     onOpen: () -> Unit,
+    onLongPress: (() -> Unit)? = null,
 ) {
     Column(
         Modifier
             .width(140.dp)
-            .clickable { onOpen() },
+            .combinedClickable(
+                onClick = { onOpen() },
+                onLongClick = onLongPress,
+            ),
     ) {
         Box(
             Modifier
@@ -1208,6 +1264,7 @@ private fun LazyListScope.tubeMusicSimilarShelves(
     onOpenPlaylist: (playlistId: String, title: String) -> Unit,
     onOpenSeeAll: (browseId: String, params: String?, title: String) -> Unit =
         { _, _, _ -> },
+    onCollectionMenu: ((TubeSavedCollection) -> Unit)? = null,
 ) {
     shelves.forEachIndexed { shelfIndex, shelf ->
         if (shelf.title.isNotBlank()) {
@@ -1235,6 +1292,20 @@ private fun LazyListScope.tubeMusicSimilarShelves(
                 thumbnailUrl = album.thumbnailUrl,
                 round = false,
                 onOpen = { onOpenAlbum(album.browseId, album.title) },
+                onLongPress = onCollectionMenu?.let { menu ->
+                    {
+                        menu(
+                            TubeSavedCollection(
+                                kind = TubeSavedCollectionKind.ALBUM,
+                                id = album.browseId,
+                                title = album.title,
+                                subtitle = album.subtitle,
+                                thumbnailUrl = album.thumbnailUrl,
+                                savedAt = 0L,
+                            ),
+                        )
+                    }
+                },
             )
         }
         items(shelf.artists, key = { "similar:$shelfIndex:artist:" + it.channelId }) { artist ->
@@ -1253,6 +1324,20 @@ private fun LazyListScope.tubeMusicSimilarShelves(
                 thumbnailUrl = playlist.thumbnailUrl,
                 round = false,
                 onOpen = { onOpenPlaylist(playlist.playlistId, playlist.title) },
+                onLongPress = onCollectionMenu?.let { menu ->
+                    {
+                        menu(
+                            TubeSavedCollection(
+                                kind = TubeSavedCollectionKind.PLAYLIST,
+                                id = playlist.playlistId,
+                                title = playlist.title,
+                                subtitle = playlist.channelName,
+                                thumbnailUrl = playlist.thumbnailUrl,
+                                savedAt = 0L,
+                            ),
+                        )
+                    }
+                },
             )
         }
     }
