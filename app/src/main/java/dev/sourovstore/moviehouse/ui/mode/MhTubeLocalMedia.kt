@@ -264,6 +264,7 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
     var portraitOnly by remember { mutableStateOf(false) }
     var unwatchedOnly by remember { mutableStateOf(false) }
     var menuFile by remember { mutableStateOf<TubeLocalFile?>(null) }
+    var queueOpen by remember { mutableStateOf(false) }
     var localQueue by remember {
         mutableStateOf<List<TubeLocalFile>>(emptyList())
     }
@@ -533,6 +534,17 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                             } else {
                                 "Show as grid"
                             },
+                            tint = MhTextPrimary,
+                        )
+                    }
+                }
+                if (localQueue.isNotEmpty()) {
+                    IconButton(onClick = { queueOpen = true }) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.PlaylistPlay,
+                            contentDescription =
+                                "Queue, " + localQueue.size +
+                                    " waiting",
                             tint = MhTextPrimary,
                         )
                     }
@@ -1421,6 +1433,112 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
             }
         }
     }
+    }
+    if (queueOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { queueOpen = false },
+            sheetState = rememberModalBottomSheetState(
+                skipPartiallyExpanded = true,
+            ),
+            containerColor = MhSurface,
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Queue",
+                        color = MhTextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (localQueue.isNotEmpty()) {
+                        Text(
+                            text = "Clear",
+                            color = MhTextSecondary,
+                            fontSize = 14.sp,
+                            modifier = Modifier
+                                .clickable { localQueue = emptyList() }
+                                .padding(8.dp),
+                        )
+                    }
+                }
+                if (localQueue.isEmpty()) {
+                    Text(
+                        text = "Nothing waiting to play.",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(vertical = 16.dp),
+                    )
+                }
+                localQueue.forEachIndexed { index, queued ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                localQueue =
+                                    localQueue.drop(index + 1)
+                                queueOpen = false
+                                openLocal(queued)
+                            }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = (index + 1).toString(),
+                            color = MhTextSecondary,
+                            fontSize = 14.sp,
+                            modifier = Modifier.width(32.dp),
+                        )
+                        Icon(
+                            if (queued.isVideo) {
+                                Icons.Filled.Movie
+                            } else {
+                                Icons.Filled.MusicNote
+                            },
+                            contentDescription = null,
+                            tint = MhTextSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = queued.title,
+                                color = MhTextPrimary,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (queued.subtitle.isNotBlank()) {
+                                Text(
+                                    text = queued.subtitle,
+                                    color = MhTextSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        IconButton(onClick = {
+                            localQueue = localQueue.filterIndexed {
+                                at, _ -> at != index
+                            }
+                        }) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription =
+                                    "Remove from queue",
+                                tint = MhTextSecondary,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+        }
     }
     menuFile?.let { file ->
         TubeLocalFileMenu(
