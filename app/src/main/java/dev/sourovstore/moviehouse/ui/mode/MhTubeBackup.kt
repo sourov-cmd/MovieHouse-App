@@ -172,6 +172,132 @@ fun TubeBackupPage() {
         }
     }
 
+    val masterExportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val now = System.currentTimeMillis()
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(
+                            TubeBackup.encodeMaster(
+                                TubeBackup.snapshot(context), now,
+                            ),
+                        )
+                    } ?: error("no stream")
+                }.isSuccess
+            }
+            busy = false
+            say(
+                if (ok) {
+                    "Master backup saved. Passwords and keys " +
+                        "were not included."
+                } else {
+                    "The master backup could not be saved. Try again."
+                },
+            )
+        }
+    }
+
+    @Composable
+    fun kindExportPicker(kind: String, done: String, failed: String) =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/json"),
+        ) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            busy = true
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val now = System.currentTimeMillis()
+                        context.contentResolver.openOutputStream(uri)
+                            ?.use { out ->
+                                out.write(
+                                    TubeBackup.encodeKind(
+                                        TubeBackup.snapshot(context),
+                                        kind,
+                                        now,
+                                    ).toByteArray(Charsets.UTF_8),
+                                )
+                            } ?: error("no stream")
+                    }.isSuccess
+                }
+                busy = false
+                say(if (ok) done else failed)
+            }
+        }
+
+    val engineExportPicker = kindExportPicker(
+        TubeBackup.KIND_ENGINE,
+        "Engine profile saved.",
+        "The engine profile could not be saved. Try again.",
+    )
+
+    val musicExportPicker = kindExportPicker(
+        TubeBackup.KIND_MUSIC,
+        "Music engine data saved.",
+        "The music engine data could not be saved. Try again.",
+    )
+
+    val masterImportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val decoded = withContext(Dispatchers.IO) {
+                val bytes = runCatching {
+                    context.contentResolver.openInputStream(uri)
+                        ?.use { it.readBytes() }
+                }.getOrNull()
+                bytes?.let { TubeBackup.decodeMaster(it) }
+            }
+            busy = false
+            if (decoded == null) {
+                say("That file is not an MH Tube master backup.")
+            } else {
+                pendingRestore = decoded
+            }
+        }
+    }
+
+    @Composable
+    fun kindImportPicker(kind: String, notOurs: String) =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            busy = true
+            scope.launch {
+                val decoded = withContext(Dispatchers.IO) {
+                    val text = runCatching {
+                        context.contentResolver.openInputStream(uri)
+                            ?.bufferedReader()?.use { it.readText() }
+                    }.getOrNull()
+                    text?.let { TubeBackup.decodeKind(it, kind) }
+                }
+                busy = false
+                if (decoded == null) {
+                    say(notOurs)
+                } else {
+                    pendingRestore = decoded
+                }
+            }
+        }
+
+    val engineImportPicker = kindImportPicker(
+        TubeBackup.KIND_ENGINE,
+        "That file is not an MH Tube engine profile.",
+    )
+
+    val musicImportPicker = kindImportPicker(
+        TubeBackup.KIND_MUSIC,
+        "That file is not MH Tube music engine data.",
+    )
+
     val newPipeExportPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
@@ -1305,6 +1431,19 @@ fun TubeBackupPage() {
                 BackupGroup("Full backup")
                 BackupRow(
                     icon = Icons.Outlined.CloudUpload,
+                    title = "Master Backup",
+                    body = "App data, the video engine and the " +
+                        "music engine in one file. Passwords and " +
+                        "keys stay on this phone.",
+                    enabled = !busy,
+                ) {
+                    masterExportPicker.launch(
+                        "mh_tube_master_backup_" +
+                            "${System.currentTimeMillis()}.zip",
+                    )
+                }
+                BackupRow(
+                    icon = Icons.Outlined.CloudUpload,
                     title = "App Data Backup",
                     body = "Subscriptions, history, playlists, likes, " +
                         "notes and settings in one file. Passwords " +
@@ -1316,6 +1455,29 @@ fun TubeBackupPage() {
                     )
                 }
                 BackupGroup("Individual exports")
+                BackupRow(
+                    icon = Icons.Outlined.FileUpload,
+                    title = "Export Engine Profile",
+                    body = "Back up your taste and learning data",
+                    enabled = !busy,
+                ) {
+                    engineExportPicker.launch(
+                        "mh_tube_engine_" +
+                            "${System.currentTimeMillis()}.json",
+                    )
+                }
+                BackupRow(
+                    icon = Icons.Outlined.FileUpload,
+                    title = "Export Music Engine Data",
+                    body = "Save your music taste profile as a " +
+                        "JSON file",
+                    enabled = !busy,
+                ) {
+                    musicExportPicker.launch(
+                        "mh_tube_music_engine_" +
+                            "${System.currentTimeMillis()}.json",
+                    )
+                }
                 BackupRow(
                     icon = Icons.Outlined.FileUpload,
                     title = "Export subscriptions (NewPipe format)",
@@ -1356,6 +1518,44 @@ fun TubeBackupPage() {
 
             BackupTab.IMPORT -> {
                 BackupGroup("Restore")
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import Master Backup",
+                    body = "Restore app data, the video engine " +
+                        "and the music engine from a single " +
+                        "master backup file",
+                    enabled = !busy,
+                ) {
+                    masterImportPicker.launch(
+                        arrayOf(
+                            "application/zip",
+                            "application/octet-stream",
+                            "*/*",
+                        ),
+                    )
+                }
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import Engine Data",
+                    body = "Restore your taste and learning " +
+                        "profile from a backup file",
+                    enabled = !busy,
+                ) {
+                    engineImportPicker.launch(
+                        arrayOf("application/json", "text/plain", "*/*"),
+                    )
+                }
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import Music Engine Data",
+                    body = "Restore a music taste profile from " +
+                        "a JSON file",
+                    enabled = !busy,
+                ) {
+                    musicImportPicker.launch(
+                        arrayOf("application/json", "text/plain", "*/*"),
+                    )
+                }
                 BackupRow(
                     icon = Icons.Outlined.FileDownload,
                     title = "Import MH Tube Backup",

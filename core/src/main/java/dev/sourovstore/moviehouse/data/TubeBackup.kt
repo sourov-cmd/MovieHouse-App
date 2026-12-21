@@ -209,6 +209,123 @@ object TubeBackup {
         return written
     }
 
+    /** The video engine's own stores: stated taste, watch stats, hidden. */
+    val ENGINE_PREFS = listOf(
+        "mh_tube_interest",
+        "mh_tube_watch_stats",
+        "mh_tube_hidden",
+    )
+
+    /** The music engine's own stores: liked/saved music, AI lists. */
+    val MUSIC_PREFS = listOf(
+        "mh_tube_music_saves",
+        "mh_tube_ailist",
+    )
+
+    const val KIND_APP_DATA = "app_data"
+    const val KIND_ENGINE = "engine"
+    const val KIND_MUSIC = "music_engine"
+
+    /** Which stores a [kind] file holds, or null for an unknown kind. */
+    fun prefsForKind(kind: String): List<String>? = when (kind) {
+        KIND_APP_DATA -> PREFS
+        KIND_ENGINE -> ENGINE_PREFS
+        KIND_MUSIC -> MUSIC_PREFS
+        else -> null
+    }
+
+    /**
+     * One kind's document: only that kind's stores, tagged with the
+     * kind so it can never restore into the wrong place.
+     */
+    fun encodeKind(
+        snapshot: Map<String, Map<String, Any>>,
+        kind: String,
+        createdAt: Long,
+    ): String {
+        val allowed = prefsForKind(kind) ?: return encode(snapshot, createdAt)
+        val trimmed = snapshot.filterKeys { it in allowed }
+        val body = encode(trimmed, createdAt)
+        return body.replaceFirst(
+            "\"version\":$VERSION,",
+            "\"version\":$VERSION,\"kind\":\"$kind\",",
+        )
+    }
+
+    /**
+     * The snapshot inside a [kind] file, or null when the file is not
+     * that kind. App-data files written before kinds existed (no tag)
+     * still read as app data.
+     */
+    fun decodeKind(text: String, kind: String): Map<String, Map<String, Any>>? {
+        val root = runCatching {
+            Json.parseToJsonElement(text).jsonObject
+        }.getOrNull() ?: return null
+        val tag = root["kind"]?.jsonPrimitive?.contentOrNull
+        if (tag != null && tag != kind) return null
+        if (tag == null && kind != KIND_APP_DATA) return null
+        val decoded = decode(text) ?: return null
+        val allowed = prefsForKind(kind) ?: return null
+        return decoded.filterKeys { it in allowed }
+    }
+
+    /**
+     * The master backup ZIP, Flow's entries: app_data.json holding
+     * every store, engine_brain.json and music_brain.json holding
+     * their own legs beside it.
+     */
+    fun encodeMaster(
+        snapshot: Map<String, Map<String, Any>>,
+        createdAt: Long,
+    ): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out).use { zip ->
+            fun entry(name: String, kind: String) {
+                zip.putNextEntry(java.util.zip.ZipEntry(name))
+                zip.write(
+                    encodeKind(snapshot, kind, createdAt)
+                        .toByteArray(Charsets.UTF_8),
+                )
+                zip.closeEntry()
+            }
+            entry("app_data.json", KIND_APP_DATA)
+            entry("engine_brain.json", KIND_ENGINE)
+            entry("music_brain.json", KIND_MUSIC)
+        }
+        return out.toByteArray()
+    }
+
+    /**
+     * The merged snapshot inside a master ZIP, or null when it holds
+     * no readable app data. Engine and music entries stand over the
+     * app data's own copies of their stores.
+     */
+    fun decodeMaster(bytes: ByteArray): Map<String, Map<String, Any>>? {
+        val entries = mutableMapOf<String, String>()
+        runCatching {
+            java.util.zip.ZipInputStream(bytes.inputStream()).use { zip ->
+                var entry = zip.nextEntry
+                while (entry != null) {
+                    if (!entry.isDirectory) {
+                        entries[entry.name.substringAfterLast('/')] =
+                            zip.readBytes().toString(Charsets.UTF_8)
+                    }
+                    entry = zip.nextEntry
+                }
+            }
+        }.getOrNull() ?: return null
+        val appData = entries["app_data.json"]
+            ?.let { decodeKind(it, KIND_APP_DATA) } ?: return null
+        val merged = appData.toMutableMap()
+        entries["engine_brain.json"]
+            ?.let { decodeKind(it, KIND_ENGINE) }
+            ?.forEach { (pref, values) -> merged[pref] = values }
+        entries["music_brain.json"]
+            ?.let { decodeKind(it, KIND_MUSIC) }
+            ?.forEach { (pref, values) -> merged[pref] = values }
+        return merged
+    }
+
     /** Every store reads its file again, as at app start. */
     fun reloadStores(context: Context) {
         val ctx = context.applicationContext

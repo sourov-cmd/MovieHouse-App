@@ -80,4 +80,50 @@ class TubeBackupTest {
         val back = TubeBackup.decode(text)
         assertEquals(setOf("mh_tube_settings"), back?.keys)
     }
+
+    @Test
+    fun `engine and music files hold only their own stores`() {
+        val snapshot = mapOf(
+            "mh_tube_settings" to mapOf<String, Any>("quality" to "720p"),
+            "mh_tube_interest" to mapOf<String, Any>("marks" to setOf("A\u00011")),
+            "mh_tube_music_saves" to mapOf<String, Any>("liked" to "song1"),
+        )
+        val engine = TubeBackup.encodeKind(
+            snapshot, TubeBackup.KIND_ENGINE, 42L,
+        )
+        assertEquals(
+            setOf("mh_tube_interest"),
+            TubeBackup.decodeKind(engine, TubeBackup.KIND_ENGINE)?.keys,
+        )
+        assertNull(TubeBackup.decodeKind(engine, TubeBackup.KIND_APP_DATA))
+        assertNull(TubeBackup.decodeKind(engine, TubeBackup.KIND_MUSIC))
+        val music = TubeBackup.encodeKind(
+            snapshot, TubeBackup.KIND_MUSIC, 42L,
+        )
+        assertEquals(
+            setOf("mh_tube_music_saves"),
+            TubeBackup.decodeKind(music, TubeBackup.KIND_MUSIC)?.keys,
+        )
+        // A pre-kind app-data file still reads as app data only.
+        val old = TubeBackup.encode(snapshot, 42L)
+        assertEquals(
+            snapshot.keys,
+            TubeBackup.decodeKind(old, TubeBackup.KIND_APP_DATA)?.keys,
+        )
+        assertNull(TubeBackup.decodeKind(old, TubeBackup.KIND_ENGINE))
+    }
+
+    @Test
+    fun `master zip round trips every leg`() {
+        val snapshot = mapOf(
+            "mh_tube_settings" to mapOf<String, Any>("quality" to "720p"),
+            "mh_tube_interest" to mapOf<String, Any>("marks" to setOf("A\u00011")),
+            "mh_tube_music_saves" to mapOf<String, Any>("liked" to "song1"),
+        )
+        val back = TubeBackup.decodeMaster(
+            TubeBackup.encodeMaster(snapshot, 42L),
+        )
+        assertEquals(snapshot, back)
+        assertNull(TubeBackup.decodeMaster("not a zip".toByteArray()))
+    }
 }
