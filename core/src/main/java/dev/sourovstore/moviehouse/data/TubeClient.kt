@@ -2,7 +2,9 @@ package dev.sourovstore.moviehouse.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -13,6 +15,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.URLDecoder
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 /**
@@ -82,6 +86,20 @@ object TubeClient {
     private const val PREF = "mh_tube"
     private const val K_VISITOR = "visitor_data"
     private const val K_WEB_VERSION = "web_client_version"
+    private const val K_NSIG_PLAYER = "nsig_player_id"
+    private const val K_NSIG_STS = "nsig_player_sts"
+    private const val K_NSIG_EXPIRY = "nsig_player_expiry_ms"
+
+    // PipePipe's public signature/n decoder, the same free
+    // route Flow's TV step solves against (its exact protocol:
+    // latest-player, then decode?sig= / decode?n=).
+    private const val DECODER_LATEST_PLAYER =
+        "https://api.pipepipe.dev/decoder/latest-player"
+    private const val DECODER_DECODE =
+        "https://api.pipepipe.dev/decoder/decode"
+    private const val DECODER_UA = "PipePipe/4.9.0"
+    private const val DECODER_TTL_MS =
+        24L * 60L * 60L * 1000L
     private val JSON = "application/json".toMediaType()
 
     /** The posts tab's usual params, when the channel answer published none of its own. */
@@ -202,7 +220,8 @@ object TubeClient {
          * The Samsung Tizen TV identity (Network's TV pick), asked
          * anonymously with its Tizen device fields; without them
          * the player answer asks for a reload. Its formats are
-         * signed, so an unplayable answer falls through.
+         * signed; [tizenPlayback] solves them, which is also the
+         * walled-visitor fallback behind the app-client ladder.
          */
         TVHTML5(
             "TVHTML5", "5.20260707",
@@ -619,6 +638,15 @@ object TubeClient {
         // (web picks only where includeWebClients stands: the watch
         // page — Shorts, music and downloads skip them, Flow's
         // rule), and its unplayable answer falls through the same.
+        // The TV pick is the solved TV answer first, not the
+        // plain ciphered one (Flow's chosen-TV step); when it
+        // cannot be solved the ladder below still runs.
+        if (TubeSettingsStore.streamClient ==
+            TubeStreamClient.TV &&
+            TubeIdentity.TVHTML5.name !in skipIdentities
+        ) {
+            tizenPlayback(videoId)?.let { return it }
+        }
         var pb: TubePlayback? = null
         val ladder = TubeSettingsStore.streamClient
             .ladderNames(includeWebClients)
@@ -645,6 +673,17 @@ object TubeClient {
                 break
             }
         }
+        // Nothing playable from the app clients: the solved TV
+        // answer is the walled-visitor source (Flow asks it
+        // behind its web step; ours has no such step yet).
+        val ladderAnswer = pb
+        if ((ladderAnswer == null ||
+                (ladderAnswer.videoStreams.isEmpty() &&
+                    ladderAnswer.hlsManifestUrl == null)) &&
+            TubeIdentity.TVHTML5.name !in skipIdentities
+        ) {
+            tizenPlayback(videoId)?.let { return it }
+        }
         pb ?: return null
         val needsManifest = pb.hlsManifestUrl == null &&
             (pb.isLiveNow || (pb.isLive && pb.videoStreams.isEmpty()))
@@ -660,6 +699,240 @@ object TubeClient {
             hlsManifestUrl = ios.hlsManifestUrl,
             isLiveNow = pb.isLiveNow || ios.isLiveNow,
         )
+    }
+
+    // ------------------------------------------------------ TV solved step
+
+    /**
+     * The decoder player the TV signatures are solved against, kept
+     * 24 hours in prefs so a fresh process does not refetch it in
+     * front of the first walled video (Flow keeps it the same way).
+     */
+    private var decoderPlayerId: String? = null
+    private var decoderSts: Int? = null
+    private var decoderExpiryMs: Long = 0L
+
+    private suspend fun decoderPlayer(): Pair<String, Int>? {
+        val now = System.currentTimeMillis()
+        val cachedId = decoderPlayerId
+            ?: sp?.getString(K_NSIG_PLAYER, null)?.takeIf { it.isNotEmpty() }
+        val cachedSts = decoderSts
+            ?: sp?.getInt(K_NSIG_STS, 0)?.takeIf { it != 0 }
+        val expiry = if (decoderExpiryMs != 0L) decoderExpiryMs
+            else sp?.getLong(K_NSIG_EXPIRY, 0L) ?: 0L
+        if (cachedId != null && cachedSts != null && now < expiry) {
+            decoderPlayerId = cachedId
+            decoderSts = cachedSts
+            decoderExpiryMs = expiry
+            return cachedId to cachedSts
+        }
+        val body = decoderGet(DECODER_LATEST_PLAYER) ?: return null
+        val root = runCatching {
+            json.parseToJsonElement(body) as? JsonObject
+        }.getOrNull() ?: return null
+        val id = root.str("player")?.takeIf { it.isNotEmpty() }
+            ?: return null
+        val sts = root.int("signatureTimestamp")?.takeIf { it != 0 }
+            ?: return null
+        decoderPlayerId = id
+        decoderSts = sts
+        decoderExpiryMs = now + DECODER_TTL_MS
+        sp?.edit()
+            ?.putString(K_NSIG_PLAYER, id)
+            ?.putInt(K_NSIG_STS, sts)
+            ?.putLong(K_NSIG_EXPIRY, decoderExpiryMs)
+            ?.apply()
+        return id to sts
+    }
+
+    /** One decoder call; null on any failure, never fatal. */
+    private suspend fun decoderGet(url: String): String? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", DECODER_UA)
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) null
+                    else res.body?.string()
+                }
+            }.getOrNull()
+        }
+
+    /** The decoder's answers sit at responses[0].data, keyed by input. */
+    private suspend fun decoderData(url: String): JsonObject? {
+        val body = decoderGet(url) ?: return null
+        val root = runCatching {
+            json.parseToJsonElement(body) as? JsonObject
+        }.getOrNull() ?: return null
+        val first = root.arr("responses")?.firstOrNull() as? JsonObject
+            ?: return null
+        return first.obj("data")
+    }
+
+    /**
+     * One format's signatureCipher read apart: the unsigned URL, the
+     * scrambled signature, and the parameter the solved signature
+     * goes in (`sp`, defaulting to `signature`).
+     */
+    private fun parseCipher(
+        cipher: String?,
+    ): Triple<String, String, String>? {
+        if (cipher.isNullOrBlank()) return null
+        val fields = cipher.split('&').mapNotNull { pair ->
+            val at = pair.indexOf('=')
+            if (at <= 0) null
+            else pair.substring(0, at) to runCatching {
+                URLDecoder.decode(pair.substring(at + 1), "UTF-8")
+            }.getOrDefault(pair.substring(at + 1))
+        }.toMap()
+        val url = fields["url"]?.takeIf { it.isNotBlank() } ?: return null
+        val sig = fields["s"]?.takeIf { it.isNotBlank() } ?: return null
+        val param = fields["sp"]?.takeIf { it.isNotBlank() }
+            ?: "signature"
+        return Triple(url, sig, param)
+    }
+
+    private val N_PARAM_RE = Regex("([?&])n=([^&]+)")
+
+    /**
+     * Every ciphered stream solved in two batched decoder calls -
+     * signatures first, then the `n` throttling parameter of the
+     * signed URLs. A stream that cannot be solved keeps no URL and
+     * stays unplayable, exactly as it arrived.
+     */
+    private suspend fun solveStreams(
+        streams: List<TubeStream>,
+        decoderPlayerId: String,
+    ): List<TubeStream> {
+        val ciphers = streams.associateWith { parseCipher(it.cipher) }
+        val wanted = ciphers.values.mapNotNull { it?.second }.distinct()
+        val solved = mutableMapOf<String, String>()
+        if (wanted.isNotEmpty()) {
+            val joined = wanted.joinToString(",") {
+                URLEncoder.encode(it, "UTF-8")
+            }
+            val data = decoderData(
+                "$DECODER_DECODE?player=$decoderPlayerId&sig=$joined",
+            )
+            if (data != null) {
+                for (sig in wanted) {
+                    data.str(sig)?.takeIf { it.isNotEmpty() }
+                        ?.let { solved[sig] = it }
+                }
+            }
+        }
+        val signed = streams.map { stream ->
+            val cipher = ciphers[stream]
+            when {
+                cipher == null -> stream
+                solved[cipher.second] == null ->
+                    stream.copy(url = null)
+                else -> {
+                    val sep = if ('?' in cipher.first) "&" else "?"
+                    val encoded = URLEncoder.encode(
+                        solved.getValue(cipher.second), "UTF-8",
+                    )
+                    stream.copy(
+                        url = "${cipher.first}$sep" +
+                            "${cipher.third}=$encoded",
+                        cipher = null,
+                    )
+                }
+            }
+        }
+        val rawNs = signed.mapNotNull { stream ->
+            stream.url?.let { N_PARAM_RE.find(it)?.groupValues?.get(2) }
+        }.map {
+            runCatching { URLDecoder.decode(it, "UTF-8") }
+                .getOrDefault(it)
+        }.distinct()
+        if (rawNs.isEmpty()) return signed
+        val joined = rawNs.joinToString(",") {
+            URLEncoder.encode(it, "UTF-8")
+        }
+        val data = decoderData(
+            "$DECODER_DECODE?player=$decoderPlayerId&n=$joined",
+        ) ?: return signed
+        val decoded = rawNs.mapNotNull { n ->
+            data.str(n)?.takeIf { it.isNotEmpty() && it != n }
+                ?.let { n to it }
+        }.toMap()
+        if (decoded.isEmpty()) return signed
+        return signed.map { stream ->
+            val url = stream.url ?: return@map stream
+            val match = N_PARAM_RE.find(url) ?: return@map stream
+            val raw = runCatching {
+                URLDecoder.decode(match.groupValues[2], "UTF-8")
+            }.getOrDefault(match.groupValues[2])
+            val replacement = decoded[raw] ?: return@map stream
+            stream.copy(
+                url = url.replaceFirst(
+                    N_PARAM_RE,
+                    "$1n=" + URLEncoder.encode(replacement, "UTF-8"),
+                ),
+            )
+        }
+    }
+
+    /**
+     * How long the content bytes stay refused behind a start
+     * pre-roll: 0.8 of the skip offset, capped at 8 seconds (Flow's
+     * measured rule on this client). No start placement, no wait.
+     */
+    private fun prerollWaitMs(root: JsonObject): Long {
+        val placements = root.arr("adPlacements") ?: return 0L
+        val waits = placements.mapNotNull { element ->
+            val renderer = (element as? JsonObject)
+                ?.obj("adPlacementRenderer") ?: return@mapNotNull null
+            val kind = renderer.obj("config")
+                ?.obj("adPlacementConfig")?.str("kind")
+            if (kind != "AD_PLACEMENT_KIND_START") {
+                return@mapNotNull null
+            }
+            val skip = renderer.obj("renderer")
+                ?.obj("instreamVideoAdRenderer")
+                ?.str("skipOffsetMilliseconds")?.toLongOrNull()
+            if (skip == null) 8_000L else (skip * 0.8).toLong()
+        }
+        return waits.maxOrNull()?.coerceAtMost(8_000L) ?: 0L
+    }
+
+    /**
+     * The TV client's streams with their signatures solved - the
+     * source that keeps serving a visitor the app clients wall
+     * (Flow's TV_TIZEN step). The player call carries the decoder's
+     * signature timestamp, or the signatures would not match the
+     * player they are solved against. Null when any step is
+     * unavailable; the caller falls back to what it had. A live
+     * broadcast is refused by this client and reads as null here,
+     * so the live manifest path above stays the live source.
+     */
+    private suspend fun tizenPlayback(videoId: String): TubePlayback? {
+        val (decoderId, sts) = decoderPlayer() ?: return null
+        val root = post(
+            "player", TubeIdentity.TVHTML5,
+            "\"videoId\":${q(videoId)}," +
+                "\"contentCheckOk\":true," +
+                "\"racyCheckOk\":true," +
+                "\"playbackContext\":{" +
+                "\"contentPlaybackContext\":{" +
+                "\"signatureTimestamp\":$sts}}",
+        ) ?: return null
+        val answeredAt = SystemClock.elapsedRealtime()
+        val parsed = parsePlayer(root) ?: return null
+        val solved = parsed.copy(
+            streams = solveStreams(parsed.streams, decoderId),
+            sourceIdentity = TubeIdentity.TVHTML5.name,
+        )
+        val hasVideo = solved.videoStreams.any { it.height > 0 }
+        val hasAudio = solved.audioStreams.isNotEmpty()
+        if (!hasVideo || !hasAudio) return null
+        val waitMs = prerollWaitMs(root) -
+            (SystemClock.elapsedRealtime() - answeredAt)
+        if (waitMs > 0) delay(waitMs)
+        return solved
     }
 
     /**
