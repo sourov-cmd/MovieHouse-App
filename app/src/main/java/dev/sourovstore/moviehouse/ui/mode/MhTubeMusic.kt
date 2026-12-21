@@ -2308,6 +2308,7 @@ internal fun TubeMusicSongMenuSheet(
                             val started = playback != null && stream != null &&
                                 TubeDownloads.start(
                                     context, playback, stream,
+                                    album = song.album.orEmpty(),
                                 ) != null
                             if (!started) {
                                 Toast.makeText(

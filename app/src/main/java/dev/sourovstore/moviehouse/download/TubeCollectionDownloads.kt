@@ -173,6 +173,9 @@ object TubeCollectionDownloads {
                         if (playback != null && stream != null) {
                             queued = TubeDownloads.start(
                                 app, playback, stream, collection,
+                                album = song.album
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: collection.title,
                             ) != null
                         }
                     }

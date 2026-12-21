@@ -88,6 +88,10 @@ data class DownloadMeta(
      *  [{title,startSeconds}], Flow's chapters tag; blank
      *  when the download started without a chapter list. */
     val tubeChapters: String = "",
+    /** The song's album name for the file's album tag, as
+     *  Flow embeds it; blank on video downloads and when
+     *  the song carried no album. */
+    val tubeAlbum: String = "",
 ) {
     /** "Mirzapur · S2 E4" or just the film's name. What the shelf shows as a heading. */
     val display: String

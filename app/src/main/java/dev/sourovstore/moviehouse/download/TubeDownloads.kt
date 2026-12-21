@@ -79,6 +79,9 @@ object TubeDownloads {
         // The watch page's chapters, kept in the file like
         // Flow keeps them; empty from starts with no list.
         chapters: List<TubeChapter> = emptyList(),
+        // The song's album name for the file's album tag;
+        // blank from video starts.
+        album: String = "",
     ): String? {
         if (!stream.playable) return null
         val url = stream.url ?: return null
@@ -121,6 +124,7 @@ object TubeDownloads {
                     ),
                     tubeViewCount = playback.viewCount,
                     tubeChapters = encodeChapters(chapters),
+                    tubeAlbum = album.trim(),
                 )
                 val request = DownloadRequest.Builder(
                     oneId, android.net.Uri.parse(one.url!!),
