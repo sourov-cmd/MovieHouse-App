@@ -210,6 +210,10 @@ internal object TubeMusicMemory {
     /** The charts answer has landed (songs or none), so the Trending
      *  fallback may stand without flashing home songs first. */
     var chartsLoaded: Boolean = false
+    /** Flow's last Trending leg: search songs, asked once per load
+     *  only when charts and home both brought no songs. */
+    var trendingSearchSongs: List<TubeSong> = emptyList()
+    var trendingSearchTried: Boolean = false
     var failed: Boolean = false
     var scrollIndex: Int = 0
     var scrollOffset: Int = 0
@@ -233,6 +237,8 @@ internal object TubeMusicMemory {
         chartPlaylists = emptyList()
         chartArtists = emptyList()
         chartsLoaded = false
+        trendingSearchSongs = emptyList()
+        trendingSearchTried = false
         failed = false
         scrollIndex = 0
         scrollOffset = 0
@@ -272,6 +278,9 @@ fun TubeMusicScreen(
     }
     var chartsLoaded by remember {
         mutableStateOf(TubeMusicMemory.chartsLoaded)
+    }
+    var trendingSearchSongs by remember {
+        mutableStateOf(TubeMusicMemory.trendingSearchSongs)
     }
     var loading by remember { mutableStateOf(home == null && !TubeMusicMemory.failed) }
     var failed by remember { mutableStateOf(TubeMusicMemory.failed) }
@@ -479,7 +488,31 @@ fun TubeMusicScreen(
 
     var refreshing by remember { mutableStateOf(false) }
 
+    LaunchedEffect(chartsLoaded, home, chartSongs, failed) {
+        if (!chartsLoaded || chartSongs.isNotEmpty()) {
+            return@LaunchedEffect
+        }
+        if (home == null && !failed) return@LaunchedEffect
+        val homeSongs = home?.shelves.orEmpty()
+            .flatMap { it.songs }
+        if (homeSongs.isNotEmpty()) return@LaunchedEffect
+        if (TubeMusicMemory.trendingSearchTried) {
+            return@LaunchedEffect
+        }
+        TubeMusicMemory.trendingSearchTried = true
+        val found = TubeClient
+            .musicSearch("official music video 2025")
+            ?.songs.orEmpty()
+            .distinctBy { it.videoId }
+            .take(100)
+        if (found.isNotEmpty()) {
+            trendingSearchSongs = found
+            TubeMusicMemory.trendingSearchSongs = found
+        }
+    }
+
     suspend fun loadMusic(keepContent: Boolean = false) {
+        TubeMusicMemory.trendingSearchTried = false
         // Pull-to-refresh (Flow) keeps the shelves on screen under the
         // indicator; only a first load shows the skeleton.
         if (keepContent) refreshing = true else loading = true
@@ -1252,6 +1285,7 @@ fun TubeMusicScreen(
                                     .flatMap { it.songs }
                                     .distinctBy { it.videoId }
                                     .take(100)
+                                    .ifEmpty { trendingSearchSongs }
                             } else {
                                 emptyList()
                             }
