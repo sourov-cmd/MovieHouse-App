@@ -45,6 +45,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.data.TubeAutoBackup
+import dev.sourovstore.moviehouse.data.TubeChannel
+import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeFollowStore
+import dev.sourovstore.moviehouse.data.TubeNewPipeRef
+import dev.sourovstore.moviehouse.data.TubeNewPipeSubs
 import dev.sourovstore.moviehouse.data.TubeBackup
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
@@ -52,6 +57,9 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -144,6 +152,108 @@ fun TubeBackupPage() {
         }
     }
 
+    val newPipeExportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val skipped = withContext(Dispatchers.IO) {
+                runCatching {
+                    val info = context.packageManager
+                        .getPackageInfo(context.packageName, 0)
+                    val export = TubeNewPipeSubs.encode(
+                        TubeFollowStore.followedChannels(),
+                        appVersion = info.versionName ?: "",
+                        appVersionInt = info.longVersionCode.toInt(),
+                    )
+                    context.contentResolver.openOutputStream(uri, "wt")
+                        ?.use { out ->
+                            out.write(export.json.toByteArray(Charsets.UTF_8))
+                        } ?: error("no stream")
+                    export.skipped
+                }.getOrNull()
+            }
+            busy = false
+            say(
+                when {
+                    skipped == null ->
+                        "Failed to export NewPipe subscriptions"
+                    skipped == 1 ->
+                        "Exported, but 1 channel without a channel " +
+                            "ID was left out"
+                    skipped > 1 ->
+                        "Exported, but $skipped channels without a " +
+                            "channel ID were left out"
+                    else -> "NewPipe subscriptions exported successfully"
+                },
+            )
+        }
+    }
+
+    val newPipeImportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                val text = runCatching {
+                    context.contentResolver.openInputStream(uri)
+                        ?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()
+                val entries = text?.let { TubeNewPipeSubs.decode(it) }
+                if (entries == null) {
+                    null
+                } else {
+                    // Links are resolved first, five at a time like
+                    // Flow; a handle that does not resolve is kept
+                    // as @handle, an old /user/ or /c/ link that
+                    // does not is dropped.
+                    val resolved = supervisorScope {
+                        entries.chunked(25).flatMap { batch ->
+                            batch.map { entry ->
+                                async {
+                                    val id = when (val ref = entry.ref) {
+                                        is TubeNewPipeRef.Id ->
+                                            ref.channelId
+                                        is TubeNewPipeRef.Handle ->
+                                            TubeClient
+                                                .resolveChannelId(ref.url)
+                                                ?: "@${ref.handle}"
+                                        is TubeNewPipeRef.Legacy ->
+                                            TubeClient
+                                                .resolveChannelId(ref.url)
+                                    }
+                                    id?.let {
+                                        TubeChannel(
+                                            channelId = it,
+                                            name = entry.name
+                                                .ifBlank { it },
+                                            thumbnailUrl = null,
+                                            subscriberText = null,
+                                            videoCountText = null,
+                                        )
+                                    }
+                                }
+                            }.awaitAll().filterNotNull()
+                        }
+                    }.distinctBy { it.channelId }
+                    TubeFollowStore.merge(resolved)
+                    resolved.size
+                }
+            }
+            busy = false
+            say(
+                if (outcome == null) {
+                    "That file is not a NewPipe subscriptions file."
+                } else {
+                    "Imported $outcome subscriptions from NewPipe."
+                },
+            )
+        }
+    }
+
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -231,6 +341,18 @@ fun TubeBackupPage() {
                         "mh_tube_backup_${System.currentTimeMillis()}.json",
                     )
                 }
+                BackupGroup("Individual exports")
+                BackupRow(
+                    icon = Icons.Outlined.FileUpload,
+                    title = "Export subscriptions (NewPipe format)",
+                    body = "A NewPipe JSON file. In NewPipe, use " +
+                        "Import from previous export.",
+                    enabled = !busy,
+                ) {
+                    newPipeExportPicker.launch(
+                        "newpipe_subscriptions.json",
+                    )
+                }
             }
 
             BackupTab.IMPORT -> {
@@ -244,6 +366,18 @@ fun TubeBackupPage() {
                     enabled = !busy,
                 ) {
                     importPicker.launch(
+                        arrayOf("application/json", "text/plain", "*/*"),
+                    )
+                }
+                BackupGroup("NewPipe")
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import from NewPipe",
+                    body = "Import subscriptions from a NewPipe " +
+                        "export file (JSON).",
+                    enabled = !busy,
+                ) {
+                    newPipeImportPicker.launch(
                         arrayOf("application/json", "text/plain", "*/*"),
                     )
                 }
