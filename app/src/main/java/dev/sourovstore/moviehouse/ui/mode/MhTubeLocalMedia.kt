@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridView
@@ -270,6 +271,11 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
     var localQueue by remember {
         mutableStateOf<List<TubeLocalFile>>(emptyList())
     }
+    // Files already left this session, last one nearest, so
+    // Previous can walk back like Flow's queue transport.
+    var localHistory by remember {
+        mutableStateOf<List<TubeLocalFile>>(emptyList())
+    }
     // The kept queue is read back after the first scan; until
     // then nothing is saved, so an empty start cannot wipe it.
     var queueRestored by remember { mutableStateOf(false) }
@@ -425,6 +431,10 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
             .putLong("last_" + file.uri.toString(), now).apply()
     }
     fun openLocal(file: TubeLocalFile) {
+        val leaving = playing
+        if (leaving != null && leaving.uri != file.uri) {
+            localHistory = localHistory + leaving
+        }
         markPlayed(file)
         playing = file
     }
@@ -1659,6 +1669,16 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                     openLocal(next)
                 }
             },
+            previousTitle = localHistory.lastOrNull()?.title,
+            onSkipPrevious = {
+                val previous = localHistory.lastOrNull()
+                if (previous != null) {
+                    localHistory = localHistory.dropLast(1)
+                    localQueue = listOf(file) + localQueue
+                    markPlayed(previous)
+                    playing = previous
+                }
+            },
         )
     }
 }
@@ -1977,6 +1997,8 @@ private fun TubeLocalPlayer(
     onEnded: () -> Unit = {},
     upNextTitle: String? = null,
     onSkipNext: () -> Unit = {},
+    previousTitle: String? = null,
+    onSkipPrevious: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val player = remember(file.uri) {
@@ -2060,6 +2082,26 @@ private fun TubeLocalPlayer(
                         .aspectRatio(16f / 9f),
                 )
                 Spacer(Modifier.height(12.dp))
+            }
+            if (previousTitle != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onSkipPrevious) {
+                        Icon(
+                            Icons.Filled.SkipPrevious,
+                            contentDescription = "Skip to previous",
+                            tint = MhTextPrimary,
+                        )
+                    }
+                    Text(
+                        text = "Previous: " + previousTitle,
+                        color = MhTextSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
             }
             if (upNextTitle != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
