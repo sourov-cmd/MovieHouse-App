@@ -845,7 +845,7 @@ fun TubeBackupPage() {
                             entries += TubePlaylistFile.Entry(
                                 name = list.name,
                                 kind = null,
-                                isMusic = false,
+                                isMusic = list.isMusic,
                                 videos = rows.map { row ->
                                     TubePlaylistFile.Video(
                                         videoId = row.videoId,
@@ -897,7 +897,6 @@ fun TubeBackupPage() {
                         ?: return@withContext null
                     var made = 0
                     var added = 0
-                    var skippedMusic = 0
                     val now = System.currentTimeMillis()
                     for (entry in entries) {
                         val fixedId = when (entry.kind) {
@@ -950,12 +949,12 @@ fun TubeBackupPage() {
                                     },
                                 )
                             }
-                            entry.isMusic -> skippedMusic++
                             else -> {
                                 val created = TubePlaylistStore.create(
                                     entry.name.ifBlank {
                                         "Imported playlist"
                                     },
+                                    isMusic = entry.isMusic,
                                 ) ?: continue
                                 made++
                                 added += TubePlaylistStore.mergeItems(
@@ -977,7 +976,7 @@ fun TubeBackupPage() {
                             }
                         }
                     }
-                    Triple(made, added, skippedMusic)
+                    Pair(made, added)
                 }
                 busy = false
                 say(
@@ -986,26 +985,12 @@ fun TubeBackupPage() {
                             "That file is not a playlists file " +
                                 "Flow or MH Tube saved. " +
                                 "Nothing changed."
-                        outcome.first == 0 && outcome.second == 0 &&
-                            outcome.third == 0 ->
+                        outcome.first == 0 && outcome.second == 0 ->
                             "Those playlists are already here. " +
                                 "Nothing changed."
-                        else -> buildString {
-                            append("Imported ")
-                            append(outcome.first)
-                            append(" playlists with ")
-                            append(outcome.second)
-                            append(" videos.")
-                            if (outcome.third > 0) {
-                                append(" ")
-                                append(outcome.third)
-                                append(
-                                    " music playlists were left " +
-                                        "out: local music " +
-                                        "playlists are not built yet.",
-                                )
-                            }
-                        }
+                        else -> "Imported " + outcome.first +
+                            " playlists with " + outcome.second +
+                            " videos."
                     },
                 )
             }

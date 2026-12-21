@@ -3889,7 +3889,7 @@ fun TubeWatchScreen(
                                         Spacer(Modifier.width(8.dp))
                                         val isSaved = TubePlaylistStore.contains(
                                             TubePlaylistStore.WATCH_LATER_ID, videoId,
-                                        ) || TubePlaylistStore.playlists.any {
+                                        ) || TubePlaylistStore.videoPlaylists.any {
                                             TubePlaylistStore.contains(it.playlistId, videoId)
                                         }
                                         Button(
@@ -7921,7 +7921,7 @@ private fun TubeWatchFailedActions(
         Spacer(Modifier.width(8.dp))
         val isSaved = TubePlaylistStore.contains(
             TubePlaylistStore.WATCH_LATER_ID, videoId,
-        ) || TubePlaylistStore.playlists.any {
+        ) || TubePlaylistStore.videoPlaylists.any {
             TubePlaylistStore.contains(it.playlistId, videoId)
         }
         Button(

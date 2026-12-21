@@ -96,7 +96,7 @@ fun TubeSaveSheet(
     video: TubeVideo,
     onDismiss: () -> Unit,
 ) {
-    val lists = TubePlaylistStore.playlists
+    val lists = TubePlaylistStore.videoPlaylists
     var name by remember { mutableStateOf("") }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -240,7 +240,7 @@ fun TubeSaveSongsSheet(
     songs: List<TubeSong>,
     onDismiss: () -> Unit,
 ) {
-    val lists = TubePlaylistStore.playlists
+    val lists = TubePlaylistStore.musicPlaylists
     val context = LocalContext.current
     var name by remember { mutableStateOf("") }
 
@@ -362,7 +362,7 @@ fun TubeSaveSongsSheet(
                 onNameChange = { name = it },
                 canCreate = !TubePlaylistStore.isFull(),
                 onCreate = {
-                    val made = TubePlaylistStore.create(name)
+                    val made = TubePlaylistStore.create(name, isMusic = true)
                     if (made != null) {
                         name = ""
                         addAll(made.playlistId, made.name)

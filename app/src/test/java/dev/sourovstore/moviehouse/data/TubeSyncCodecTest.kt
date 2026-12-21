@@ -95,7 +95,10 @@ class TubeSyncCodecTest {
             follows = listOf(channel("UC1"), channel("UC2", "")),
             likes = listOf(like("sh1")),
             history = listOf(history("v1", 1_000L)),
-            playlists = listOf(TubeLocalPlaylist("lp1", "Mix", 2_000L)),
+            playlists = listOf(
+                TubeLocalPlaylist("lp1", "Mix", 2_000L),
+                TubeLocalPlaylist("lp2", "Songs", 2_500L, isMusic = true),
+            ),
             items = listOf(
                 TubeLocalPlaylistItem("lp1", "v1", "Video v1", "Channel", null, 3_000L),
             ),

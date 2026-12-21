@@ -129,7 +129,7 @@ fun TubeLibraryScreen(
     )
     val likedSongs = TubeMusicSaveStore.likedSongs
     val savedCollections = TubeMusicSaveStore.collections
-    val playlists = TubePlaylistStore.playlists
+    val playlists = TubePlaylistStore.videoPlaylists
     val watchLater = TubePlaylistStore.videosOf(
         TubePlaylistStore.WATCH_LATER_ID,
     )
@@ -962,7 +962,7 @@ private fun TubePlaylistsPage(
     onOpenMusicAlbum: (browseId: String, title: String) -> Unit,
     onOpenPlaylist: (playlistId: String, title: String) -> Unit,
 ) {
-    val playlists = TubePlaylistStore.playlists
+    val playlists = TubePlaylistStore.videoPlaylists
     val savedCollections = TubeMusicSaveStore.collections
     var query by remember { mutableStateOf("") }
     androidx.activity.compose.BackHandler { onBack() }

@@ -187,6 +187,7 @@ object TubeSyncCodec {
                     put("id", list.playlistId)
                     put("name", list.name)
                     put("createdAt", list.createdAt)
+                    put("music", list.isMusic)
                 })
             }
         })
@@ -359,6 +360,7 @@ object TubeSyncCodec {
                     playlistId = id,
                     name = o.str("name") ?: "",
                     createdAt = at,
+                    isMusic = o.bool("music") ?: false,
                 )
             },
             playlistItems = root.arr("playlistItems").orEmpty().mapNotNull { el ->

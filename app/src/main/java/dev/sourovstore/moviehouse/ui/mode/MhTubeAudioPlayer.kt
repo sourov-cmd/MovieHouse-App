@@ -2181,7 +2181,7 @@ private fun TubeFullPlayerDialog(
                             .clickable { TubeMusicSaveStore.toggleLiked(song) }
                             .padding(vertical = 8.dp),
                     )
-                    val saved = TubePlaylistStore.playlists.any {
+                    val saved = TubePlaylistStore.musicPlaylists.any {
                         TubePlaylistStore.contains(it.playlistId, song.videoId)
                     }
                     Text(

@@ -30,6 +30,9 @@ data class TubeLocalPlaylist(
     val playlistId: String,
     val name: String,
     val createdAt: Long,
+    /** Flow's isMusic: a music list lives with the music,
+     * never among the video playlists. */
+    val isMusic: Boolean = false,
 )
 
 data class TubeLocalPlaylistItem(
@@ -59,6 +62,16 @@ object TubePlaylistStore {
     /** The viewer's playlists, newest first, as Compose state. */
     var playlists: List<TubeLocalPlaylist> by mutableStateOf(emptyList())
         private set
+
+    /** The viewer's video playlists, newest first (Flow's
+     * user-created video playlists). */
+    val videoPlaylists: List<TubeLocalPlaylist>
+        get() = playlists.filterNot { it.isMusic }
+
+    /** The viewer's music playlists, newest first (Flow's
+     * user-created music playlists). */
+    val musicPlaylists: List<TubeLocalPlaylist>
+        get() = playlists.filter { it.isMusic }
 
     /** Every saved video in every list, as Compose state. */
     private var items: List<TubeLocalPlaylistItem> by mutableStateOf(emptyList())
@@ -112,7 +125,7 @@ object TubePlaylistStore {
      * Creates a list with this name. Null when the name is blank or the
      * viewer already has [MAX_PLAYLISTS] lists — the caller says so plainly.
      */
-    fun create(name: String): TubeLocalPlaylist? {
+    fun create(name: String, isMusic: Boolean = false): TubeLocalPlaylist? {
         val clean = name.trim()
         if (clean.isBlank() || playlists.size >= MAX_PLAYLISTS) return null
         val list = TubeLocalPlaylist(
@@ -120,6 +133,7 @@ object TubePlaylistStore {
                 "_" + System.nanoTime().toString(36),
             name = clean,
             createdAt = System.currentTimeMillis(),
+            isMusic = isMusic,
         )
         playlists = (listOf(list) + playlists).take(MAX_PLAYLISTS)
         persist()
@@ -247,13 +261,23 @@ object TubePlaylistStore {
     }
 
     private fun encodeList(list: TubeLocalPlaylist): String =
-        listOf(list.playlistId, list.name, list.createdAt.toString()).joinToString(SEP)
+        listOf(
+            list.playlistId, list.name, list.createdAt.toString(),
+            if (list.isMusic) "1" else "0",
+        ).joinToString(SEP)
 
     private fun decodeList(raw: String): TubeLocalPlaylist? {
         val parts = raw.split(SEP)
-        if (parts.size != 3) return null
+        // Three fields is a list saved before music lists stood
+        // apart: it is a video list, as it always was.
+        if (parts.size != 3 && parts.size != 4) return null
         val at = parts[2].toLongOrNull() ?: return null
-        return TubeLocalPlaylist(playlistId = parts[0], name = parts[1], createdAt = at)
+        return TubeLocalPlaylist(
+            playlistId = parts[0],
+            name = parts[1],
+            createdAt = at,
+            isMusic = parts.getOrNull(3) == "1",
+        )
     }
 
     private fun encodeItem(item: TubeLocalPlaylistItem): String =
