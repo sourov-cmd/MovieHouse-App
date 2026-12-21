@@ -42,6 +42,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.QueuePlayNext
@@ -269,6 +271,22 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
             android.content.Context.MODE_PRIVATE,
         )
     }
+    // Flow videosAsGrid: null follows the window (list on a phone,
+    // grid on wider); the top-bar toggle writes the choice.
+    var videosAsGridPref by remember {
+        mutableStateOf<Boolean?>(
+            if (localPrefs.contains("videos_as_grid")) {
+                localPrefs.getBoolean("videos_as_grid", false)
+            } else {
+                null
+            },
+        )
+    }
+    val wideWindow =
+        androidx.compose.ui.platform.LocalConfiguration.current
+            .screenWidthDp >= 600
+    val asGrid = filter == "Videos" &&
+        (videosAsGridPref ?: wideWindow)
     var hiddenFolders by remember {
         mutableStateOf(
             localPrefs.getStringSet("hidden_folders", emptySet())
@@ -467,6 +485,28 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                     )
                 }
             } else if (granted && !files.isNullOrEmpty()) {
+                if (filter == "Videos") {
+                    IconButton(onClick = {
+                        videosAsGridPref = !asGrid
+                        localPrefs.edit().putBoolean(
+                            "videos_as_grid", !asGrid,
+                        ).apply()
+                    }) {
+                        Icon(
+                            if (asGrid) {
+                                Icons.AutoMirrored.Outlined.ViewList
+                            } else {
+                                Icons.Outlined.GridView
+                            },
+                            contentDescription = if (asGrid) {
+                                "Show as list"
+                            } else {
+                                "Show as grid"
+                            },
+                            tint = MhTextPrimary,
+                        )
+                    }
+                }
                 IconButton(onClick = { selectionMode = true }) {
                     Icon(
                         Icons.Filled.Checklist,
@@ -969,6 +1009,180 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                         }
                     }
                 }
+                if (asGrid) {
+                    items(
+                        listed.chunked(2),
+                        key = { pair ->
+                            "grid_" + pair.first().uri.toString()
+                        },
+                    ) { pair ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = 16.dp, end = 16.dp,
+                                    bottom = 12.dp,
+                                ),
+                            horizontalArrangement =
+                                Arrangement.spacedBy(12.dp),
+                        ) {
+                            pair.forEach { file ->
+                                val selected =
+                                    file.uri.toString() in selectedIds
+                                Column(
+                                    Modifier
+                                        .weight(1f)
+                                        .background(
+                                            if (selected) {
+                                                MhCard
+                                            } else {
+                                                Color.Transparent
+                                            },
+                                        )
+                                        .combinedClickable(
+                                            onClick = {
+                                                if (selectionMode) {
+                                                    val id = file.uri
+                                                        .toString()
+                                                    selectedIds =
+                                                        if (id in
+                                                            selectedIds
+                                                        ) {
+                                                            selectedIds - id
+                                                        } else {
+                                                            selectedIds + id
+                                                        }
+                                                } else {
+                                                    openLocal(file)
+                                                }
+                                            },
+                                            onLongClick =
+                                                if (selectionMode) {
+                                                    null
+                                                } else {
+                                                    { menuFile = file }
+                                                },
+                                        ),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(16f / 9f)
+                                            .clip(
+                                                RoundedCornerShape(12.dp),
+                                            )
+                                            .background(MhCard),
+                                        contentAlignment =
+                                            Alignment.Center,
+                                    ) {
+                                        AsyncImage(
+                                            model = file.uri,
+                                            contentDescription = null,
+                                            modifier =
+                                                Modifier.fillMaxSize(),
+                                        )
+                                        if (selectionMode) {
+                                            Checkbox(
+                                                checked = selected,
+                                                onCheckedChange = {
+                                                    val id = file.uri
+                                                        .toString()
+                                                    selectedIds =
+                                                        if (id in
+                                                            selectedIds
+                                                        ) {
+                                                            selectedIds - id
+                                                        } else {
+                                                            selectedIds + id
+                                                        }
+                                                },
+                                                modifier = Modifier.align(
+                                                    Alignment.TopEnd,
+                                                ),
+                                            )
+                                        }
+                                        if (tubeLocalWatchState(
+                                                file, fractions,
+                                                lastPlayed,
+                                                System
+                                                    .currentTimeMillis(),
+                                            ) == TubeLocalWatch.NEW
+                                        ) {
+                                            Box(
+                                                Modifier
+                                                    .align(
+                                                        Alignment.TopStart,
+                                                    )
+                                                    .padding(6.dp)
+                                                    .clip(
+                                                        RoundedCornerShape(
+                                                            4.dp,
+                                                        ),
+                                                    )
+                                                    .background(
+                                                        MhTubeAccent,
+                                                    )
+                                                    .padding(
+                                                        horizontal = 6.dp,
+                                                        vertical = 1.dp,
+                                                    ),
+                                            ) {
+                                                Text(
+                                                    text = "New",
+                                                    color = Color.White,
+                                                    fontSize = 11.sp,
+                                                    fontWeight =
+                                                        FontWeight.Medium,
+                                                )
+                                            }
+                                        }
+                                        val fraction = fractions[
+                                            file.uri.toString()
+                                        ] ?: 0f
+                                        if (fraction > 0f) {
+                                            Box(
+                                                Modifier
+                                                    .align(
+                                                        Alignment
+                                                            .BottomStart,
+                                                    )
+                                                    .fillMaxWidth(
+                                                        fraction
+                                                            .coerceIn(
+                                                                0f, 1f,
+                                                            ),
+                                                    )
+                                                    .height(3.dp)
+                                                    .background(
+                                                        MhTubeAccent,
+                                                    ),
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = file.title,
+                                        color = MhTextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = file.subtitle,
+                                        color = MhTextSecondary,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                } else {
                 items(
                     listed,
                     key = { it.uri.toString() },
@@ -1099,6 +1313,7 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                         }
                     }
                     HorizontalDivider(color = MhCard)
+                }
                 }
                 }
                 }
