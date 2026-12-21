@@ -207,6 +207,9 @@ internal object TubeMusicMemory {
     /** The charts page's artists ("Top artists in <country>", Flow). */
     var chartArtists:
         List<dev.sourovstore.moviehouse.data.TubeChannel> = emptyList()
+    /** The charts answer has landed (songs or none), so the Trending
+     *  fallback may stand without flashing home songs first. */
+    var chartsLoaded: Boolean = false
     var failed: Boolean = false
     var scrollIndex: Int = 0
     var scrollOffset: Int = 0
@@ -229,6 +232,7 @@ internal object TubeMusicMemory {
         chartSongs = emptyList()
         chartPlaylists = emptyList()
         chartArtists = emptyList()
+        chartsLoaded = false
         failed = false
         scrollIndex = 0
         scrollOffset = 0
@@ -265,6 +269,9 @@ fun TubeMusicScreen(
     }
     var chartArtists by remember {
         mutableStateOf(TubeMusicMemory.chartArtists)
+    }
+    var chartsLoaded by remember {
+        mutableStateOf(TubeMusicMemory.chartsLoaded)
     }
     var loading by remember { mutableStateOf(home == null && !TubeMusicMemory.failed) }
     var failed by remember { mutableStateOf(TubeMusicMemory.failed) }
@@ -502,6 +509,8 @@ fun TubeMusicScreen(
                 chartArtists = artists
                 TubeMusicMemory.chartArtists = artists
             }
+            chartsLoaded = true
+            TubeMusicMemory.chartsLoaded = true
         }
         val got = TubeClient.musicHome()
         if (got != null) {
@@ -1232,15 +1241,30 @@ fun TubeMusicScreen(
                                 .tubeRegionName(
                                     TubeSettingsStore.trendingRegion,
                                 )
+                        // Flow: charts songs first; when the
+                        // charts answer carries no song section
+                        // (playlists + artists only, as it stands
+                        // today), the home shelves' songs flattened
+                        // stand as Trending instead of no shelf.
+                        val trendingSongs = chartSongs.ifEmpty {
+                            if (chartsLoaded) {
+                                home?.shelves.orEmpty()
+                                    .flatMap { it.songs }
+                                    .distinctBy { it.videoId }
+                                    .take(100)
+                            } else {
+                                emptyList()
+                            }
+                        }
                         val chartBlock = buildList {
-                            if (chartSongs.isNotEmpty() &&
+                            if (trendingSongs.isNotEmpty() &&
                                 !homeHasChart
                             ) {
                                 add(
                                     dev.sourovstore.moviehouse.data
                                         .TubeMusicShelf(
                                             title = "Trending",
-                                            songs = chartSongs,
+                                            songs = trendingSongs,
                                         ),
                                 )
                             }
