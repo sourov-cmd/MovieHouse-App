@@ -52,6 +52,7 @@ import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeWatchHistoryFile
 import dev.sourovstore.moviehouse.data.TubeNewPipeRef
 import dev.sourovstore.moviehouse.data.TubeNewPipeSubs
+import dev.sourovstore.moviehouse.data.TubeSubsFile
 import dev.sourovstore.moviehouse.data.TubeBackup
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
@@ -317,6 +318,67 @@ fun TubeBackupPage() {
         }
     }
 
+    val youTubeSubsPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                val text = runCatching {
+                    context.contentResolver.openInputStream(uri)
+                        ?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()
+                val channels = text?.let {
+                    TubeSubsFile.decodeYouTubeCsv(it)
+                }
+                channels?.takeIf { it.isNotEmpty() }
+                    ?.let { TubeFollowStore.merge(it) }
+            }
+            busy = false
+            say(
+                when (outcome) {
+                    null -> "No subscriptions found in this file."
+                    0 -> "Those subscriptions are already here. " +
+                        "Nothing changed."
+                    else -> "Imported $outcome subscriptions " +
+                        "from YouTube."
+                },
+            )
+        }
+    }
+
+    val libreTubeSubsPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                val text = runCatching {
+                    context.contentResolver.openInputStream(uri)
+                        ?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()
+                val channels = text?.let {
+                    TubeSubsFile.decodeLibreTube(it)
+                }
+                channels?.takeIf { it.isNotEmpty() }
+                    ?.let { TubeFollowStore.merge(it) }
+            }
+            busy = false
+            say(
+                when (outcome) {
+                    null -> "That file is not a LibreTube " +
+                        "backup file."
+                    0 -> "Those subscriptions are already here. " +
+                        "Nothing changed."
+                    else -> "Imported $outcome subscriptions " +
+                        "from LibreTube."
+                },
+            )
+        }
+    }
+
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -453,6 +515,34 @@ fun TubeBackupPage() {
                 ) {
                     newPipeImportPicker.launch(
                         arrayOf("application/json", "text/plain", "*/*"),
+                    )
+                }
+                BackupGroup("YouTube and Google Takeout")
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import from YouTube",
+                    body = "Import subscriptions from YouTube " +
+                        "Takeout (CSV).",
+                    enabled = !busy,
+                ) {
+                    youTubeSubsPicker.launch(
+                        arrayOf(
+                            "text/comma-separated-values",
+                            "text/csv",
+                            "text/plain",
+                        ),
+                    )
+                }
+                BackupGroup("LibreTube")
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import from LibreTube",
+                    body = "Import subscriptions from a LibreTube " +
+                        "backup file (JSON).",
+                    enabled = !busy,
+                ) {
+                    libreTubeSubsPicker.launch(
+                        arrayOf("application/json"),
                     )
                 }
                 BackupGroup("History")
