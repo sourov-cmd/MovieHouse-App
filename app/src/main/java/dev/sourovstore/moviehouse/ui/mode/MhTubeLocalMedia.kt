@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
@@ -1521,6 +1522,52 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                        }
+                        IconButton(
+                            onClick = {
+                                localQueue = localQueue.toMutableList()
+                                    .also { rows ->
+                                        val held = rows[index - 1]
+                                        rows[index - 1] = rows[index]
+                                        rows[index] = held
+                                    }
+                            },
+                            enabled = index > 0,
+                        ) {
+                            Icon(
+                                Icons.Filled.KeyboardArrowUp,
+                                contentDescription =
+                                    "Move up in queue",
+                                tint = if (index > 0) {
+                                    MhTextSecondary
+                                } else {
+                                    MhTextSecondary.copy(alpha = 0.3f)
+                                },
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                localQueue = localQueue.toMutableList()
+                                    .also { rows ->
+                                        val held = rows[index + 1]
+                                        rows[index + 1] = rows[index]
+                                        rows[index] = held
+                                    }
+                            },
+                            enabled = index < localQueue.lastIndex,
+                        ) {
+                            Icon(
+                                Icons.Filled.KeyboardArrowDown,
+                                contentDescription =
+                                    "Move down in queue",
+                                tint = if (
+                                    index < localQueue.lastIndex
+                                ) {
+                                    MhTextSecondary
+                                } else {
+                                    MhTextSecondary.copy(alpha = 0.3f)
+                                },
+                            )
                         }
                         IconButton(onClick = {
                             localQueue = localQueue.filterIndexed {
