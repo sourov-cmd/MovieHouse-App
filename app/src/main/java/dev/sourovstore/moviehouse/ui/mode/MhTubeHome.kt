@@ -525,20 +525,21 @@ fun TubeHomeFeed(
             .fillMaxSize()
             .background(MhBg),
     ) {
-        // The filter chips, in Flow's arrangement and Flow's colours
-        // (Home polish round 1, 2026-12-12, measured from the Flow
-        // screenshot): the picked chip is grey-filled, the rest are
-        // outlined on the page colour, white text on both — never the
-        // red accent the first version wore.
+        // The filter chips like Flow's HomeChipRow: a 48dp row, 12dp
+        // side padding, 8dp between chips, each one the shared
+        // expressive filter chip.
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 4.dp, top = 4.dp, bottom = 10.dp),
+                .height(48.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             items(TubeHomeChip.entries, key = { it.name }) { entry ->
-                TubeHomeChipPill(
+                TubeFlowFilterChip(
                     label = entry.label,
-                    picked = activeTopic == null && activeMix == null && chip == entry,
+                    selected = activeTopic == null && activeMix == null && chip == entry,
                 ) {
                     chip = entry
                     TubeHomeMemory.chip = entry
@@ -550,9 +551,9 @@ fun TubeHomeFeed(
                 }
             }
             items(pickedTopics, key = { "topic:" + it.name }) { entry ->
-                TubeHomeChipPill(
+                TubeFlowFilterChip(
                     label = entry.label,
-                    picked = activeTopic == entry,
+                    selected = activeTopic == entry,
                 ) {
                     topic = entry
                     TubeHomeMemory.topic = entry
@@ -561,9 +562,9 @@ fun TubeHomeFeed(
                 }
             }
             items(mixes, key = { it.id }) { entry ->
-                TubeHomeChipPill(
+                TubeFlowFilterChip(
                     label = entry.label,
-                    picked = activeMix?.id == entry.id,
+                    selected = activeMix?.id == entry.id,
                 ) {
                     mixId = entry.id
                     TubeHomeMemory.mixId = entry.id
@@ -571,7 +572,6 @@ fun TubeHomeFeed(
                     TubeHomeMemory.topic = null
                 }
             }
-            item { Spacer(Modifier.width(12.dp)) }
         }
 
         Box(
@@ -803,31 +803,6 @@ private fun TubeHomeSkeleton() {
  * white text on both, as Flow's Home row shows it (Home polish
  * round 1, 2026-12-12).
  */
-@Composable
-private fun TubeHomeChipPill(label: String, picked: Boolean, onPick: () -> Unit) {
-    Box(
-        Modifier
-            .padding(start = 8.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (picked) Color(0xFF3D3D3D) else Color.Transparent)
-            .border(
-                width = 1.dp,
-                color = if (picked) Color(0xFF3D3D3D) else Color(0xFF3A3A3A),
-                shape = RoundedCornerShape(8.dp),
-            )
-            .clickable { onPick() }
-            .padding(horizontal = 12.dp, vertical = 5.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            color = MhTextPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-        )
-    }
-}
-
 /** The picked chip has nothing to show in the loaded feed: plain words, and a way to look deeper. */
 @Composable
 private fun TubeChipEmpty(
