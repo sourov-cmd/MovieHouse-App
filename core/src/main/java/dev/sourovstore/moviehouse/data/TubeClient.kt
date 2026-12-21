@@ -362,13 +362,28 @@ object TubeClient {
 
     private fun q(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
-    /** The context block every innertube call carries: who is asking, in what language. */
-    private fun contextJson(identity: TubeIdentity, visitor: String?): String = buildString {
+    /**
+     * The context block every innertube call carries: who is
+     * asking, in what language. [localeOverride] is an
+     * (hl, gl) pair forced over the viewer's own - the TV
+     * extraction call asks en/US whatever the viewer picked
+     * (Flow's extraction locale), because the answer's
+     * formats, not its words, are what that call is for.
+     */
+    private fun contextJson(
+        identity: TubeIdentity,
+        visitor: String?,
+        localeOverride: Pair<String, String>? = null,
+    ): String = buildString {
         append("{\"client\":{")
         append("\"clientName\":").append(q(identity.clientName))
         append(",\"clientVersion\":").append(q(clientVersion(identity)))
-        append(",\"hl\":").append(q(TubeSettingsStore.contentHl))
-        append(",\"gl\":").append(q(TubeSettingsStore.trendingRegion))
+        append(",\"hl\":").append(
+            q(localeOverride?.first ?: TubeSettingsStore.contentHl),
+        )
+        append(",\"gl\":").append(
+            q(localeOverride?.second ?: TubeSettingsStore.trendingRegion),
+        )
         if (identity == TubeIdentity.ANDROID) {
             append(",\"androidSdkVersion\":34")
             append(",\"osName\":\"Android\",\"osVersion\":\"14\"")
@@ -452,10 +467,17 @@ object TubeClient {
         includeVisitor: Boolean,
         base: String = BASE,
         headers: Map<String, String> = emptyMap(),
+        localeOverride: Pair<String, String>? = null,
     ): JsonObject? = withContext(Dispatchers.IO) {
         val body = buildString {
             append("{\"context\":")
-            append(contextJson(identity, if (includeVisitor) visitorData else null))
+            append(
+                contextJson(
+                    identity,
+                    if (includeVisitor) visitorData else null,
+                    localeOverride,
+                ),
+            )
             if (extra.isNotBlank()) append(",").append(extra)
             append("}")
         }
@@ -509,13 +531,21 @@ object TubeClient {
         extra: String,
         base: String = BASE,
         headers: Map<String, String> = emptyMap(),
+        localeOverride: Pair<String, String>? = null,
     ): JsonObject? {
         if (identity == TubeIdentity.WEB) refreshWebVersion()
         if (visitorData == null) mintVisitorData()
-        postRaw(endpoint, identity, extra, includeVisitor = true, base = base, headers = headers)
-            ?.let { return it }
+        postRaw(
+            endpoint, identity, extra, includeVisitor = true,
+            base = base, headers = headers,
+            localeOverride = localeOverride,
+        )?.let { return it }
         mintVisitorData()
-        return postRaw(endpoint, identity, extra, includeVisitor = true, base = base, headers = headers)
+        return postRaw(
+            endpoint, identity, extra, includeVisitor = true,
+            base = base, headers = headers,
+            localeOverride = localeOverride,
+        )
     }
 
     // ------------------------------------------------------------------ feeds
@@ -643,6 +673,17 @@ object TubeClient {
         // cannot be solved the ladder below still runs.
         if (TubeSettingsStore.streamClient ==
             TubeStreamClient.TV &&
+            TubeIdentity.TVHTML5.name !in skipIdentities
+        ) {
+            tizenPlayback(videoId)?.let { return it }
+        }
+        // The fast client is VISIONOS alone, and a gate on it
+        // walls the visitor, not just that client: the other
+        // app clients stop at the same minute, so the solved
+        // TV answer is asked before them, not behind them
+        // (Flow's walled step). When it cannot be solved the
+        // ladder below still runs, gated client last.
+        if (isGated(TubeIdentity.VISIONOS.name) &&
             TubeIdentity.TVHTML5.name !in skipIdentities
         ) {
             tizenPlayback(videoId)?.let { return it }
@@ -854,19 +895,27 @@ object TubeClient {
         }
         val data = decoderData(
             "$DECODER_DECODE?player=$decoderPlayerId&n=$joined",
-        ) ?: return signed
-        val decoded = rawNs.mapNotNull { n ->
-            data.str(n)?.takeIf { it.isNotEmpty() && it != n }
-                ?.let { n to it }
-        }.toMap()
-        if (decoded.isEmpty()) return signed
+        )
+        val decoded = if (data == null) {
+            emptyMap()
+        } else {
+            rawNs.mapNotNull { n ->
+                data.str(n)?.takeIf { it.isNotEmpty() && it != n }
+                    ?.let { n to it }
+            }.toMap()
+        }
+        // A stream whose n stays unsolved is dropped, never
+        // kept with its raw throttling parameter (Flow drops
+        // the format the same way): the raw n is exactly what
+        // GVS refuses or throttles to a stop.
         return signed.map { stream ->
             val url = stream.url ?: return@map stream
             val match = N_PARAM_RE.find(url) ?: return@map stream
             val raw = runCatching {
                 URLDecoder.decode(match.groupValues[2], "UTF-8")
             }.getOrDefault(match.groupValues[2])
-            val replacement = decoded[raw] ?: return@map stream
+            val replacement = decoded[raw]
+                ?: return@map stream.copy(url = null)
             stream.copy(
                 url = url.replaceFirst(
                     N_PARAM_RE,
@@ -919,6 +968,7 @@ object TubeClient {
                 "\"playbackContext\":{" +
                 "\"contentPlaybackContext\":{" +
                 "\"signatureTimestamp\":$sts}}",
+            localeOverride = "en" to "US",
         ) ?: return null
         val answeredAt = SystemClock.elapsedRealtime()
         val parsed = parsePlayer(root) ?: return null
@@ -4890,7 +4940,7 @@ object TubeClient {
             width = o.int("width") ?: 0,
             height = o.int("height") ?: 0,
             url = o.str("url"),
-            cipher = o.str("signatureCipher"),
+            cipher = o.str("signatureCipher") ?: o.str("cipher"),
             isAudioOnly = mime.startsWith("audio/"),
             isMuxed = muxed,
             isHdr = o.obj("colorInfo")?.str("transferCharacteristics") in setOf(
