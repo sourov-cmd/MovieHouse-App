@@ -6073,38 +6073,35 @@ private fun TubeWatchError(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(MhCard)
+            .background(
+                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f),
+            )
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column {
-            Text(
-                text = "Could not load this video",
-                color = MhTextPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "Check your connection and try again.",
-                color = MhTextSecondary,
-                fontSize = 14.sp,
-            )
-        }
+        Text(
+            text = "Could not load this video. " +
+                "Check your connection and try again.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+        )
         Button(
             onClick = onResetSession,
-            colors = ButtonDefaults.buttonColors(containerColor = MhRed),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError,
+            ),
             shape = RoundedCornerShape(8.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(
                 Icons.Rounded.RestartAlt, contentDescription = null,
-                tint = Color.White, modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                "Reset YouTube session", color = Color.White,
+                "Reset YouTube session",
                 fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
             )
         }
