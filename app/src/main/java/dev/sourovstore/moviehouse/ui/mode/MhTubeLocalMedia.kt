@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridView
@@ -1650,6 +1651,14 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                     openLocal(next)
                 }
             },
+            upNextTitle = localQueue.firstOrNull()?.title,
+            onSkipNext = {
+                val next = localQueue.firstOrNull()
+                if (next != null) {
+                    localQueue = localQueue.drop(1)
+                    openLocal(next)
+                }
+            },
         )
     }
 }
@@ -1966,6 +1975,8 @@ private fun TubeLocalPlayer(
     onProgress: (Float) -> Unit = {},
     onClose: () -> Unit,
     onEnded: () -> Unit = {},
+    upNextTitle: String? = null,
+    onSkipNext: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val player = remember(file.uri) {
@@ -2049,6 +2060,26 @@ private fun TubeLocalPlayer(
                         .aspectRatio(16f / 9f),
                 )
                 Spacer(Modifier.height(12.dp))
+            }
+            if (upNextTitle != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Up next: " + upNextTitle,
+                        color = MhTextSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onSkipNext) {
+                        Icon(
+                            Icons.Filled.SkipNext,
+                            contentDescription = "Skip to next",
+                            tint = MhTextPrimary,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
             }
             var playingNow by remember { mutableStateOf(true) }
             Button(
