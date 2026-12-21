@@ -973,26 +973,37 @@ fun TubeWatchScreen(
     // video's shape, not the page's 16:9 box).
     var videoAspect by remember(videoId) { mutableStateOf(16f / 9f) }
     var playError by remember { mutableStateOf(false) }
-    // One automatic re-ask per video when the winning client's
-    // stream refuses to open (Flow demotes gated clients and
-    // walks on; Retry by hand resets this).
-    var identityRetried by remember(videoId) {
-        mutableStateOf(false)
+    // Identities whose stream already refused to open for
+    // this video: the ladder is walked to its end, demoting
+    // each refused client, never stopping after one (Flow
+    // walks on the same way; Retry by hand resets this).
+    var refusedIdentities by remember(videoId) {
+        mutableStateOf<Set<String>>(emptySet())
     }
+    var attemptedIdentities by remember(videoId) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    // The stream refused to open: demote the identity that
+    // served it and re-ask, walking the ladder to its end
+    // (Flow's demotion). An identity already attempted is
+    // never re-asked, so an expired URL's same-ladder
+    // re-ask cannot loop.
     LaunchedEffect(playError) {
         val servedBy = playback?.sourceIdentity
-        if (playError && !identityRetried && !offlineCopy &&
-            servedBy != null
+        if (playError && !offlineCopy && servedBy != null &&
+            servedBy !in attemptedIdentities
         ) {
-            identityRetried = true
+            attemptedIdentities =
+                attemptedIdentities + servedBy
             val skipServed = TubeClient.reportStreamRefused(
                 servedBy,
                 playback?.videoStreams?.firstOrNull()?.url,
             )
-            loadWatch(
-                skip = if (skipServed) setOf(servedBy)
-                else emptySet(),
-            )
+            if (skipServed) {
+                refusedIdentities =
+                    refusedIdentities + servedBy
+            }
+            loadWatch(skip = refusedIdentities)
         }
     }
 
@@ -2886,7 +2897,8 @@ fun TubeWatchScreen(
                     Spacer(Modifier.height(12.dp))
                     Button(
                         onClick = {
-                            identityRetried = false
+                            refusedIdentities = emptySet()
+                            attemptedIdentities = emptySet()
                             scope.launch { loadWatch() }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
@@ -3778,7 +3790,10 @@ fun TubeWatchScreen(
                                     TubeWatchError(
                                         videoId = videoId,
                                         onRetry = {
-                                            identityRetried = false
+                                            refusedIdentities =
+                                                emptySet()
+                                            attemptedIdentities =
+                                                emptySet()
                                             scope.launch { loadWatch() }
                                         },
                                         onResetSession = {
@@ -3786,7 +3801,10 @@ fun TubeWatchScreen(
                                             TubeDiagnostics.record(
                                                 "session reset videoId=$videoId",
                                             )
-                                            identityRetried = false
+                                            refusedIdentities =
+                                                emptySet()
+                                            attemptedIdentities =
+                                                emptySet()
                                             scope.launch { loadWatch() }
                                         },
                                     )

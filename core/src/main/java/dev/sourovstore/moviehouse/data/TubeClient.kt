@@ -116,18 +116,27 @@ object TubeClient {
         val clientName: String,
         val defaultVersion: String,
         val userAgent: String,
+        // The numeric client id every innertube call repeats
+        // as X-YouTube-Client-Name (Flow carries it on the
+        // client itself the same way).
+        val clientId: String,
     ) {
         WEB(
             "WEB", "2.20241202.00.00",
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "1",
         ),
         ANDROID(
             "ANDROID", "19.47.53",
             "com.google.android.youtube/19.47.53 (Linux; U; Android 14; Pixel 8) gzip",
+            "3",
         ),
         ANDROID_VR(
             "ANDROID_VR", "1.65.10",
-            "com.google.android.youtube/1.65.10 (Linux; U; Android 14; Pixel 8) gzip",
+            "com.google.android.apps.youtube.vr.oculus/1.65.10 " +
+                "(Linux; U; Android 12L; eureka-user " +
+                "Build/SQ3A.220605.009.A1) gzip",
+            "28",
         ),
         /**
          * The YouTube Music web identity (step-2 study): the Music home
@@ -138,6 +147,7 @@ object TubeClient {
         WEB_REMIX(
             "WEB_REMIX", "1.20241202.01.00",
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "67",
         ),
         /**
          * The iOS app identity, for the Shorts reel chain only
@@ -150,6 +160,7 @@ object TubeClient {
         IOS(
             "IOS", "21.03.1",
             "com.google.ios.youtube/21.03.1 (iPhone16,2; U; CPU iOS 18_2 like Mac OS X;)",
+            "5",
         ),
         /**
          * The visionOS identity Flow's ladder leads with for direct
@@ -160,6 +171,7 @@ object TubeClient {
             "VISIONOS", "1.02",
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 " +
                 "(KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+            "101",
         ),
         /**
          * The newer visionOS build Flow's stream-client choice
@@ -170,6 +182,7 @@ object TubeClient {
             "VISIONOS", "1.06",
             "com.google.visionosyoutube/1.06 (RealityDevice14,1; U; " +
                 "CPU visionOS 27_2 like Mac OS X; en_US) gzip",
+            "101",
         ),
         /**
          * The mobile-web identity (Network's Mobile web pick). Its
@@ -183,6 +196,7 @@ object TubeClient {
             "Mozilla/5.0 (iPad; CPU OS 16_7_10 like Mac OS X) " +
                 "AppleWebKit/605.1.15 (KHTML, like Gecko) " +
                 "Version/16.6 Mobile/15E148 Safari/604.1,gzip(gfe)",
+            "2",
         ),
         /**
          * The Samsung Tizen TV identity (Network's TV pick), asked
@@ -195,6 +209,7 @@ object TubeClient {
             "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) " +
                 "AppleWebKit/538.1 (KHTML, like Gecko) " +
                 "Version/2.4.0 TV Safari/538.1",
+            "7",
         ),
         /**
          * PlayStation's TV identity (Network's TV Simply pick);
@@ -206,6 +221,7 @@ object TubeClient {
             "Mozilla/5.0 (PS4; Leanback Shell) Gecko/20100101 " +
                 "Firefox/65.0 LeanbackShell/01.00.01.75 " +
                 "Sony PS4/ (PS4, , no, CH)",
+            "75",
         ),
     }
 
@@ -334,10 +350,15 @@ object TubeClient {
         append(",\"clientVersion\":").append(q(clientVersion(identity)))
         append(",\"hl\":").append(q(TubeSettingsStore.contentHl))
         append(",\"gl\":").append(q(TubeSettingsStore.trendingRegion))
-        if (identity == TubeIdentity.ANDROID || identity == TubeIdentity.ANDROID_VR) {
+        if (identity == TubeIdentity.ANDROID) {
             append(",\"androidSdkVersion\":34")
             append(",\"osName\":\"Android\",\"osVersion\":\"14\"")
             append(",\"deviceMake\":\"Google\",\"deviceModel\":\"Pixel 8\"")
+        }
+        if (identity == TubeIdentity.ANDROID_VR) {
+            append(",\"androidSdkVersion\":32")
+            append(",\"osName\":\"Android\",\"osVersion\":\"12L\"")
+            append(",\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\"")
         }
         if (identity == TubeIdentity.IOS) {
             append(",\"osName\":\"iOS\",\"osVersion\":\"18.2.22C152\"")
@@ -419,11 +440,29 @@ object TubeClient {
             if (extra.isNotBlank()) append(",").append(extra)
             append("}")
         }
+        val origin = if (base == MUSIC_BASE) {
+            "https://music.youtube.com"
+        } else {
+            "https://www.youtube.com"
+        }
         val req = Request.Builder()
-            .url("$base/$endpoint?key=$API_KEY")
+            .url("$base/$endpoint?key=$API_KEY&prettyPrint=false")
             .header("User-Agent", identity.userAgent)
             .header("Content-Type", "application/json")
+            .header("X-Goog-Api-Format-Version", "1")
+            .header("X-YouTube-Client-Name", identity.clientId)
+            .header(
+                "X-YouTube-Client-Version",
+                clientVersion(identity),
+            )
+            .header("X-Origin", origin)
+            .header("Referer", "$origin/")
             .apply {
+                if (includeVisitor) {
+                    visitorData?.let {
+                        header("X-Goog-Visitor-Id", it)
+                    }
+                }
                 if (identity == TubeIdentity.WEB) header("Origin", "https://www.youtube.com")
                 if (identity == TubeIdentity.WEB_REMIX) header("Origin", "https://music.youtube.com")
                 headers.forEach { (name, value) -> header(name, value) }
@@ -592,7 +631,12 @@ object TubeClient {
             // when nothing else answers.
             .sortedBy { if (isGated(it.name)) 1 else 0 }
         for (identity in ladder) {
-            val answer = post("player", identity, "\"videoId\":${q(videoId)}")
+            val answer = post(
+                "player", identity,
+                "\"videoId\":${q(videoId)}," +
+                    "\"contentCheckOk\":true," +
+                    "\"racyCheckOk\":true",
+            )
                 ?.let { parsePlayer(it) }
                 ?.copy(sourceIdentity = identity.name) ?: continue
             if (pb == null) pb = answer
@@ -605,7 +649,12 @@ object TubeClient {
         val needsManifest = pb.hlsManifestUrl == null &&
             (pb.isLiveNow || (pb.isLive && pb.videoStreams.isEmpty()))
         if (!needsManifest) return pb
-        val ios = post("player", TubeIdentity.IOS, "\"videoId\":${q(videoId)}")
+        val ios = post(
+            "player", TubeIdentity.IOS,
+            "\"videoId\":${q(videoId)}," +
+                "\"contentCheckOk\":true," +
+                "\"racyCheckOk\":true",
+        )
             ?.let { parsePlayer(it) } ?: return pb
         return pb.copy(
             hlsManifestUrl = ios.hlsManifestUrl,

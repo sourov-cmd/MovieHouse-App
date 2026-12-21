@@ -518,11 +518,15 @@ private fun TubeShortPage(
     }
     var loading by remember(video.videoId) { mutableStateOf(playback == null) }
     var failed by remember(video.videoId) { mutableStateOf(false) }
-    // One automatic re-ask per short when the winning client's
-    // stream refuses to open (Flow demotes gated clients and
-    // walks on; Retry by hand resets this).
-    var identityRetried by remember(video.videoId) {
-        mutableStateOf(false)
+    // Identities whose stream already refused to open for
+    // this short: the ladder is walked to its end, demoting
+    // each refused client, never stopping after one (Flow
+    // walks on the same way; Retry by hand resets this).
+    var refusedIdentities by remember(video.videoId) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    var attemptedIdentities by remember(video.videoId) {
+        mutableStateOf<Set<String>>(emptySet())
     }
     // A state holder, not only a delegate: the floating window's
     // play/pause button writes this same flag (see the PiP block below).
@@ -802,23 +806,30 @@ private fun TubeShortPage(
     LaunchedEffect(isCurrent, userPaused) {
         player.playWhenReady = isCurrent && !userPaused && playback != null
     }
-    // The stream refused to open: re-ask once skipping the
-    // identity that served it, instead of leaving the error
-    // card on a client YouTube is walling (Flow's demotion).
+    // The stream refused to open: demote the identity that
+    // served it and re-ask, walking the ladder to its end
+    // instead of leaving the error card on a client YouTube
+    // is walling (Flow's demotion). An identity already
+    // attempted is never re-asked, so an expired URL's
+    // same-ladder re-ask cannot loop.
     LaunchedEffect(playError) {
         val servedBy = playback?.sourceIdentity
-        if (playError && !identityRetried && servedBy != null) {
-            identityRetried = true
+        if (playError && servedBy != null &&
+            servedBy !in attemptedIdentities
+        ) {
+            attemptedIdentities =
+                attemptedIdentities + servedBy
             val skipServed = TubeClient.reportStreamRefused(
                 servedBy,
                 playback?.muxedStreams?.firstOrNull()?.url
                     ?: playback?.videoStreams
                         ?.firstOrNull()?.url,
             )
-            loadPlayback(
-                skip = if (skipServed) setOf(servedBy)
-                else emptySet(),
-            )
+            if (skipServed) {
+                refusedIdentities =
+                    refusedIdentities + servedBy
+            }
+            loadPlayback(skip = refusedIdentities)
         }
     }
     // Skip Silence rides the reel (Flow: ExoPlayer's own switch).
@@ -1099,7 +1110,8 @@ private fun TubeShortPage(
                 Spacer(Modifier.height(12.dp))
                 Button(
                     onClick = {
-                        identityRetried = false
+                        refusedIdentities = emptySet()
+                        attemptedIdentities = emptySet()
                         scope.launch { loadPlayback() }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
