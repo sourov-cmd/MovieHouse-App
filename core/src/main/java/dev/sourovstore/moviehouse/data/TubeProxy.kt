@@ -91,7 +91,8 @@ enum class TubeStreamClient(val key: String) {
 
     /**
      * The identity names to ask, in order. Our ladder stands
-     * ANDROID_VR first (phone-proven), then VISIONOS, then IOS; a
+     * VISIONOS first like Flow (direct URLs, no PO Token),
+     * then ANDROID_VR, then IOS; a
      * pick moves its identity to the front without repeating it.
      * The web clients answer with signed, ciphered formats our
      * direct-URL player usually cannot open, so they are only asked
@@ -110,7 +111,7 @@ enum class TubeStreamClient(val key: String) {
             TV_SIMPLY -> "TVHTML5_SIMPLY"
             ANDROID_VR -> "ANDROID_VR"
         }
-        val base = listOf("ANDROID_VR", "VISIONOS", "IOS")
+        val base = listOf("VISIONOS", "ANDROID_VR", "IOS")
         return if (preferred == null) base
         else listOf(preferred) + base.filter { it != preferred }
     }

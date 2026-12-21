@@ -512,6 +512,10 @@ data class TubePlayback(
     val audioLoudnessTargetLkfs: Double? = null,
     val audioPerFormatLoudness: Boolean? = null,
     val audioTrackAbsoluteLoudnessLkfs: Double? = null,
+    /** Which client identity served this answer (the ladder's
+     *  winner), so a stream that refuses to open can be
+     *  re-asked skipping it. Null when not recorded. */
+    val sourceIdentity: String? = null,
 ) {
     /**
      * The Normalize-volume gain in dB for [stream], Flow's order in

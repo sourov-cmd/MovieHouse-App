@@ -153,8 +153,8 @@ object TubeClient {
         ),
         /**
          * The visionOS identity Flow's ladder leads with for direct
-         * streams. Here it is the first fallback only: the phone's
-         * proven ANDROID_VR answer is never displaced by it.
+         * streams: direct adaptive URLs with no PO Token and no
+         * n parameter, so it stands first here too.
          */
         VISIONOS(
             "VISIONOS", "1.02",
@@ -467,13 +467,16 @@ object TubeClient {
     suspend fun player(
         videoId: String,
         includeWebClients: Boolean = false,
+        skipIdentities: Set<String> = emptySet(),
     ): TubePlayback? {
-        // Flow asks a ladder of clients, never one alone. Ours keeps
-        // the phone-proven ANDROID_VR first and only falls through
-        // to VISIONOS, then IOS, when an answer is missing or holds
-        // nothing playable; the first playable answer wins, and if
-        // none is playable the first real answer stands for the
-        // error card. A playable VR answer makes no extra call.
+        // Flow asks a ladder of clients, never one alone, leading
+        // with VISIONOS (direct URLs, no PO Token); ANDROID_VR is
+        // gated below it. Ours stands the same order and falls
+        // through when an answer is missing or holds nothing
+        // playable; the first playable answer wins, and if none
+        // is playable the first real answer stands for the error
+        // card. skipIdentities leaves out a winner whose stream
+        // refused to open, so the re-ask reaches the next client.
         // The Network stream-client pick is asked before the ladder
         // (web picks only where includeWebClients stands: the watch
         // page — Shorts, music and downloads skip them, Flow's
@@ -481,12 +484,14 @@ object TubeClient {
         var pb: TubePlayback? = null
         val ladder = TubeSettingsStore.streamClient
             .ladderNames(includeWebClients)
+            .filter { it !in skipIdentities }
             .mapNotNull { name ->
                 TubeIdentity.entries.find { it.name == name }
             }
         for (identity in ladder) {
             val answer = post("player", identity, "\"videoId\":${q(videoId)}")
-                ?.let { parsePlayer(it) } ?: continue
+                ?.let { parsePlayer(it) }
+                ?.copy(sourceIdentity = identity.name) ?: continue
             if (pb == null) pb = answer
             if (answer.videoStreams.isNotEmpty() || answer.hlsManifestUrl != null) {
                 pb = answer

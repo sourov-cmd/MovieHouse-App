@@ -518,6 +518,12 @@ private fun TubeShortPage(
     }
     var loading by remember(video.videoId) { mutableStateOf(playback == null) }
     var failed by remember(video.videoId) { mutableStateOf(false) }
+    // One automatic re-ask per short when the winning client's
+    // stream refuses to open (Flow demotes gated clients and
+    // walks on; Retry by hand resets this).
+    var identityRetried by remember(video.videoId) {
+        mutableStateOf(false)
+    }
     // A state holder, not only a delegate: the floating window's
     // play/pause button writes this same flag (see the PiP block below).
     val userPausedState = remember(video.videoId) { mutableStateOf(false) }
@@ -619,13 +625,15 @@ private fun TubeShortPage(
     }
 
 
-    suspend fun loadPlayback() {
+    suspend fun loadPlayback(skip: Set<String> = emptySet()) {
         loading = true
         failed = false
         // A fresh answer has shown no frame yet (Retry included):
         // nothing floats until this load reaches ready.
         startedState.value = false
-        val got = TubeClient.player(video.videoId)
+        val got = TubeClient.player(
+            video.videoId, skipIdentities = skip,
+        )
         if (got != null) {
             playback = got
             TubeShortsMemory.cachePlayback(video.videoId, got)
@@ -793,6 +801,16 @@ private fun TubeShortPage(
     }
     LaunchedEffect(isCurrent, userPaused) {
         player.playWhenReady = isCurrent && !userPaused && playback != null
+    }
+    // The stream refused to open: re-ask once skipping the
+    // identity that served it, instead of leaving the error
+    // card on a client YouTube is walling (Flow's demotion).
+    LaunchedEffect(playError) {
+        val servedBy = playback?.sourceIdentity
+        if (playError && !identityRetried && servedBy != null) {
+            identityRetried = true
+            loadPlayback(skip = setOf(servedBy))
+        }
     }
     // Skip Silence rides the reel (Flow: ExoPlayer's own switch).
     LaunchedEffect(TubeSettingsStore.skipSilence) {
@@ -1071,7 +1089,10 @@ private fun TubeShortPage(
                 )
                 Spacer(Modifier.height(12.dp))
                 Button(
-                    onClick = { scope.launch { loadPlayback() } },
+                    onClick = {
+                        identityRetried = false
+                        scope.launch { loadPlayback() }
+                    },
                     colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
                 ) {
                     Text("Retry", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
