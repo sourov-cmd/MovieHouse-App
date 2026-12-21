@@ -540,7 +540,7 @@ fun TubeHomeFeed(
                 TubeFlowFilterChip(
                     label = entry.label,
                     selected = activeTopic == null && activeMix == null && chip == entry,
-                ) {
+                    onClick = {
                     chip = entry
                     TubeHomeMemory.chip = entry
                     topic = null
@@ -548,29 +548,32 @@ fun TubeHomeFeed(
                     mixId = null
                     TubeHomeMemory.mixId = null
                     chipPages = 0
-                }
+                    },
+                )
             }
             items(pickedTopics, key = { "topic:" + it.name }) { entry ->
                 TubeFlowFilterChip(
                     label = entry.label,
                     selected = activeTopic == entry,
-                ) {
+                    onClick = {
                     topic = entry
                     TubeHomeMemory.topic = entry
                     mixId = null
                     TubeHomeMemory.mixId = null
-                }
+                    },
+                )
             }
             items(mixes, key = { it.id }) { entry ->
                 TubeFlowFilterChip(
                     label = entry.label,
                     selected = activeMix?.id == entry.id,
-                ) {
+                    onClick = {
                     mixId = entry.id
                     TubeHomeMemory.mixId = entry.id
                     topic = null
                     TubeHomeMemory.topic = null
-                }
+                    },
+                )
             }
         }
 
