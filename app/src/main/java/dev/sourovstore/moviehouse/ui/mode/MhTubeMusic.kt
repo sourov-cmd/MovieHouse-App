@@ -141,6 +141,7 @@ import dev.sourovstore.moviehouse.download.TubeDownloads
 import dev.sourovstore.moviehouse.data.TubeMusicBrowseDoor
 import dev.sourovstore.moviehouse.data.TubeMusicHome
 import dev.sourovstore.moviehouse.data.TubeMusicSaveStore
+import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubeMusicSearchResult
 import dev.sourovstore.moviehouse.data.TubeSavedCollection
 import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
@@ -261,6 +262,8 @@ fun TubeMusicScreen(
     onOpenCategories: () -> Unit = {},
     onSwitchMode: () -> Unit = {},
     onOpenPlaylist: (playlistId: String, title: String) -> Unit = { _, _ -> },
+    onOpenLocalPlaylist: (playlistId: String, name: String) -> Unit =
+        { _, _ -> },
     onOpenSeeAll: (browseId: String, params: String?, title: String) -> Unit =
         { _, _, _ -> },
     onOpenVideo: (videoId: String, title: String) -> Unit = { _, _ -> },
@@ -379,6 +382,9 @@ fun TubeMusicScreen(
     // recompose the moment a Like/Save changes them.
     val likedSongs = TubeMusicSaveStore.likedSongs
     val savedCollections = TubeMusicSaveStore.collections
+    // The viewer's own music lists (Flow's Your playlists),
+    // read here so the shelf recomposes when a list changes.
+    val musicPlaylists = TubePlaylistStore.musicPlaylists
     var isPlaying by remember { mutableStateOf(false) }
     val audioControl = remember { TubeAudioControl() }
     // The Liked music page an LM link opened; Back returns to the shelves.
@@ -1077,6 +1083,78 @@ fun TubeMusicScreen(
                                                 )
                                             }
                                         }
+                                    }
+                                }
+                            }
+                        }
+                        // Your playlists (Flow): the Liked music
+                        // card first while it has songs, then this
+                        // phone's own music lists, each card its
+                        // track count; a tap opens that list.
+                        if (likedSongs.isNotEmpty() ||
+                            musicPlaylists.isNotEmpty()
+                        ) {
+                            item {
+                                TubeMusicSectionTitle("Your playlists")
+                            }
+                            item {
+                                LazyRow(
+                                    contentPadding = PaddingValues(
+                                        horizontal = 12.dp,
+                                    ),
+                                    horizontalArrangement =
+                                        Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.padding(
+                                        bottom = 12.dp,
+                                    ),
+                                ) {
+                                    if (likedSongs.isNotEmpty()) {
+                                        item(key = "your:liked") {
+                                            TubeMusicCollectionCard(
+                                                title = "Liked music",
+                                                subtitle =
+                                                    likedSongs.size
+                                                        .toString() +
+                                                        " tracks",
+                                                thumbnailUrl =
+                                                    likedSongs
+                                                        .firstOrNull()
+                                                        ?.thumbnailUrl,
+                                                round = false,
+                                                onOpen = {
+                                                    likedMusicOpen = true
+                                                },
+                                            )
+                                        }
+                                    }
+                                    items(
+                                        musicPlaylists,
+                                        key = {
+                                            "your:" + it.playlistId
+                                        },
+                                    ) { list ->
+                                        TubeMusicCollectionCard(
+                                            title = list.name,
+                                            subtitle =
+                                                TubePlaylistStore
+                                                    .videoCount(
+                                                        list.playlistId,
+                                                    ).toString() +
+                                                    " tracks",
+                                            thumbnailUrl =
+                                                TubePlaylistStore
+                                                    .videosOf(
+                                                        list.playlistId,
+                                                    ).firstOrNull()
+                                                    ?.thumbnailUrl,
+                                            round = false,
+                                            onOpen = {
+                                                onOpenLocalPlaylist(
+                                                    list.playlistId,
+                                                    list.name,
+                                                )
+                                            },
+                                        )
                                     }
                                 }
                             }

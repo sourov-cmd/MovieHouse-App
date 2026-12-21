@@ -644,6 +644,9 @@ fun MhTubeShellScreen(
                     onOpenCategories = onOpenCategories,
                     onSwitchMode = onSwitchMode,
                     onOpenPlaylist = { id, title -> onOpenPlaylist(id, title) },
+                    onOpenLocalPlaylist = { id, name ->
+                        onOpenLocalPlaylist(id, name)
+                    },
                     onOpenSeeAll = onOpenMusicSeeAll,
                     onOpenVideo = { videoId, title ->
                         openVideoClosingMini(videoId, title)
