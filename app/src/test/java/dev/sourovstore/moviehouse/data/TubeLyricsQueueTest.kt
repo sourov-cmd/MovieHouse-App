@@ -211,4 +211,18 @@ class TubeLyricsQueueTest {
         assertEquals(1, TubeLyrics.activeIndex(lines, 9000))
         assertEquals(-1, TubeLyrics.activeIndex(emptyList(), 9000))
     }
+
+    @Test
+    fun `lyric lines become lrc text for the download tag`() {
+        val lines = listOf(
+            TubeLyricLine(1000, 3500, "First line"),
+            TubeLyricLine(62_340, 65_000, "Second line"),
+            TubeLyricLine(70_000, 71_000, "  "),
+        )
+        assertEquals(
+            "[00:01.00]First line\n[01:02.34]Second line",
+            TubeLyrics.lrcText(lines),
+        )
+        assertEquals("", TubeLyrics.lrcText(emptyList()))
+    }
 }

@@ -14,6 +14,8 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import dev.sourovstore.moviehouse.data.TubeCaptionTrack
+import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeLyrics
 import dev.sourovstore.moviehouse.data.TubeChapter
 import dev.sourovstore.moviehouse.data.TubeDownloadRules
 import dev.sourovstore.moviehouse.data.TubePlayback
@@ -22,6 +24,7 @@ import dev.sourovstore.moviehouse.data.TubeSponsorBlock
 import dev.sourovstore.moviehouse.data.TubeSponsorSegment
 import dev.sourovstore.moviehouse.data.TubeStream
 import java.io.File
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URL
 
 /**
@@ -82,6 +85,10 @@ object TubeDownloads {
         // The song's album name for the file's album tag;
         // blank from video starts.
         album: String = "",
+        // The song's synced lyrics as LRC text, looked up
+        // once by the caller at download (lyricsText);
+        // blank from video starts.
+        lyrics: String = "",
     ): String? {
         if (!stream.playable) return null
         val url = stream.url ?: return null
@@ -125,6 +132,7 @@ object TubeDownloads {
                     tubeViewCount = playback.viewCount,
                     tubeChapters = encodeChapters(chapters),
                     tubeAlbum = album.trim(),
+                    tubeLyrics = lyrics.trim(),
                 )
                 val request = DownloadRequest.Builder(
                     oneId, android.net.Uri.parse(one.url!!),
@@ -187,6 +195,20 @@ object TubeDownloads {
         }
         return array.toString()
     }
+
+    /**
+     * A song's synced lyrics as LRC text, looked up once when
+     * it is downloaded so they are written into the file and
+     * play offline, as Flow's DownloadLyrics does: a 30s
+     * ceiling, and no lyrics (or a failed lookup) is empty
+     * text, never a blocked download. The source is the
+     * caption track the player answer carries — the same
+     * words the full player shows.
+     */
+    suspend fun lyricsText(playback: TubePlayback): String =
+        withTimeoutOrNull(30_000L) {
+            TubeLyrics.lrcText(TubeClient.lyrics(playback))
+        } ?: ""
 
     /** Flow's description cap: 2000 chars, never splitting a
      *  surrogate pair. */

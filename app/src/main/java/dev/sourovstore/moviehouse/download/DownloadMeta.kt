@@ -92,6 +92,11 @@ data class DownloadMeta(
      *  Flow embeds it; blank on video downloads and when
      *  the song carried no album. */
     val tubeAlbum: String = "",
+    /** The song's synced lyrics as LRC text, looked up once
+     *  at download and kept here so a retry never asks again,
+     *  as Flow stores them with the request; blank on video
+     *  downloads and when no lyrics were found. */
+    val tubeLyrics: String = "",
 ) {
     /** "Mirzapur · S2 E4" or just the film's name. What the shelf shows as a heading. */
     val display: String

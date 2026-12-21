@@ -176,6 +176,8 @@ object TubeCollectionDownloads {
                                 album = song.album
                                     ?.takeIf { it.isNotBlank() }
                                     ?: collection.title,
+                                lyrics = TubeDownloads
+                                    .lyricsText(playback),
                             ) != null
                         }
                     }

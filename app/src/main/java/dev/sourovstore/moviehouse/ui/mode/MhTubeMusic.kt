@@ -2305,11 +2305,17 @@ internal fun TubeMusicSongMenuSheet(
                             val stream = playback?.let {
                                 TubeSettingsStore.downloadAudioStream(it)
                             }
-                            val started = playback != null && stream != null &&
-                                TubeDownloads.start(
-                                    context, playback, stream,
-                                    album = song.album.orEmpty(),
-                                ) != null
+                            val started =
+                                if (playback != null && stream != null) {
+                                    TubeDownloads.start(
+                                        context, playback, stream,
+                                        album = song.album.orEmpty(),
+                                        lyrics = TubeDownloads
+                                            .lyricsText(playback),
+                                    ) != null
+                                } else {
+                                    false
+                                }
                             if (!started) {
                                 Toast.makeText(
                                     context,

@@ -73,6 +73,24 @@ object TubeLyrics {
     }
 
     /**
+     * Timed lines as LRC text, one [mm:ss.xx] line each — the
+     * shape Flow embeds in a downloaded song's lyrics tag, so
+     * other players read the same synced words offline.
+     * Blank lines are dropped; no lines gives empty text.
+     */
+    fun lrcText(lines: List<TubeLyricLine>): String =
+        lines.filter { it.text.isNotBlank() }
+            .joinToString("\n") { line ->
+                val minutes = line.startMs / 60_000
+                val seconds = (line.startMs % 60_000) / 1_000
+                val hundredths = (line.startMs % 1_000) / 10
+                "[" + minutes.toString().padStart(2, '0') +
+                    ":" + seconds.toString().padStart(2, '0') +
+                    "." + hundredths.toString().padStart(2, '0') +
+                    "]" + line.text.trim()
+            }
+
+    /**
      * The line being sung at [positionMs]: the last line that has started,
      * or -1 before the first line (or with no lines). A line stays current
      * through the gap before the next one, like a karaoke highlight.

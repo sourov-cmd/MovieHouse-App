@@ -527,6 +527,7 @@ object TubeDownloadLocation {
                 title = meta?.title?.takeIf { it.isNotBlank() },
                 artist = meta?.tubeChannel?.takeIf { it.isNotBlank() },
                 album = meta?.tubeAlbum?.takeIf { it.isNotBlank() },
+                lyrics = meta?.tubeLyrics?.takeIf { it.isNotBlank() },
                 custom = custom,
                 cover = coverJpeg(meta?.poster, music = mime.startsWith("audio")),
                 description = meta?.tubeDescription
