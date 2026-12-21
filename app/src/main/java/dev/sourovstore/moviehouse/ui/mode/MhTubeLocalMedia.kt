@@ -73,6 +73,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.PlaylistRemove
 import androidx.compose.material.icons.outlined.QueuePlayNext
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
@@ -89,7 +90,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -119,6 +123,7 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
+import dev.sourovstore.moviehouse.ui.theme.MhRedDark
 import dev.sourovstore.moviehouse.ui.theme.MhSurface
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
@@ -1672,9 +1677,93 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                                     ),
                                     label = "localQueueRowLift",
                                 )
+                            val queueSwipeState =
+                                rememberSwipeToDismissBoxState(
+                                    confirmValueChange = { value ->
+                                        when (value) {
+                                            SwipeToDismissBoxValue
+                                                .EndToStart -> {
+                                                if (index > 0 &&
+                                                    index <
+                                                    localQueue.size
+                                                ) {
+                                                    localQueue =
+                                                        listOf(queued) +
+                                                            localQueue
+                                                                .filterIndexed {
+                                                                    at, _ ->
+                                                                    at !=
+                                                                        index
+                                                                }
+                                                }
+                                                false
+                                            }
+                                            SwipeToDismissBoxValue
+                                                .StartToEnd -> {
+                                                localQueue =
+                                                    localQueue
+                                                        .filterIndexed {
+                                                            at, _ ->
+                                                            at != index
+                                                        }
+                                                true
+                                            }
+                                            else -> false
+                                        }
+                                    },
+                                )
+                            SwipeToDismissBox(
+                                state = queueSwipeState,
+                                backgroundContent = {
+                                    val towardsLeft =
+                                        queueSwipeState
+                                            .dismissDirection ==
+                                            SwipeToDismissBoxValue
+                                                .EndToStart
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                if (towardsLeft) {
+                                                    MhTubeAccent
+                                                } else {
+                                                    MhRedDark
+                                                },
+                                            )
+                                            .padding(
+                                                horizontal = 24.dp,
+                                            ),
+                                        contentAlignment =
+                                            if (towardsLeft) {
+                                                Alignment.CenterEnd
+                                            } else {
+                                                Alignment.CenterStart
+                                            },
+                                    ) {
+                                        Icon(
+                                            if (towardsLeft) {
+                                                Icons.AutoMirrored
+                                                    .Outlined
+                                                    .PlaylistPlay
+                                            } else {
+                                                Icons.Outlined
+                                                    .PlaylistRemove
+                                            },
+                                            contentDescription =
+                                                if (towardsLeft) {
+                                                    "Play next"
+                                                } else {
+                                                    "Remove from queue"
+                                                },
+                                            tint = Color.White,
+                                        )
+                                    }
+                                },
+                            ) {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
+                                    .background(MhBg)
                                     .graphicsLayer {
                                         scaleX = queueScale
                                         scaleY = queueScale
@@ -1797,6 +1886,7 @@ fun TubeLocalMediaPage(onBack: () -> Unit) {
                                 tint = MhTextSecondary,
                             )
                         }
+                            }
                             }
                         }
                     }
