@@ -59,6 +59,8 @@ import dev.sourovstore.moviehouse.data.TubeLikedSong
 import dev.sourovstore.moviehouse.data.TubeMusicSaveStore
 import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.data.TubeTakeoutLikes
+import dev.sourovstore.moviehouse.data.TubeRecentSearchStore
+import dev.sourovstore.moviehouse.data.TubeTakeoutHtml
 import dev.sourovstore.moviehouse.data.TubeLocalPlaylistItem
 import dev.sourovstore.moviehouse.data.TubePlaylistCsv
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
@@ -561,6 +563,43 @@ fun TubeBackupPage() {
         }
     }
 
+    val takeoutHtmlPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val added = withContext(Dispatchers.IO) {
+                val text = runCatching {
+                    context.contentResolver.openInputStream(uri)
+                        ?.bufferedReader(Charsets.UTF_8)
+                        ?.use { it.readText() }
+                }.getOrNull() ?: return@withContext -1
+                val read = TubeTakeoutHtml.decode(
+                    text,
+                    System.currentTimeMillis(),
+                ) ?: return@withContext -1
+                TubeHistoryStore.merge(read.watches) +
+                    TubeRecentSearchStore.merge(read.searches)
+            }
+            busy = false
+            say(
+                when {
+                    added < 0 ->
+                        "That file could not be read as a " +
+                            "Takeout watch history. Pick " +
+                            "watch-history.html from the " +
+                            "export."
+                    added == 0 ->
+                        "No new history found in that " +
+                            "file. Nothing changed."
+                    else -> "Imported " + added +
+                        " watch history entries."
+                },
+            )
+        }
+    }
+
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -758,6 +797,22 @@ fun TubeBackupPage() {
                             "application/json",
                             "application/zip",
                             "application/octet-stream",
+                            "*/*",
+                        ),
+                    )
+                }
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import Watch History",
+                    body = "Import your watch history from " +
+                        "YouTube Takeout " +
+                        "(watch-history.html).",
+                    enabled = !busy,
+                ) {
+                    takeoutHtmlPicker.launch(
+                        arrayOf(
+                            "text/html",
+                            "text/plain",
                             "*/*",
                         ),
                     )
