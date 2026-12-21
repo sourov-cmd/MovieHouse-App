@@ -16,9 +16,20 @@ class TubeMatroskaTagsTest {
             if (b != 0 || idBytes.isNotEmpty()) idBytes += b.toByte()
             shift -= 8
         }
-        require(body.size < 127)
-        return idBytes.toByteArray() +
-            byteArrayOf((0x80 or body.size).toByte()) + body
+        // EBML vint size of the needed width: the marker bit
+        // sits above the value bits (1 byte holds < 127,
+        // 2 bytes < 16383, and so on).
+        var width = 1
+        while (body.size >= (1 shl (7 * width)) - 1) width++
+        val sizeBytes = ByteArray(width)
+        var rest = body.size
+        for (index in width - 1 downTo 0) {
+            sizeBytes[index] = (rest and 0xFF).toByte()
+            rest = rest shr 8
+        }
+        sizeBytes[0] = (sizeBytes[0].toInt() or
+            (0x80 shr (width - 1))).toByte()
+        return idBytes.toByteArray() + sizeBytes + body
     }
 
     private fun textElement(id: Long, value: String): ByteArray =
