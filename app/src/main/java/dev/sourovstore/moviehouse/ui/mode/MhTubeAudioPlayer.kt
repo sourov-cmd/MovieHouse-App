@@ -747,8 +747,10 @@ fun TubeAudioMiniPlayer(
                 if (pb != null) setLoudnessVolume(active, pb.loudnessVolume(audio))
                 active.volume = baseVolume(active)
                 active.setMediaSource(
-                    ProgressiveMediaSource.Factory(dev.sourovstore.moviehouse.data.TubeProxy.httpDataSourceFactory())
-                        .createMediaSource(MediaItem.fromUri(audioUrl)),
+                    ProgressiveMediaSource.Factory(
+                        dev.sourovstore.moviehouse.data.TubeProxy
+                            .httpDataSourceFactory(pb?.sourceIdentity),
+                    ).createMediaSource(MediaItem.fromUri(audioUrl)),
                 )
                 active.prepare()
                 if (atMs > 0) active.seekTo(atMs)
@@ -1001,8 +1003,10 @@ fun TubeAudioMiniPlayer(
             if (TubeSettingsStore.allowsWatchHistory()) {
                 TubeHistoryStore.record(s.videoId, s.title, s.artist, s.thumbnailUrl)
             }
-            val source = ProgressiveMediaSource.Factory(dev.sourovstore.moviehouse.data.TubeProxy.httpDataSourceFactory())
-                .createMediaSource(MediaItem.fromUri(audioUrl))
+            val source = ProgressiveMediaSource.Factory(
+                dev.sourovstore.moviehouse.data.TubeProxy
+                    .httpDataSourceFactory(pb.sourceIdentity),
+            ).createMediaSource(MediaItem.fromUri(audioUrl))
             setLoudnessVolume(player, pb.loudnessVolume(audio))
             player.volume = baseVolume(player)
             player.setMediaSource(source)
@@ -1112,8 +1116,10 @@ fun TubeAudioMiniPlayer(
                 if (pb != null) setLoudnessVolume(standby, pb.loudnessVolume(audio))
                 standby.volume = 0f
                 standby.setMediaSource(
-                    ProgressiveMediaSource.Factory(dev.sourovstore.moviehouse.data.TubeProxy.httpDataSourceFactory())
-                        .createMediaSource(MediaItem.fromUri(audioUrl)),
+                    ProgressiveMediaSource.Factory(
+                        dev.sourovstore.moviehouse.data.TubeProxy
+                            .httpDataSourceFactory(pb.sourceIdentity),
+                    ).createMediaSource(MediaItem.fromUri(audioUrl)),
                 )
                 standby.prepare()
                 standby.playWhenReady = false

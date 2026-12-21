@@ -4604,7 +4604,10 @@ internal fun tubeMediaSource(
     context: android.content.Context? = null,
     audioTrackKey: String? = null,
 ): androidx.media3.exoplayer.source.MediaSource? {
-    val factory = ProgressiveMediaSource.Factory(dev.sourovstore.moviehouse.data.TubeProxy.httpDataSourceFactory())
+    val factory = ProgressiveMediaSource.Factory(
+        dev.sourovstore.moviehouse.data.TubeProxy
+            .httpDataSourceFactory(pb.sourceIdentity),
+    )
     fun single(url: String) = factory.createMediaSource(MediaItem.fromUri(url))
     // With a caption track picked, the picture's item carries it as a
     // WebVTT subtitle configuration and DefaultMediaSourceFactory
@@ -4627,8 +4630,10 @@ internal fun tubeMediaSource(
                 ),
             )
             .build()
-        return DefaultMediaSourceFactory(dev.sourovstore.moviehouse.data.TubeProxy.httpDataSourceFactory())
-            .createMediaSource(item)
+        return DefaultMediaSourceFactory(
+            dev.sourovstore.moviehouse.data.TubeProxy
+                .httpDataSourceFactory(pb.sourceIdentity),
+        ).createMediaSource(item)
     }
     val hls = pb.hlsManifestUrl?.takeIf { it.isNotBlank() }
     if (pb.isLiveNow && hls != null) {
@@ -4656,8 +4661,10 @@ internal fun tubeMediaSource(
                 }
             }
             .build()
-        return DefaultMediaSourceFactory(dev.sourovstore.moviehouse.data.TubeProxy.httpDataSourceFactory())
-            .createMediaSource(item)
+        return DefaultMediaSourceFactory(
+            dev.sourovstore.moviehouse.data.TubeProxy
+                .httpDataSourceFactory(pb.sourceIdentity),
+        ).createMediaSource(item)
     }
     // Auto climbs only to streams this device decodes smoothly and,
     // on a screen that cannot show HDR, leaves HDR for a manual

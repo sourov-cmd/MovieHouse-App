@@ -317,8 +317,61 @@ object TubeProxy {
         OkHttpClient.Builder().tubeProxy()
     }
 
-    fun httpDataSourceFactory(): OkHttpDataSource.Factory =
-        OkHttpDataSource.Factory(playerClient)
+    /**
+     * The user agent a stream is fetched with: the one of the
+     * client that minted its URL. A mismatch is a known cause
+     * of googlevideo refusing the bytes (Flow fetches each
+     * client's URLs as that client). Null keeps OkHttp's own.
+     */
+    private fun streamUserAgent(mintingClient: String?): String? =
+        when (mintingClient?.uppercase()) {
+            "VISIONOS" -> TubeClient.TubeIdentity.VISIONOS.userAgent
+            "ANDROID_VR" ->
+                "com.google.android.apps.youtube.vr.oculus/1.61.48 " +
+                    "(Linux; U; Android 12; en_US; Quest 3; " +
+                    "Build/SQ3A.220605.009.A1; Cronet/132.0.6808.3)"
+            "IOS" ->
+                "com.google.ios.youtube/21.03.3 (iPad7,6; U; " +
+                    "CPU iPadOS 17_7_10 like Mac OS X; en-US)"
+            "ANDROID" -> TubeClient.TubeIdentity.ANDROID.userAgent
+            "MWEB" -> TubeClient.TubeIdentity.MWEB.userAgent
+            "TVHTML5" -> TubeClient.TubeIdentity.TVHTML5.userAgent
+            "TVHTML5_SIMPLY" ->
+                TubeClient.TubeIdentity.TVHTML5_SIMPLY.userAgent
+            "WEB", "WEB_REMIX" ->
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) " +
+                    "Gecko/20100101 Firefox/140.0"
+            else -> null
+        }
+
+    private val webFamilyClients = setOf(
+        "WEB", "MWEB", "WEB_REMIX", "TVHTML5", "TVHTML5_SIMPLY",
+    )
+
+    fun httpDataSourceFactory(
+        mintingClient: String? = null,
+    ): OkHttpDataSource.Factory {
+        val factory = OkHttpDataSource.Factory(playerClient)
+        streamUserAgent(mintingClient)?.let { factory.setUserAgent(it) }
+        // Media is already compressed and served in byte ranges,
+        // so identity keeps the range arithmetic exact. The
+        // browser triple goes only on URLs a web client minted:
+        // a real visionOS or VR client sends none of it.
+        val headers = linkedMapOf(
+            "Accept-Encoding" to "identity",
+            "Accept" to "*/*",
+        )
+        val client = mintingClient?.uppercase()
+        if (client == null || client in webFamilyClients) {
+            headers["Origin"] = "https://www.youtube.com"
+            headers["Referer"] = "https://www.youtube.com/"
+            headers["Sec-Fetch-Dest"] = "empty"
+            headers["Sec-Fetch-Mode"] = "cors"
+            headers["Sec-Fetch-Site"] = "cross-site"
+        }
+        factory.setDefaultRequestProperties(headers)
+        return factory
+    }
 }
 
 /**
