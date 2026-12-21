@@ -1,5 +1,7 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,6 +55,9 @@ import dev.sourovstore.moviehouse.data.TubeWatchHistoryFile
 import dev.sourovstore.moviehouse.data.TubeNewPipeRef
 import dev.sourovstore.moviehouse.data.TubeNewPipeSubs
 import dev.sourovstore.moviehouse.data.TubeSubsFile
+import dev.sourovstore.moviehouse.data.TubeLocalPlaylistItem
+import dev.sourovstore.moviehouse.data.TubePlaylistCsv
+import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubeBackup
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
@@ -379,6 +384,82 @@ fun TubeBackupPage() {
         }
     }
 
+    fun importPlaylistCsv(uri: Uri, forceWatchLater: Boolean) {
+        busy = true
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                val displayName = runCatching {
+                    context.contentResolver.query(
+                        uri,
+                        arrayOf(OpenableColumns.DISPLAY_NAME),
+                        null, null, null,
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0)
+                        else null
+                    }
+                }.getOrNull() ?: "Imported Playlist"
+                val text = runCatching {
+                    context.contentResolver.openInputStream(uri)
+                        ?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()
+                val ids = text?.let { TubePlaylistCsv.decode(it) }
+                    .orEmpty()
+                if (ids.isEmpty()) return@withContext null
+                val name = TubePlaylistCsv.playlistName(displayName)
+                val watchLater = forceWatchLater ||
+                    TubePlaylistCsv.isWatchLater(displayName, name)
+                val listId = if (watchLater) {
+                    TubePlaylistStore.WATCH_LATER_ID
+                } else {
+                    TubePlaylistStore.create(name)?.playlistId
+                } ?: return@withContext "" to -1
+                val now = System.currentTimeMillis()
+                val added = TubePlaylistStore.mergeItems(
+                    ids.mapIndexed { index, id ->
+                        TubeLocalPlaylistItem(
+                            playlistId = listId,
+                            videoId = id,
+                            title = "Untitled video",
+                            channelName = "",
+                            thumbnailUrl = "https://i.ytimg.com/vi/" +
+                                id + "/hqdefault.jpg",
+                            addedAt = now + index,
+                        )
+                    },
+                )
+                (if (watchLater) "Watch Later" else name) to added
+            }
+            busy = false
+            say(
+                when {
+                    outcome == null ->
+                        "No videos found in this CSV. Make sure it " +
+                            "is a YouTube Takeout playlist CSV file."
+                    outcome.second < 0 ->
+                        "Your playlists are full. Delete one " +
+                            "before importing another."
+                    outcome.second == 0 ->
+                        "Those videos are already in " +
+                            outcome.first + ". Nothing changed."
+                    else -> "Imported playlist " + outcome.first +
+                        " with " + outcome.second + " videos."
+                },
+            )
+        }
+    }
+
+    val playlistCsvPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) importPlaylistCsv(uri, forceWatchLater = false)
+    }
+
+    val watchLaterCsvPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) importPlaylistCsv(uri, forceWatchLater = true)
+    }
+
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -526,6 +607,37 @@ fun TubeBackupPage() {
                     enabled = !busy,
                 ) {
                     youTubeSubsPicker.launch(
+                        arrayOf(
+                            "text/comma-separated-values",
+                            "text/csv",
+                            "text/plain",
+                        ),
+                    )
+                }
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import YouTube Playlist",
+                    body = "Import a playlist from YouTube " +
+                        "Takeout CSV (Playlist-<name>.csv).",
+                    enabled = !busy,
+                ) {
+                    playlistCsvPicker.launch(
+                        arrayOf(
+                            "text/comma-separated-values",
+                            "text/csv",
+                            "text/plain",
+                        ),
+                    )
+                }
+                BackupRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Import Watch Later",
+                    body = "Import a YouTube Takeout CSV straight " +
+                        "into your Watch Later list, whatever " +
+                        "the file is named.",
+                    enabled = !busy,
+                ) {
+                    watchLaterCsvPicker.launch(
                         arrayOf(
                             "text/comma-separated-values",
                             "text/csv",
