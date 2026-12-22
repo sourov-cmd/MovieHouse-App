@@ -132,18 +132,23 @@ object TubePoToken {
     /**
      * The token pair for [videoId] under [visitorData], or
      * null when minting cannot be done on this device now.
+     * [forceFresh] re-runs attestation and replaces the
+     * held token: after the server cuts media for
+     * attestation, handing back the token it just refused
+     * only draws the same refusal (Flow's refresh).
      */
     suspend fun mint(
         context: Context,
         videoId: String,
         visitorData: String,
         apiKey: String,
+        forceFresh: Boolean = false,
     ): Minted? = mutex.withLock {
         val minted = withTimeoutOrNull(MINT_TIMEOUT_MS) {
             runCatching {
                 mintLocked(
                     context.applicationContext,
-                    videoId, visitorData, apiKey,
+                    videoId, visitorData, apiKey, forceFresh,
                 )
             }.getOrNull()
         }
@@ -156,9 +161,10 @@ object TubePoToken {
         videoId: String,
         visitorData: String,
         apiKey: String,
+        forceFresh: Boolean = false,
     ): Minted {
         val binding = visitorBinding(visitorData)
-        val reusable = sessionValid &&
+        val reusable = !forceFresh && sessionValid &&
             boundVisitor == visitorData &&
             streamingToken != null &&
             !streamingLowTrust &&

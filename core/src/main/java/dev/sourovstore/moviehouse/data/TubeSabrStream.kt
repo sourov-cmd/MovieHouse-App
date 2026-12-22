@@ -37,7 +37,9 @@ import java.util.concurrent.TimeUnit
  * drops under the server's target or the heartbeat gap runs
  * out; honour the backoff; three medialess answers in a row
  * while media is still owed mean the session is wedged;
- * five failures in a row end it; a reload demand re-asks
+ * five failures in a row end it; an attestation demand
+ * forces a fresh token mint into the live session (a
+ * second demand reloads instead); a reload demand re-asks
  * the same client with its token (budget 2) and resumes
  * in place; end of track closes the
  * pipes after what is held drains. A seek rebuilds the
@@ -170,14 +172,54 @@ class TubeSabrStream private constructor(
                     }
                 }
                 is Outcome.Attestation -> {
-                    // Media cut for attestation: one re-ask in
-                    // this session, then the session is done.
-                    // A forced token re-mint is not built yet.
+                    // Media cut for attestation (status 3):
+                    // force a fresh mint — never the token
+                    // just refused — and put its player
+                    // token into the live session, then ask
+                    // again at once (Flow's urgent refresh;
+                    // a failed refresh ends the session).
+                    // A second demand in this session is a
+                    // reload, not a plain failure.
                     if (attestationRetried) {
-                        fail("Stream protection: attestation required")
-                        return
+                        if (reloads >= MAX_RELOADS) {
+                            fail(
+                                "Stream protection: " +
+                                    "attestation required",
+                            )
+                            return
+                        }
+                        reloads++
+                        if (!reloadSession(null)) {
+                            fail(
+                                "Unable to reload SABR " +
+                                    "player response",
+                            )
+                            return
+                        }
+                        consecutiveErrors = 0
+                        medialess = 0
+                        attestationRetried = false
+                        first = true
+                    } else {
+                        attestationRetried = true
+                        val fresh = runCatching {
+                            kotlinx.coroutines.runBlocking {
+                                TubeClient.sabrRefreshPoToken(
+                                    videoId, visitorData,
+                                )
+                            }
+                        }.getOrNull()
+                        if (!running) return
+                        if (fresh.isNullOrBlank()) {
+                            fail(
+                                "PoToken refresh failed " +
+                                    "while attestation required",
+                            )
+                            return
+                        }
+                        session.streamingPoToken = fresh
+                        first = true
                     }
-                    attestationRetried = true
                 }
                 is Outcome.Reload -> {
                     // The server wants a fresh player answer:

@@ -1007,6 +1007,32 @@ object TubeClient {
         }
     }
 
+    /**
+     * A live SABR session's attestation refresh: the server
+     * cut media demanding attestation (status 3), so a
+     * fresh BotGuard mint is forced — never the held token
+     * it just refused — under the session's own visitor,
+     * and its videoId-bound player token goes back into
+     * the session's StreamerContext (Flow's urgent
+     * refresh). Null when the mint cannot be done; the
+     * caller ends the session plainly then.
+     */
+    suspend fun sabrRefreshPoToken(
+        videoId: String,
+        sessionVisitorData: String,
+    ): String? {
+        val visitor = sessionVisitorData.ifBlank {
+            if (visitorData == null) mintVisitorData()
+            visitorData ?: return null
+        }
+        val context = appContext ?: return null
+        val minted = TubePoToken.mint(
+            context, videoId, visitor, API_KEY,
+            forceFresh = true,
+        ) ?: return null
+        return minted.playerToken.ifBlank { null }
+    }
+
     /** A winner plays whole, as the ladder judges it. */
     private fun isPlayable(pb: TubePlayback): Boolean =
         pb.hlsManifestUrl != null ||
