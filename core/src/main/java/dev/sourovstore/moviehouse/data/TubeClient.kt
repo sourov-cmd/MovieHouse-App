@@ -365,6 +365,18 @@ object TubeClient {
 
     private val rerollMutex = kotlinx.coroutines.sync.Mutex()
 
+    /**
+     * Which wall the last non-forced [player] call met, for
+     * the error card (Flow's PlaybackBlock naming): BOT_WALL
+     * when every client was walled and no fresh visitor
+     * could be tried, NETWORK_WALL when the wall held for
+     * the fresh visitor too, null when the failure was
+     * anything else or the call played.
+     */
+    @Volatile
+    var lastPlayerBlock: String? = null
+        private set
+
     private fun activeNetworkHandle(): Long? = runCatching {
         val cm = appContext?.getSystemService(
             android.net.ConnectivityManager::class.java,
@@ -929,9 +941,18 @@ object TubeClient {
                 "reasons=${reasons.joinToString(" | ")}",
         )
         if (forceSabr) return first
-        if (first != null && isPlayable(first)) return first
-        if (!wallExplains(reasons)) return first
-        if (!rerollAfterPlayerWall(generation)) return first
+        if (first != null && isPlayable(first)) {
+            lastPlayerBlock = null
+            return first
+        }
+        if (!wallExplains(reasons)) {
+            lastPlayerBlock = null
+            return first
+        }
+        if (!rerollAfterPlayerWall(generation)) {
+            lastPlayerBlock = "BOT_WALL"
+            return first
+        }
         val retryReasons = mutableListOf<String>()
         val retry = walkPlayerLadder(
             videoId, includeWebClients, skipIdentities,
@@ -942,6 +963,11 @@ object TubeClient {
                 "playable=${retry != null && isPlayable(retry)} " +
                 "reasons=${retryReasons.joinToString(" | ")}",
         )
+        lastPlayerBlock = when {
+            retry != null && isPlayable(retry) -> null
+            wallExplains(retryReasons) -> "NETWORK_WALL"
+            else -> null
+        }
         return retry ?: first
     }
 

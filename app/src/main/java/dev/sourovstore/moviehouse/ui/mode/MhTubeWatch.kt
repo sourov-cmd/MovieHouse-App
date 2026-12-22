@@ -464,6 +464,12 @@ fun TubeWatchScreen(
     var relatedToken by remember(videoId) { mutableStateOf<String?>(null) }
     var loading by remember(videoId) { mutableStateOf(true) }
     var failed by remember(videoId) { mutableStateOf(false) }
+    // Which wall the failed play call met (BOT_WALL /
+    // NETWORK_WALL), so the error card names it the way
+    // Flow's does instead of a generic connection line.
+    var failBlock by remember(videoId) {
+        mutableStateOf<String?>(null)
+    }
     var relatedPaging by remember(videoId) { mutableStateOf(false) }
     // Null = Auto (best muxed, else best video + audio); otherwise the picked video stream.
     var chosenQuality by remember(videoId) { mutableStateOf<TubeStream?>(null) }
@@ -816,6 +822,7 @@ fun TubeWatchScreen(
     ) {
         loading = true
         failed = false
+        failBlock = null
         TubeDiagnostics.record("loadWatch start videoId=$videoId")
         val (got, next) = coroutineScope {
             val pb = async {
@@ -924,8 +931,10 @@ fun TubeWatchScreen(
                 failed = false
             } else {
                 failed = true
+                failBlock = TubeClient.lastPlayerBlock
                 TubeDiagnostics.record(
                     "loadWatch failed videoId=$videoId " +
+                        "block=$failBlock " +
                         "watchNext=${if (next == null) "null" else "ok"}",
                 )
             }
@@ -3847,6 +3856,7 @@ fun TubeWatchScreen(
                                 Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                                     TubeWatchError(
                                         videoId = videoId,
+                                        block = failBlock,
                                         onRetry = {
                                             refusedIdentities =
                                                 emptySet()
@@ -6158,13 +6168,18 @@ internal object TubeDiagnostics {
  * Reset YouTube session, Retry beside Copy logs, Open in YouTube
  * under them — the page below it still stands. Reset really drops
  * the visitor identity and reloads; a fresh one is minted on the
- * next call. Flow shows Reset only for session-shaped errors; our
- * load failure carries no error kind yet, so it always stands here
- * (named gap).
+ * next call. The heading names the wall the play call met, the
+ * way Flow's VideoErrorMapper does: a wall that held for a fresh
+ * visitor names the network (hint shaped by VPN / Wi-Fi / mobile,
+ * metered Wi-Fi counting as mobile), a wall with no fresh visitor
+ * tried names the session. Anything else keeps the generic line.
+ * Flow shows Reset only for session-shaped errors; ours always
+ * stands here (named gap).
  */
 @Composable
 private fun TubeWatchError(
     videoId: String,
+    block: String?,
     onRetry: () -> Unit,
     onResetSession: () -> Unit,
 ) {
@@ -6180,9 +6195,44 @@ private fun TubeWatchError(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val caps = remember {
+            val cm = context.getSystemService(
+                android.net.ConnectivityManager::class.java,
+            )
+            cm?.getNetworkCapabilities(cm.activeNetwork)
+        }
+        val onVpn = caps?.hasTransport(
+            android.net.NetworkCapabilities.TRANSPORT_VPN,
+        ) == true
+        val onWifi = caps != null &&
+            (caps.hasTransport(
+                android.net.NetworkCapabilities.TRANSPORT_WIFI,
+            ) || caps.hasTransport(
+                android.net.NetworkCapabilities.TRANSPORT_ETHERNET,
+            )) &&
+            caps.hasCapability(
+                android.net.NetworkCapabilities
+                    .NET_CAPABILITY_NOT_METERED,
+            )
         Text(
-            text = "Could not load this video. " +
-                "Check your connection and try again.",
+            text = when (block) {
+                "NETWORK_WALL" -> "YouTube is blocking this " +
+                    "network. " + when {
+                        onVpn -> "Try another network or turn " +
+                            "off your VPN."
+                        onWifi -> "Try mobile data or a VPN, " +
+                            "or wait a while. This usually " +
+                            "clears on its own."
+                        else -> "Try Wi-Fi or a VPN, or wait " +
+                            "a while. This usually clears " +
+                            "on its own."
+                    }
+                "BOT_WALL" -> "YouTube wants to confirm " +
+                    "you're not a bot. Reset the YouTube " +
+                    "session, then try again."
+                else -> "Could not load this video. " +
+                    "Check your connection and try again."
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
         )
