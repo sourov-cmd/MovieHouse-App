@@ -135,4 +135,34 @@ shot 16-flow-settings; dump 16-flow-settings
 adb shell input swipe 540 1800 540 600 400
 sleep 2
 shot 17-flow-settings-scrolled; dump 17-flow-settings-scrolled
+# Settings sub-pages (round 283): the Flow side of the Backup/Network/
+# Wellbeing/Security pairs. Scroll the index until the row appears,
+# open it, photograph it, Back to the index. Labels avoid "&".
+open_flow_settings_page() {
+  local label="$1" name="$2" i
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    if tap_text "$label"; then
+      sleep 2
+      dump "$name"
+      if grep -q 'text="Search settings' "shots/$name.xml" 2>/dev/null; then
+        echo "flow tour: $label tap left us on the index, scrolling on"
+      else
+        shot "$name"; dump "$name"
+        adb shell input keyevent 4
+        sleep 2
+        echo "flow tour: settings page $label photographed ($name)"
+        return 0
+      fi
+    fi
+    adb shell input swipe 540 1800 540 800 400
+    sleep 1
+  done
+  echo "flow tour: settings page $label NOT reached after scrolling"
+  shot "$name"; dump "$name"
+  return 1
+}
+open_flow_settings_page "Backup" 18-flow-settings-backup || true
+open_flow_settings_page "Network" 19-flow-settings-network || true
+open_flow_settings_page "Wellbeing" 20-flow-settings-wellbeing || true
+open_flow_settings_page "Security" 21-flow-settings-security || true
 echo "flow tour done"
