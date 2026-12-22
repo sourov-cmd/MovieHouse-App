@@ -2,6 +2,7 @@ package dev.sourovstore.moviehouse.ui.mode
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -59,6 +61,7 @@ import dev.sourovstore.moviehouse.data.TubeProxyType
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeStreamClient
 import dev.sourovstore.moviehouse.ui.theme.MhCard
+import dev.sourovstore.moviehouse.ui.theme.MhSurface
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 
@@ -167,10 +170,8 @@ fun TubeNetworkPage(
         Text("Proxy Type", color = MhTextPrimary, fontSize = 16.sp)
         Spacer(Modifier.height(8.dp))
         Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(MhCard),
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             listOf(
                 TubeProxyType.HTTP to "HTTP",
@@ -186,7 +187,7 @@ fun TubeNetworkPage(
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
                         .background(
-                            if (picked) NetworkAccent else Color.Transparent,
+                            if (picked) NetworkAccent else MhSurface,
                         )
                         .clickable { type = value }
                         .padding(vertical = 10.dp),
@@ -462,19 +463,22 @@ private fun NetworkSwitchRow(
             icon,
             contentDescription = null,
             tint = MhTextSecondary,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier
+                .size(22.dp)
+                .alpha(if (enabled) 1f else 0.4f),
         )
         Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                color = if (enabled) MhTextPrimary else MhTextSecondary,
-                fontSize = 16.sp,
-            )
+        Column(
+            Modifier
+                .weight(1f)
+                .alpha(if (enabled) 1f else 0.4f),
+        ) {
+            Text(title, color = MhTextPrimary, fontSize = 16.sp)
             Text(body, color = MhTextSecondary, fontSize = 13.sp)
         }
         Switch(
             checked = checked,
+            enabled = enabled,
             onCheckedChange = if (enabled) onChange else null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,

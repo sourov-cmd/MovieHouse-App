@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -72,6 +73,7 @@ import dev.sourovstore.moviehouse.data.TubePlaylistCsv
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubeBackup
 import dev.sourovstore.moviehouse.ui.theme.MhCard
+import dev.sourovstore.moviehouse.ui.theme.MhSurface
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import java.text.DateFormat
@@ -1368,10 +1370,8 @@ fun TubeBackupPage() {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(MhCard)
-                .padding(4.dp),
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             BackupTab.entries.forEach { entry ->
                 val selected = entry == tab
@@ -1380,10 +1380,10 @@ fun TubeBackupPage() {
                         .weight(1f)
                         .clip(RoundedCornerShape(20.dp))
                         .background(
-                            if (selected) BackupAccent else Color.Transparent,
+                            if (selected) BackupAccent else MhSurface,
                         )
                         .clickable { tab = entry }
-                        .padding(vertical = 9.dp),
+                        .padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Spacer(Modifier.weight(1f))
@@ -1393,7 +1393,7 @@ fun TubeBackupPage() {
                         tint = if (selected) Color.White else MhTextSecondary,
                         modifier = Modifier.size(18.dp),
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         entry.label,
                         color = if (selected) Color.White else MhTextPrimary,
@@ -1492,7 +1492,7 @@ fun TubeBackupPage() {
                     icon = null,
                     title = "Watch history",
                     body = "Export as YouTube-history JSON " +
-                        "(imports into LibreTube and Flow).",
+                        "(imports into LibreTube and Flow)",
                     enabled = !busy,
                 ) {
                     historyExportPicker.launch(

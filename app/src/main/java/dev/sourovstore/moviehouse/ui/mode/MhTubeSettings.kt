@@ -122,6 +122,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -3822,12 +3823,23 @@ private fun TubeSettingsCardSwitchRow(
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = MhTextSecondary, modifier = Modifier.size(22.dp))
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = MhTextSecondary,
+            modifier = Modifier
+                .size(22.dp)
+                .alpha(if (enabled) 1f else 0.4f),
+        )
         Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
+        Column(
+            Modifier
+                .weight(1f)
+                .alpha(if (enabled) 1f else 0.4f),
+        ) {
             Text(
                 text = title,
-                color = if (enabled) MhTextPrimary else MhTextSecondary,
+                color = MhTextPrimary,
                 fontSize = 16.sp,
             )
             Text(
