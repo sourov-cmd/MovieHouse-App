@@ -986,12 +986,26 @@ object TubeClient {
             if (name == TubeIdentity.VISIONOS.name) sequence += null
         }
         if (null !in sequence) sequence.add(0, null)
+        // Flow's durable step: a web client carrying a
+        // BotGuard token, MWEB before WEB, ranked above
+        // every unattested client below it - the VR
+        // builds are served only until GVS cuts them.
+        val webAt = sequence.indexOf(null) + 1
+        listOf(
+            TubeIdentity.MWEB.name,
+            TubeIdentity.WEB.name,
+        ).filter { it !in names && it !in skipIdentities }
+            .forEachIndexed { i, name ->
+                sequence.add(webAt + i, name)
+            }
         if (TubeIdentity.TVHTML5.name in skipIdentities) {
             sequence.remove(null)
         }
         val steps = sequence.sortedBy {
             if (it != null && isGated(it)) 1 else 0
         }
+        var minted: TubePoToken.Minted? = null
+        var mintTried = false
         for (step in steps) {
             if (step == null) {
                 tizenPlayback(videoId, reasons)?.let { return it }
@@ -1004,6 +1018,7 @@ object TubeClient {
             // match the player they are solved against.
             val needsSts = identity == TubeIdentity.MOBILE ||
                 identity == TubeIdentity.MWEB ||
+                identity == TubeIdentity.WEB ||
                 identity == TubeIdentity.TVHTML5_SIMPLY
             val decoder = if (needsSts) decoderPlayer() else null
             val stsExtra = decoder?.let {
@@ -1011,11 +1026,36 @@ object TubeClient {
                     "\"contentPlaybackContext\":{" +
                     "\"signatureTimestamp\":${it.second}}}"
             } ?: ""
+            val webFamily =
+                identity == TubeIdentity.MWEB ||
+                    identity == TubeIdentity.WEB
+            if (webFamily && !mintTried) {
+                mintTried = true
+                if (visitorData == null) mintVisitorData()
+                val visitor = visitorData
+                val context = appContext
+                if (visitor != null && context != null) {
+                    minted = TubePoToken.mint(
+                        context, videoId, visitor,
+                        API_KEY,
+                    )
+                }
+            }
+            val potExtra = if (webFamily) {
+                minted?.let {
+                    ",\"serviceIntegrityDimensions\":" +
+                        "{\"poToken\":" +
+                        q(it.playerToken) + "}"
+                } ?: ""
+            } else {
+                ""
+            }
             val root = post(
                 "player", identity,
                 "\"videoId\":${q(videoId)}," +
                     "\"contentCheckOk\":true," +
-                    "\"racyCheckOk\":true" + stsExtra,
+                    "\"racyCheckOk\":true" + stsExtra +
+                    potExtra,
                 localeOverride = "en" to "US",
             )
             if (root == null) {
@@ -1042,6 +1082,33 @@ object TubeClient {
                             allowRawN =
                                 identity == TubeIdentity.MOBILE,
                         ),
+                    )
+                }
+            }
+            if (webFamily) {
+                minted?.let { tokens ->
+                    answer = answer.copy(
+                        streams = answer.streams.map { s ->
+                            val url = s.url
+                            if (url == null ||
+                                url.contains("pot=")
+                            ) {
+                                s
+                            } else {
+                                val sep = if ('?' in url) {
+                                    "&"
+                                } else {
+                                    "?"
+                                }
+                                s.copy(
+                                    url = url + sep + "pot=" +
+                                        URLEncoder.encode(
+                                            tokens.streamingToken,
+                                            "UTF-8",
+                                        ),
+                                )
+                            }
+                        },
                     )
                 }
             }

@@ -356,8 +356,19 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
   adb shell input keyevent 4
   sleep 2
   tap_text "GOT IT" || true
-  adb shell input keyevent 4
-  sleep 3
+  dump 01e0-mhtube-shell-return
+  if grep -q 'text="Subs"' shots/01e0-mhtube-shell-return.xml 2>/dev/null && grep -q 'text="Library"' shots/01e0-mhtube-shell-return.xml 2>/dev/null; then
+    echo "tour: first Back already on the shell"
+  elif grep -q 'text="Choose your world"' shots/01e0-mhtube-shell-return.xml 2>/dev/null; then
+    echo "tour: Back left MH Tube for the door - re-entering"
+    tap_tile_above "MH Tube" || true
+    sleep 7
+    tap_text "Skip" || true
+    sleep 3
+  else
+    adb shell input keyevent 4
+    sleep 3
+  fi
   shot 01e0-mhtube-shell-return; dump 01e0-mhtube-shell-return
   # Night-screens tour (2026-12-11): the tabs and pages built after the
   # last screenshot proof - Shorts, Music, Recognize music (entry only;

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title></title>
+<script>
+// BotGuard runner page for MH Tube, written for this app.
+// The Kotlin side hands over the challenge YouTube's Create
+// endpoint answered; this page runs its interpreter, takes
+// the snapshot, and later builds the token minter from the
+// integrity token GenerateIT answered. Results cross back
+// through the mhBridge interface.
+var mhSnapshotFn = null;
+var mhSignal = [];
+var mhMintFn = null;
+
+function mhFail(e) {
+  mhBridge.onError(String((e && e.stack) || e));
+}
+
+function mhStart(challenge) {
+  try {
+    var wrapped = challenge.interpreterJavascript || {};
+    var source =
+      wrapped.privateDoNotAccessOrElseSafeScriptWrappedValue;
+    if (!source) throw new Error("no interpreter in challenge");
+    new Function(source)();
+    var vm = window[challenge.globalName];
+    if (!vm || typeof vm.a !== "function") {
+      throw new Error("BotGuard VM not loaded");
+    }
+    mhSnapshotFn = null;
+    mhSignal = [];
+    mhMintFn = null;
+    vm.a(challenge.program, function (snapshotFn) {
+      mhSnapshotFn = snapshotFn;
+    }, true, undefined, function () {}, [[], []]);
+    var waited = 0;
+    var timer = setInterval(function () {
+      if (mhSnapshotFn) {
+        clearInterval(timer);
+        try {
+          mhSnapshotFn(function (response) {
+            mhBridge.onBotGuard(response);
+          }, [undefined, undefined, mhSignal, undefined]);
+        } catch (e) { mhFail(e); }
+      } else if (++waited > 10000) {
+        clearInterval(timer);
+        mhFail(new Error("snapshot function never arrived"));
+      }
+    }, 1);
+  } catch (e) { mhFail(e); }
+}
+
+function mhMinter(integrityBytes) {
+  (async function () {
+    try {
+      var factory = mhSignal[0];
+      if (typeof factory !== "function") {
+        throw new Error("minter factory missing");
+      }
+      var made = factory(integrityBytes);
+      if (made && made.then) made = await made;
+      if (typeof made !== "function") {
+        throw new Error("minter missing");
+      }
+      mhMintFn = made;
+      mhBridge.onMinter();
+    } catch (e) { mhFail(e); }
+  })();
+}
+
+function mhMint(identifier) {
+  (async function () {
+    try {
+      if (!mhMintFn) throw new Error("minter not built");
+      var bound = new TextEncoder().encode(identifier);
+      var made = mhMintFn(bound);
+      if (made && made.then) made = await made;
+      mhBridge.onMinted(identifier, Array.from(made).join(","));
+    } catch (e) {
+      mhBridge.onMintError(
+        identifier, String((e && e.stack) || e));
+    }
+  })();
+}
+</script>
+</head>
+<body></body>
+</html>
