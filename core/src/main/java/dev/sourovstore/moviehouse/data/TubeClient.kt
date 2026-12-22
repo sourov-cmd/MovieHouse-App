@@ -208,7 +208,7 @@ object TubeClient {
          * from YouTube's own pages.
          */
         WEB_REMIX(
-            "WEB_REMIX", "1.20241202.01.00",
+            "WEB_REMIX", "1.20261122.17.00",
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
             "67",
         ),
