@@ -47,6 +47,8 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Timelapse
 import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -494,14 +496,13 @@ class TubeBedtimeReceiver : BroadcastReceiver() {
     }
 }
 
-/** Flow's spent-time words: "2 hr 5 min", "5 minutes", "1 minute". */
+/** Flow's spent-time words: "2 hr 5 min", "5 min", "0 min". */
 internal fun tubeSpentLabel(ms: Long): String {
     val minutes = (ms / 60_000L).toInt()
-    return when {
-        minutes >= 60 && minutes % 60 == 0 -> "${minutes / 60} hr"
-        minutes >= 60 -> "${minutes / 60} hr ${minutes % 60} min"
-        minutes == 1 -> "1 minute"
-        else -> "$minutes minutes"
+    return if (minutes >= 60) {
+        "${minutes / 60} hr ${minutes % 60} min"
+    } else {
+        "$minutes min"
     }
 }
 
@@ -661,7 +662,6 @@ private fun TubeWatchTimeCard() {
             tubeSpentLabel(chosen.seconds * 1_000L),
             color = MhTextPrimary,
             fontSize = 36.sp,
-            fontWeight = FontWeight.Bold,
         )
         Text(
             "Daily average ${tubeSpentLabel(weekSeconds * 1_000L / 7)} · " +
@@ -741,13 +741,18 @@ private fun WellbeingSwitchRow(
     onChange: (Boolean) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable { onChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 2.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MhCard)
+            .clickable { onChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             icon, contentDescription = null,
-            tint = MhTextSecondary, modifier = Modifier.size(24.dp),
+            tint = MhTextSecondary, modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
@@ -765,6 +770,17 @@ private fun WellbeingSwitchRow(
                 checkedTrackColor = MhTubeAccent,
                 checkedThumbColor = Color.White,
             ),
+            thumbContent = {
+                Icon(
+                    imageVector = if (checked) {
+                        Icons.Rounded.Check
+                    } else {
+                        Icons.Rounded.Close
+                    },
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                )
+            },
         )
     }
 }
@@ -778,13 +794,18 @@ private fun WellbeingChoiceRow(
     onTap: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable { onTap() }
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 2.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MhCard)
+            .clickable { onTap() }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             icon, contentDescription = null,
-            tint = MhTextSecondary, modifier = Modifier.size(24.dp),
+            tint = MhTextSecondary, modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
@@ -804,9 +825,11 @@ private fun WellbeingChoiceRow(
 private fun WellbeingFooter(text: String) {
     Text(
         text,
-        color = MhTextDim,
-        fontSize = 12.sp,
-        modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp),
+        color = MhTextSecondary,
+        fontSize = 14.sp,
+        modifier = Modifier.padding(
+            start = 32.dp, end = 16.dp, top = 6.dp, bottom = 8.dp,
+        ),
     )
 }
 
@@ -1016,20 +1039,24 @@ fun TubeWellbeingPage() {
     Column(Modifier.fillMaxWidth()) {
         TubeWatchTimeCard()
         Text(
-            "Based on your watch history in MH Tube. Actual use may differ.",
-            color = MhTextDim,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(
-                start = 16.dp, end = 16.dp, top = 8.dp,
-            ),
+            "Based on your watch history in MH Tube. Actual use may " +
+                "differ.",
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+            modifier = Modifier
+                .padding(horizontal = 16.dp)
+                .padding(top = 8.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MhCard)
+                .padding(16.dp),
         )
         Text(
             "Tools to manage your time",
-            color = MhTextPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
+            color = MhTubeAccent,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(
-                start = 16.dp, end = 16.dp, top = 24.dp, bottom = 4.dp,
+                start = 32.dp, end = 16.dp, top = 26.dp, bottom = 4.dp,
             ),
         )
 

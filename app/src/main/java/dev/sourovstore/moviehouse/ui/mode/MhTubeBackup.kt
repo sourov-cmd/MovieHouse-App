@@ -1433,8 +1433,7 @@ fun TubeBackupPage() {
                     icon = Icons.Outlined.CloudUpload,
                     title = "Master Backup",
                     body = "App data, the video engine and the " +
-                        "music engine in one file. Passwords and " +
-                        "keys stay on this phone.",
+                        "music engine in one file",
                     enabled = !busy,
                 ) {
                     masterExportPicker.launch(
@@ -1442,23 +1441,23 @@ fun TubeBackupPage() {
                             "${System.currentTimeMillis()}.zip",
                     )
                 }
+                BackupGroup("Individual exports")
                 BackupRow(
-                    icon = Icons.Outlined.CloudUpload,
+                    icon = null,
                     title = "App Data Backup",
-                    body = "Subscriptions, history, playlists, likes, " +
-                        "notes and settings in one file. Passwords " +
-                        "and keys stay on this phone.",
+                    body = "Export your subscriptions, watch " +
+                        "history, playlists, and settings",
                     enabled = !busy,
                 ) {
                     exportPicker.launch(
                         "mh_tube_backup_${System.currentTimeMillis()}.json",
                     )
                 }
-                BackupGroup("Individual exports")
                 BackupRow(
-                    icon = Icons.Outlined.FileUpload,
+                    icon = null,
                     title = "Export Engine Profile",
-                    body = "Back up your taste and learning data",
+                    body = "Back up your AI personality & " +
+                        "learning data",
                     enabled = !busy,
                 ) {
                     engineExportPicker.launch(
@@ -1467,7 +1466,7 @@ fun TubeBackupPage() {
                     )
                 }
                 BackupRow(
-                    icon = Icons.Outlined.FileUpload,
+                    icon = null,
                     title = "Export Music Engine Data",
                     body = "Save your music taste profile as a " +
                         "JSON file",
@@ -1479,7 +1478,7 @@ fun TubeBackupPage() {
                     )
                 }
                 BackupRow(
-                    icon = Icons.Outlined.FileUpload,
+                    icon = null,
                     title = "Export subscriptions (NewPipe format)",
                     body = "A NewPipe JSON file. In NewPipe, use " +
                         "Import from previous export.",
@@ -1490,7 +1489,7 @@ fun TubeBackupPage() {
                     )
                 }
                 BackupRow(
-                    icon = Icons.Outlined.FileUpload,
+                    icon = null,
                     title = "Watch history",
                     body = "Export as YouTube-history JSON " +
                         "(imports into LibreTube and Flow).",
@@ -1501,7 +1500,7 @@ fun TubeBackupPage() {
                     )
                 }
                 BackupRow(
-                    icon = Icons.Outlined.FileUpload,
+                    icon = null,
                     title = "Playlists",
                     body = "Your playlists, Watch later, likes " +
                         "and Saved Shorts in one file Flow " +
@@ -1981,16 +1980,18 @@ fun TubeBackupPage() {
 private fun BackupGroup(title: String) {
     Text(
         title,
-        color = MhTextSecondary,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        color = BackupAccent,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(
+            start = 32.dp, end = 16.dp, top = 26.dp, bottom = 4.dp,
+        ),
     )
 }
 
 @Composable
 private fun BackupRow(
-    icon: ImageVector,
+    icon: ImageVector?,
     title: String,
     body: String,
     enabled: Boolean,
@@ -1999,17 +2000,23 @@ private fun BackupRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 2.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MhCard)
             .clickable(enabled = enabled) { onTap() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = if (enabled) BackupAccent else MhTextSecondary,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(Modifier.width(16.dp))
+        if (icon != null) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MhTextSecondary,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.width(16.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(title, color = MhTextPrimary, fontSize = 15.sp)
             Text(body, color = MhTextSecondary, fontSize = 13.sp)

@@ -1748,13 +1748,20 @@ fun TubeSettingsScreen(
                     }
                 }
                 val lockEnabled = TubeSettingsStore.appLockEnabled
-                TubeSettingsSwitchRow(
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                TubeSettingsCardSwitchRow(
                     title = "App lock",
                     body = if (deviceSecure) {
                         "Ask for your phone's unlock to open MH Tube"
                     } else {
                         "Set a screen lock on your phone first"
                     },
+                    icon = Icons.Outlined.Lock,
+                    shape = RoundedCornerShape(
+                        topStart = 24.dp, topEnd = 24.dp,
+                        bottomStart = if (lockEnabled) 4.dp else 24.dp,
+                        bottomEnd = if (lockEnabled) 4.dp else 24.dp,
+                    ),
                     checked = lockEnabled,
                     enabled = deviceSecure || lockEnabled,
                     onChange = { on ->
@@ -1767,6 +1774,7 @@ fun TubeSettingsScreen(
                         }
                     },
                 )
+                }
                 if (lockEnabled) {
                     TubeSettingsChoiceRow(
                         title = "Lock after",
@@ -1804,9 +1812,9 @@ fun TubeSettingsScreen(
                     "Music, the media controls and picture-in-picture " +
                         "keep working while MH Tube is locked.",
                     color = MhTextSecondary,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     modifier = Modifier.padding(
-                        start = 16.dp, end = 16.dp, top = 16.dp,
+                        start = 32.dp, end = 16.dp, top = 6.dp,
                     ),
                 )
             }
@@ -3803,20 +3811,25 @@ private fun TubeSettingsCardSwitchRow(
     shape: Shape,
     checked: Boolean,
     onChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(MhCard)
-            .clickable { onChange(!checked) }
+            .clickable(enabled = enabled) { onChange(!checked) }
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = MhTextSecondary, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(text = title, color = MhTextPrimary, fontSize = 16.sp)
+            Text(
+                text = title,
+                color = if (enabled) MhTextPrimary else MhTextSecondary,
+                fontSize = 16.sp,
+            )
             Text(
                 text = body,
                 color = MhTextSecondary,
@@ -3828,6 +3841,7 @@ private fun TubeSettingsCardSwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = null,
+            enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = MhTubeAccent,
                 checkedThumbColor = Color.White,
@@ -3996,10 +4010,12 @@ private fun tasteEmblemShape() = GenericShape { size, _ ->
 private fun TubeSettingsSection(title: String) {
     Text(
         text = title,
-        color = MhTextDim,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp),
+        color = MhTubeAccent,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(
+            start = 32.dp, end = 16.dp, top = 26.dp, bottom = 4.dp,
+        ),
     )
 }
 
@@ -4086,6 +4102,17 @@ private fun TubeSettingsSwitchRow(
                 checkedTrackColor = MhTubeAccent,
                 checkedThumbColor = Color.White,
             ),
+            thumbContent = {
+                Icon(
+                    imageVector = if (checked) {
+                        Icons.Rounded.Check
+                    } else {
+                        Icons.Rounded.Close
+                    },
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                )
+            },
         )
     }
 }

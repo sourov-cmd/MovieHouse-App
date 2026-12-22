@@ -23,6 +23,8 @@ import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.VpnLock
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -143,8 +145,8 @@ fun TubeNetworkPage(
     }
 
     NetworkNotice(
-        "Route MH Tube's remote traffic through an HTTP or " +
-            "SOCKS5 proxy. Local devices stay direct.",
+        "Route remote traffic through an HTTP or SOCKS5 " +
+            "proxy. Local devices stay direct.",
     )
     NetworkGroup("Proxy Settings")
     NetworkSwitchRow(
@@ -155,7 +157,13 @@ fun TubeNetworkPage(
         onChange = { enabled = it },
     )
     // Proxy type: Flow's two-pick toggle group.
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(
+        Modifier.padding(horizontal = 16.dp)
+            .padding(bottom = 2.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MhCard)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
         Text("Proxy Type", color = MhTextPrimary, fontSize = 16.sp)
         Spacer(Modifier.height(8.dp))
         Row(
@@ -275,6 +283,10 @@ fun TubeNetworkPage(
     Row(
         Modifier
             .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 2.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MhCard)
             .clickable { streamOpen = true }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -370,11 +382,11 @@ fun TubeNetworkPage(
 private fun NetworkGroup(title: String) {
     Text(
         text = title,
-        color = MhTextSecondary,
+        color = NetworkAccent,
         fontSize = 14.sp,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(
-            start = 16.dp, end = 16.dp, top = 24.dp, bottom = 4.dp,
+            start = 32.dp, end = 16.dp, top = 26.dp, bottom = 4.dp,
         ),
     )
 }
@@ -384,7 +396,11 @@ private fun NetworkNotice(text: String) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp)
+            .padding(top = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MhCard)
+            .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -404,7 +420,9 @@ private fun NetworkFooter(text: String) {
         text = text,
         color = MhTextSecondary,
         fontSize = 13.sp,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = Modifier.padding(
+            start = 32.dp, end = 16.dp, top = 6.dp,
+        ),
     )
 }
 
@@ -432,15 +450,19 @@ private fun NetworkSwitchRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 2.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MhCard)
             .clickable(enabled = enabled) { onChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             icon,
             contentDescription = null,
             tint = MhTextSecondary,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
@@ -458,6 +480,17 @@ private fun NetworkSwitchRow(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = NetworkAccent,
             ),
+            thumbContent = {
+                Icon(
+                    imageVector = if (checked) {
+                        Icons.Rounded.Check
+                    } else {
+                        Icons.Rounded.Close
+                    },
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                )
+            },
         )
     }
 }
@@ -474,7 +507,13 @@ private fun NetworkField(
         VisualTransformation.None,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Column(
+        Modifier.padding(horizontal = 16.dp)
+            .padding(bottom = 2.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MhCard)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
         OutlinedTextField(
             value = value,
             onValueChange = onChange,
