@@ -666,7 +666,7 @@ object TubeClient {
             append(",\"deviceMake\":\"Sony\",\"deviceModel\":\"PS4\"")
         }
         if (visitor != null) append(",\"visitorData\":").append(q(visitor))
-        append("},\"user\":{\"lockedSafetyMode\":false},\"request\":{\"useSsl\":true}}")
+        append("},\"user\":{\"lockedSafetyMode\":false},\"request\":{\"internalExperimentFlags\":[],\"useSsl\":true}}")
     }
 
     /**
