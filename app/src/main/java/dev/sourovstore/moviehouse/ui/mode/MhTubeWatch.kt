@@ -6252,24 +6252,24 @@ private fun TubeWatchError(
                 android.net.NetworkCapabilities
                     .NET_CAPABILITY_NOT_METERED,
             )
+        // Hint only, like Flow's PlayerErrorPanel: the message
+        // itself stands on the poster above, not repeated here.
         Text(
             text = when (block) {
-                "NETWORK_WALL" -> "YouTube is blocking this " +
-                    "network. " + when {
-                        onVpn -> "Try another network or turn " +
-                            "off your VPN."
-                        onWifi -> "Try mobile data or a VPN, " +
-                            "or wait a while. This usually " +
-                            "clears on its own."
-                        else -> "Try Wi-Fi or a VPN, or wait " +
-                            "a while. This usually clears " +
-                            "on its own."
-                    }
-                "BOT_WALL" -> "YouTube wants to confirm " +
-                    "you're not a bot. Reset the YouTube " +
+                "NETWORK_WALL" -> when {
+                    onVpn -> "Try another network or turn " +
+                        "off your VPN."
+                    onWifi -> "Try mobile data or a VPN, " +
+                        "or wait a while. This usually " +
+                        "clears on its own."
+                    else -> "Try Wi-Fi or a VPN, or wait " +
+                        "a while. This usually clears " +
+                        "on its own."
+                }
+                "BOT_WALL" -> "Reset the YouTube " +
                     "session, then try again."
-                else -> "Could not load this video. " +
-                    "Check your connection and try again."
+                else -> "Check your connection and " +
+                    "try again."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),

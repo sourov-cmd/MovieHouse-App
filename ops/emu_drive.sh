@@ -446,6 +446,10 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
     fi
     tap_text "Settings" || true
     sleep 3
+    # The index retains its scroll; photograph it from the top so
+    # the pair shows the same part Flow's shot shows.
+    adb shell input swipe 540 700 540 1900 400; sleep 1
+    adb shell input swipe 540 700 540 1900 400; sleep 1
     shot 01e7-mhtube-settings; dump 01e7-mhtube-settings
     # Settings sub-pages (round 282): Playback/Backup/Network/Wellbeing/
     # Security rows all sit below the fold on the index (a07bf63a: the
@@ -458,7 +462,12 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
     # prove we are on the settings index; re-enter if we are not.
     ensure_settings_index() {
       local i
-      for i in 1 2 3; do
+      for i in 1 2 3 4; do
+        # 9797bc0f: the search pill is only at the very top and the
+        # index retains scroll, so check from the top or the index
+        # itself fails the proof and every later page mislabels.
+        adb shell input swipe 540 700 540 1900 400; sleep 1
+        adb shell input swipe 540 700 540 1900 400; sleep 1
         dump 01e7b-settings-index-check
         if grep -q 'text="Search settings' shots/01e7b-settings-index-check.xml 2>/dev/null; then
           return 0
@@ -467,10 +476,18 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
         if grep -q 'text="Choose your world"' shots/01e7b-settings-index-check.xml 2>/dev/null; then
           tap_tile_above "MH Tube" || true
           sleep 4
+          tap_text "Settings" || true
+          sleep 3
+        elif grep -q 'text="Library"' shots/01e7b-settings-index-check.xml 2>/dev/null && grep -q 'text="Subs"' shots/01e7b-settings-index-check.xml 2>/dev/null; then
+          tap_text "Settings" || true
+          sleep 3
+        else
+          # A settings sub-page: Back lands on the index.
+          adb shell input keyevent 4
+          sleep 2
         fi
-        tap_text "Settings" || true
-        sleep 3
       done
+      adb shell input swipe 540 700 540 1900 400; sleep 1
       dump 01e7b-settings-index-check
       grep -q 'text="Search settings' shots/01e7b-settings-index-check.xml 2>/dev/null
     }
@@ -480,6 +497,7 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
       local label="$1" name="$2" title="$3" attempt i
       for attempt in 1 2 3; do
         ensure_settings_index || echo "tour: settings index not regained before $label (attempt $attempt)"
+        adb shell input swipe 540 700 540 1900 400; sleep 1
         for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
           if tap_text "$label"; then
             sleep 2
@@ -501,7 +519,10 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
         done
       done
       echo "tour: settings page $label NOT reached"
-      shot "$name"; dump "$name"
+      # Never photograph a wrong screen under this page's name
+      # (9797bc0f labelled Playback as Backup/Network/Wellbeing/
+      # Security); the dump alone records where it stood.
+      dump "$name-notreached"
       return 1
     }
     open_settings_page "Playback" 01e8-mhtube-settings-playback "Playback &amp; quality" || true
