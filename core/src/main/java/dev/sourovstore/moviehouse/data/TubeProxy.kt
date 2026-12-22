@@ -92,7 +92,8 @@ enum class TubeStreamClient(val key: String) {
     /**
      * The identity names to ask, in order. Our ladder stands
      * VISIONOS first like Flow (direct URLs, no PO Token),
-     * then ANDROID_VR, then IOS; a
+     * then the solved TV step (inserted by the caller),
+     * the ANDROID_VR builds, IOS, and MOBILE last; a
      * pick moves its identity to the front without repeating it.
      * The web clients answer with signed, ciphered formats our
      * direct-URL player usually cannot open, so they are only asked
@@ -111,9 +112,19 @@ enum class TubeStreamClient(val key: String) {
             TV_SIMPLY -> "TVHTML5_SIMPLY"
             ANDROID_VR -> "ANDROID_VR"
         }
-        val base = listOf("VISIONOS", "ANDROID_VR", "IOS")
-        return if (preferred == null) base
-        else listOf(preferred) + base.filter { it != preferred }
+        val vrBuilds = listOf(
+            "ANDROID_VR", "ANDROID_VR_1_61_48",
+            "ANDROID_VR_NO_AUTH", "ANDROID_VR_1_43_32",
+        )
+        val base = listOf("VISIONOS") + vrBuilds +
+            listOf("IOS", "MOBILE")
+        return when {
+            preferred == null -> base
+            preferred == "ANDROID_VR" ->
+                vrBuilds + base.filter { it !in vrBuilds }
+            else ->
+                listOf(preferred) + base.filter { it != preferred }
+        }
     }
 
     companion object {
@@ -326,7 +337,8 @@ object TubeProxy {
     private fun streamUserAgent(mintingClient: String?): String? =
         when (mintingClient?.uppercase()) {
             "VISIONOS" -> TubeClient.TubeIdentity.VISIONOS.userAgent
-            "ANDROID_VR" ->
+            "ANDROID_VR", "ANDROID_VR_1_61_48",
+            "ANDROID_VR_NO_AUTH", "ANDROID_VR_1_43_32" ->
                 "com.google.android.apps.youtube.vr.oculus/1.61.48 " +
                     "(Linux; U; Android 12; en_US; Quest 3; " +
                     "Build/SQ3A.220605.009.A1; Cronet/132.0.6808.3)"
@@ -334,6 +346,7 @@ object TubeProxy {
                 "com.google.ios.youtube/21.03.3 (iPad7,6; U; " +
                     "CPU iPadOS 17_7_10 like Mac OS X; en-US)"
             "ANDROID" -> TubeClient.TubeIdentity.ANDROID.userAgent
+            "MOBILE" -> TubeClient.TubeIdentity.MOBILE.userAgent
             "MWEB" -> TubeClient.TubeIdentity.MWEB.userAgent
             "TVHTML5" -> TubeClient.TubeIdentity.TVHTML5.userAgent
             "TVHTML5_SIMPLY" ->

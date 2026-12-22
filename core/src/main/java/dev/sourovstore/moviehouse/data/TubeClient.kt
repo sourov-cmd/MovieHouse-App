@@ -157,6 +157,46 @@ object TubeClient {
             "28",
         ),
         /**
+         * The older VR builds Flow keeps behind 1.65.10: a bot
+         * wall is reputation-bound, not structural, so a build
+         * that stops answering does not condemn its siblings.
+         * Asked in this order, after the solved TV step.
+         */
+        ANDROID_VR_1_61_48(
+            "ANDROID_VR", "1.61.48",
+            "com.google.android.apps.youtube.vr.oculus/1.61.48 " +
+                "(Linux; U; Android 12; en_US; Quest 3; " +
+                "Build/SQ3A.220605.009.A1; Cronet/132.0.6808.3)",
+            "28",
+        ),
+        ANDROID_VR_NO_AUTH(
+            "ANDROID_VR", "1.61.48",
+            "com.google.android.apps.youtube.vr.oculus/1.61.48 " +
+                "(Linux; U; Android 12; en_US; Oculus Quest 3; " +
+                "Build/SQ3A.220605.009.A1; Cronet/132.0.6808.3)",
+            "28",
+        ),
+        ANDROID_VR_1_43_32(
+            "ANDROID_VR", "1.43.32",
+            "com.google.android.apps.youtube.vr.oculus/1.43.32 " +
+                "(Linux; U; Android 12; en_US; Quest 3; " +
+                "Build/SQ3A.220605.009.A1; Cronet/107.0.5284.2)",
+            "28",
+        ),
+        /**
+         * The last-resort mobile identity (Flow's MOBILE): the
+         * current Android app build, asked with a signature
+         * timestamp after every other client, its formats
+         * solved like the TV client's. No device fields ride
+         * its context, as Flow sends none.
+         */
+        MOBILE(
+            "ANDROID", "21.03.38",
+            "com.google.android.youtube/21.03.38 " +
+                "(Linux; U; Android 14) gzip",
+            "3",
+        ),
+        /**
          * The YouTube Music web identity (step-2 study): the Music home
          * browse goes to music.youtube.com as this client. Its version is
          * a compiled-in fallback like ANDROID's — only WEB's is refreshed
@@ -265,10 +305,17 @@ object TubeClient {
     private val gatedUntilMs =
         java.util.concurrent.ConcurrentHashMap<String, Long>()
 
+    // A gate belongs to the client name, not the build:
+    // GVS walls ANDROID_VR as a family, so every VR build
+    // demotes together (Flow keys its gate the same way).
+    private fun gateKey(name: String): String =
+        if (name.startsWith("ANDROID_VR")) "ANDROID_VR" else name
+
     private fun isGated(name: String): Boolean {
-        val until = gatedUntilMs[name] ?: return false
+        val key = gateKey(name)
+        val until = gatedUntilMs[key] ?: return false
         if (System.currentTimeMillis() >= until) {
-            gatedUntilMs.remove(name, until)
+            gatedUntilMs.remove(key, until)
             return false
         }
         return true
@@ -280,7 +327,8 @@ object TubeClient {
     private val tokenRefusalStrikes =
         java.util.concurrent.ConcurrentHashMap<String, Int>()
 
-    private fun gateIdentity(key: String) {
+    private fun gateIdentity(rawKey: String) {
+        val key = gateKey(rawKey)
         gatedUntilMs[key] =
             System.currentTimeMillis() + 30L * 60L * 1000L
         // VISIONOS and ANDROID_VR are walled per visitor
@@ -389,9 +437,21 @@ object TubeClient {
             append(",\"osName\":\"Android\",\"osVersion\":\"14\"")
             append(",\"deviceMake\":\"Google\",\"deviceModel\":\"Pixel 8\"")
         }
-        if (identity == TubeIdentity.ANDROID_VR) {
+        if (identity == TubeIdentity.ANDROID_VR ||
+            identity == TubeIdentity.ANDROID_VR_1_61_48 ||
+            identity == TubeIdentity.ANDROID_VR_1_43_32
+        ) {
             append(",\"androidSdkVersion\":32")
-            append(",\"osName\":\"Android\",\"osVersion\":\"12L\"")
+            append(",\"osName\":\"Android\",\"osVersion\":")
+            append(
+                q(
+                    if (identity == TubeIdentity.ANDROID_VR) {
+                        "12L"
+                    } else {
+                        "12"
+                    },
+                ),
+            )
             append(",\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\"")
         }
         if (identity == TubeIdentity.IOS) {
@@ -689,41 +749,81 @@ object TubeClient {
             tizenPlayback(videoId)?.let { return it }
         }
         var pb: TubePlayback? = null
-        val ladder = TubeSettingsStore.streamClient
+        // Flow's order whole: the pick, VISIONOS, the solved TV
+        // step, the VR builds, IOS, MOBILE last. A null step is
+        // the TV answer. A client GVS is refusing walks last,
+        // not first -- demoted, never dropped, so the demoted
+        // retry still reaches it when nothing else answers.
+        val names = TubeSettingsStore.streamClient
             .ladderNames(includeWebClients)
             .filter { it !in skipIdentities }
-            .mapNotNull { name ->
-                TubeIdentity.entries.find { it.name == name }
+        val sequence = mutableListOf<String?>()
+        for (name in names) {
+            sequence += name
+            if (name == TubeIdentity.VISIONOS.name) sequence += null
+        }
+        if (null !in sequence) sequence.add(0, null)
+        if (TubeIdentity.TVHTML5.name in skipIdentities) {
+            sequence.remove(null)
+        }
+        val steps = sequence.sortedBy {
+            if (it != null && isGated(it)) 1 else 0
+        }
+        for (step in steps) {
+            if (step == null) {
+                tizenPlayback(videoId)?.let { return it }
+                continue
             }
-            // A client GVS is refusing walks last, not first:
-            // demoted, never dropped, so it is still reached
-            // when nothing else answers.
-            .sortedBy { if (isGated(it.name)) 1 else 0 }
-        for (identity in ladder) {
-            val answer = post(
+            val identity = TubeIdentity.entries
+                .find { it.name == step } ?: continue
+            // The clients Flow marks for a signature timestamp
+            // carry the decoder's, or their signatures would not
+            // match the player they are solved against.
+            val needsSts = identity == TubeIdentity.MOBILE ||
+                identity == TubeIdentity.MWEB ||
+                identity == TubeIdentity.TVHTML5_SIMPLY
+            val decoder = if (needsSts) decoderPlayer() else null
+            val stsExtra = decoder?.let {
+                ",\"playbackContext\":{" +
+                    "\"contentPlaybackContext\":{" +
+                    "\"signatureTimestamp\":${it.second}}}"
+            } ?: ""
+            var answer = post(
                 "player", identity,
                 "\"videoId\":${q(videoId)}," +
                     "\"contentCheckOk\":true," +
-                    "\"racyCheckOk\":true",
-            )
-                ?.let { parsePlayer(it) }
-                ?.copy(sourceIdentity = identity.name) ?: continue
+                    "\"racyCheckOk\":true" + stsExtra,
+                localeOverride = "en" to "US",
+            )?.let { parsePlayer(it) } ?: continue
+            // Ciphered formats are solved, never left unplayable,
+            // and an unsolved n drops its stream -- except on
+            // MOBILE, the last resort, where Flow keeps the raw
+            // n rather than lose the only answer left.
+            if (answer.streams.any { it.cipher != null }) {
+                val solver = decoder ?: decoderPlayer()
+                if (solver != null) {
+                    answer = answer.copy(
+                        streams = solveStreams(
+                            answer.streams, solver.first,
+                            allowRawN =
+                                identity == TubeIdentity.MOBILE,
+                        ),
+                    )
+                }
+            }
+            answer = answer.copy(sourceIdentity = identity.name)
             if (pb == null) pb = answer
-            if (answer.videoStreams.isNotEmpty() || answer.hlsManifestUrl != null) {
+            // A winner plays whole: a manifest, a muxed stream,
+            // or picture and sound together. Video alone is a
+            // silent page, not a win (Flow asks both).
+            if (answer.hlsManifestUrl != null ||
+                answer.muxedStreams.isNotEmpty() ||
+                (answer.bestVideoOnly != null &&
+                    answer.bestAudio != null)
+            ) {
                 pb = answer
                 break
             }
-        }
-        // Nothing playable from the app clients: the solved TV
-        // answer is the walled-visitor source (Flow asks it
-        // behind its web step; ours has no such step yet).
-        val ladderAnswer = pb
-        if ((ladderAnswer == null ||
-                (ladderAnswer.videoStreams.isEmpty() &&
-                    ladderAnswer.hlsManifestUrl == null)) &&
-            TubeIdentity.TVHTML5.name !in skipIdentities
-        ) {
-            tizenPlayback(videoId)?.let { return it }
         }
         pb ?: return null
         val needsManifest = pb.hlsManifestUrl == null &&
@@ -734,6 +834,7 @@ object TubeClient {
             "\"videoId\":${q(videoId)}," +
                 "\"contentCheckOk\":true," +
                 "\"racyCheckOk\":true",
+            localeOverride = "en" to "US",
         )
             ?.let { parsePlayer(it) } ?: return pb
         return pb.copy(
@@ -846,6 +947,7 @@ object TubeClient {
     private suspend fun solveStreams(
         streams: List<TubeStream>,
         decoderPlayerId: String,
+        allowRawN: Boolean = false,
     ): List<TubeStream> {
         val ciphers = streams.associateWith { parseCipher(it.cipher) }
         val wanted = ciphers.values.mapNotNull { it?.second }.distinct()
@@ -915,7 +1017,11 @@ object TubeClient {
                 URLDecoder.decode(match.groupValues[2], "UTF-8")
             }.getOrDefault(match.groupValues[2])
             val replacement = decoded[raw]
-                ?: return@map stream.copy(url = null)
+                ?: return@map if (allowRawN) {
+                    stream
+                } else {
+                    stream.copy(url = null)
+                }
             stream.copy(
                 url = url.replaceFirst(
                     N_PARAM_RE,
