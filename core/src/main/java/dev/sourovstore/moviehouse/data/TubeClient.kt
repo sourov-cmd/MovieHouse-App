@@ -3,6 +3,7 @@ package dev.sourovstore.moviehouse.data
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.withLock
@@ -922,7 +923,7 @@ object TubeClient {
         // alone (Flow): no wall re-roll, no direct winner
         // quietly replacing it. The caller falls back to
         // the demotion ladder when this returns no session.
-        TubeDiagnostics.record(
+        Log.i("MHDIAG",
             "player ladder videoId=$videoId forceSabr=$forceSabr " +
                 "playable=${first != null && isPlayable(first)} " +
                 "reasons=${reasons.joinToString(" | ")}",
@@ -936,7 +937,7 @@ object TubeClient {
             videoId, includeWebClients, skipIdentities,
             retryReasons,
         )
-        TubeDiagnostics.record(
+        Log.i("MHDIAG",
             "player ladder retry videoId=$videoId " +
                 "playable=${retry != null && isPlayable(retry)} " +
                 "reasons=${retryReasons.joinToString(" | ")}",
