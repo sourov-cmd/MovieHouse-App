@@ -1085,10 +1085,11 @@ object TubeClient {
                     )
                 }
             }
-            // A local val keeps the non-null type the
-            // null check proved: assigning `answer`
-            // inside let would drop its smart cast.
-            var resolved = answer
+            // An explicitly non-null local keeps the
+            // type the null check proved: assigning
+            // `answer` inside let drops its smart cast,
+            // and inference alone stays nullable.
+            var resolved: TubePlayback = answer
             if (webFamily) {
                 minted?.let { tokens ->
                     resolved = resolved.copy(
