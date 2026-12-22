@@ -4255,13 +4255,23 @@ object TubeClient {
             // the second line (Flow reads fixedColumns the same way
             // on its album/playlist pages); without it Trending
             // rows showed no duration where Flow shows one.
-            val duration = lineDuration ?: listRow.arr("fixedColumns")
-                ?.mapNotNull {
-                    (it as? JsonObject)
-                        ?.obj("musicResponsiveListItemFixedColumnRenderer")
-                }
-                ?.firstNotNullOfOrNull { it.obj("text")?.text()?.trim() }
-                ?.takeIf { DURATION_RE.matches(it) }
+            // 1ae11e9c: the fixed column alone yielded nothing on
+            // chart rows. The remaining row places are the later
+            // flex columns (rank/album) and the fixed columns under
+            // either renderer name; the duration pattern gates all
+            // of them, so rank or album text can never pass.
+            val duration = lineDuration
+                ?: (listRow.arr("fixedColumns")?.mapNotNull { el ->
+                        (el as? JsonObject)?.let {
+                            it.obj("musicResponsiveListItemFixedColumnRenderer")
+                                ?: it.obj("musicResponsiveListItemFlexColumnRenderer")
+                        }
+                    }.orEmpty() + columns.drop(2))
+                    .firstNotNullOfOrNull { col ->
+                        col.obj("text")?.arr("runs")
+                            ?.mapNotNull { (it as? JsonObject)?.str("text")?.trim() }
+                            ?.firstOrNull { DURATION_RE.matches(it) }
+                    }
             val (artistBrowseId, albumBrowseId) = musicSecondLineIds(secondRuns)
             return TubeSong(
                 videoId = videoId,
@@ -5010,7 +5020,7 @@ object TubeClient {
     private fun dropMusicTypePrefix(runs: List<JsonObject>): List<JsonObject> {
         val content = runs.filterNot { it.str("text")?.trim() in MUSIC_LINE_MARKS }
         val first = content.firstOrNull()?.str("text")?.trim()
-        if (content.size < 3 || (first != "Song" && first != "Video")) return runs
+        if (first != "Song" && first != "Video") return runs
         val kindAt = runs.indexOfFirst { it.str("text")?.trim() == first }
         val rest = runs.drop(kindAt + 1)
         return if (rest.firstOrNull()?.str("text")?.trim() == "•") rest.drop(1) else rest

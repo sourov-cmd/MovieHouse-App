@@ -473,7 +473,14 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
         if grep -q 'text="Search settings' shots/01e7b-settings-index-check.xml 2>/dev/null; then
           return 0
         fi
-        if grep -q 'text="Deep Flow Mode"' shots/01e7b-settings-index-check.xml 2>/dev/null; then
+        # 1ae11e9c: Back from a sub-page lands on the index retaining
+        # its scroll, far below Deep Flow Mode; recognising only the
+        # top sent the else-Back to shell Home and the tries then
+        # oscillated Home<->scrolled index. Any index-only row proves
+        # the index at any scroll; scroll to the top and prove there.
+        if grep -qE 'text="(Deep Flow Mode|Your taste|MH Tube Engine|Look &amp; feel|Appearance &amp; navigation|Playback|Backup|Network|Wellbeing|Security|SponsorBlock|Scrobbling|DeArrow)"' shots/01e7b-settings-index-check.xml 2>/dev/null; then
+          adb shell input swipe 540 700 540 1900 400; sleep 1
+          adb shell input swipe 540 700 540 1900 400; sleep 1
           adb shell input swipe 540 700 540 1900 400; sleep 1
           adb shell input swipe 540 700 540 1900 400; sleep 1
           dump 01e7b-settings-index-check
@@ -515,6 +522,9 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
           sleep 2
         fi
       done
+      adb shell input swipe 540 700 540 1900 400; sleep 1
+      adb shell input swipe 540 700 540 1900 400; sleep 1
+      adb shell input swipe 540 700 540 1900 400; sleep 1
       adb shell input swipe 540 700 540 1900 400; sleep 1
       dump 01e7b-settings-index-check
       grep -q 'text="Search settings' shots/01e7b-settings-index-check.xml 2>/dev/null
