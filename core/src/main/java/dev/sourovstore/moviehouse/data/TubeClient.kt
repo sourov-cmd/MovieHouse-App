@@ -209,7 +209,7 @@ object TubeClient {
          */
         WEB_REMIX(
             "WEB_REMIX", "1.20261122.17.00",
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0",
             "67",
         ),
         /**
@@ -757,6 +757,24 @@ object TubeClient {
                 clientVersion(identity),
             )
             .header("X-Origin", origin)
+            .apply {
+                if (base == MUSIC_BASE) {
+                    header("Accept", "application/json")
+                    val hl = localeOverride?.first
+                        ?: TubeSettingsStore.contentHl
+                    val lang = hl.substringBefore('-')
+                    header(
+                        "Accept-Language",
+                        when {
+                            hl == "en" -> "en-US,en;q=0.9"
+                            lang == "en" || hl == lang ->
+                                "$hl,en;q=0.9"
+                            else -> "$hl,$lang;q=0.9,en;q=0.8"
+                        },
+                    )
+                    header("Cache-Control", "no-cache")
+                }
+            }
             .header("Referer", "$origin/")
             .apply {
                 if (includeVisitor) {
@@ -765,7 +783,6 @@ object TubeClient {
                     }
                 }
                 if (identity == TubeIdentity.WEB) header("Origin", "https://www.youtube.com")
-                if (identity == TubeIdentity.WEB_REMIX) header("Origin", "https://music.youtube.com")
                 headers.forEach { (name, value) -> header(name, value) }
             }
             .post(body.toRequestBody(JSON))
