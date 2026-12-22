@@ -418,6 +418,10 @@ object TubeSabr {
     class MediaHeader(
         val headerId: Int,
         val itag: Int,
+        /** The format's last-modified, as the header names it. */
+        val lmt: Long,
+        /** 0 none, 1 gzip, 2 brotli, as the header names it. */
+        val compressionType: Int,
         val isInitSegment: Boolean,
         val sequenceNumber: Int,
         val timeRangeStartMs: Long,
@@ -429,6 +433,8 @@ object TubeSabr {
     fun parseMediaHeader(payload: ByteArray): MediaHeader {
         var headerId = 0
         var itag = 0
+        var lmt = 0L
+        var compression = 0
         var isInit = false
         var sequence = 0
         var startMs = 0L
@@ -439,6 +445,8 @@ object TubeSabr {
             when (f.number) {
                 1 -> headerId = f.value.toInt()
                 3 -> itag = f.value.toInt()
+                4 -> lmt = f.value
+                7 -> compression = f.value.toInt()
                 8 -> isInit = f.value != 0L
                 9 -> sequence = f.value.toInt()
                 11 -> startMs = f.value
@@ -448,7 +456,7 @@ object TubeSabr {
             }
         }
         return MediaHeader(
-            headerId, itag, isInit, sequence,
+            headerId, itag, lmt, compression, isInit, sequence,
             startMs, durationMs, contentLength, format,
         )
     }
