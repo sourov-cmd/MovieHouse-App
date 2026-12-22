@@ -64,14 +64,19 @@ class TubeProxyTest {
 
     @Test
     fun `automatic keeps our ladder, picks lead without repeats`() {
-        val base = listOf("VISIONOS", "ANDROID_VR", "IOS")
+        val vrBuilds = listOf(
+            "ANDROID_VR", "ANDROID_VR_1_61_48",
+            "ANDROID_VR_NO_AUTH", "ANDROID_VR_1_43_32",
+        )
+        val base = listOf("VISIONOS") + vrBuilds +
+            listOf("IOS", "MOBILE")
         assertEquals(base, TubeStreamClient.AUTOMATIC.ladderNames(true))
         assertEquals(
-            listOf("VISIONOS", "ANDROID_VR", "IOS"),
+            base,
             TubeStreamClient.VISIONOS.ladderNames(true),
         )
         assertEquals(
-            listOf("ANDROID_VR", "VISIONOS", "IOS"),
+            vrBuilds + listOf("VISIONOS", "IOS", "MOBILE"),
             TubeStreamClient.ANDROID_VR.ladderNames(true),
         )
         assertEquals(
@@ -86,16 +91,22 @@ class TubeProxyTest {
 
     @Test
     fun `web clients are asked only where they can play`() {
+        val vrBuilds = listOf(
+            "ANDROID_VR", "ANDROID_VR_1_61_48",
+            "ANDROID_VR_NO_AUTH", "ANDROID_VR_1_43_32",
+        )
+        val base = listOf("VISIONOS") + vrBuilds +
+            listOf("IOS", "MOBILE")
         assertEquals(
-            listOf("MWEB", "VISIONOS", "ANDROID_VR", "IOS"),
+            listOf("MWEB") + base,
             TubeStreamClient.MOBILE_WEB.ladderNames(includeWeb = true),
         )
         assertEquals(
-            listOf("VISIONOS", "ANDROID_VR", "IOS"),
+            base,
             TubeStreamClient.MOBILE_WEB.ladderNames(includeWeb = false),
         )
         assertEquals(
-            listOf("VISIONOS", "ANDROID_VR", "IOS"),
+            base,
             TubeStreamClient.WEB.ladderNames(includeWeb = false),
         )
     }

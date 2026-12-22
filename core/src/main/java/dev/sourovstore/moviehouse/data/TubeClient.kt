@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -85,6 +86,9 @@ object TubeClient {
 
     private const val PREF = "mh_tube"
     private const val K_VISITOR = "visitor_data"
+    private const val K_VISITOR_SAVED_AT = "visitor_data_saved_at"
+    private const val K_VISITOR_NETWORK = "visitor_data_network"
+    private const val K_VISITOR_REROLLS = "visitor_rerolls"
     private const val K_WEB_VERSION = "web_client_version"
     private const val K_NSIG_PLAYER = "nsig_player_id"
     private const val K_NSIG_STS = "nsig_player_sts"
@@ -284,8 +288,11 @@ object TubeClient {
         ),
     }
 
+    private var appContext: Context? = null
+
     /** Called beside [ModeStore.init] in MainActivity: restores the visitor identity. */
     fun init(ctx: Context) {
+        appContext = ctx.applicationContext
         sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
         visitorData = sp?.getString(K_VISITOR, null)
         webVersion = sp?.getString(K_WEB_VERSION, null)
@@ -294,7 +301,8 @@ object TubeClient {
     /** Forgets the visitor identity (a fresh one is minted on the next call). */
     fun clearVisitorData() {
         visitorData = null
-        sp?.edit()?.remove(K_VISITOR)?.apply()
+        sp?.edit()?.remove(K_VISITOR)
+            ?.remove(K_VISITOR_SAVED_AT)?.apply()
     }
 
     // Clients whose stream bytes GVS refused, remembered for
@@ -338,6 +346,176 @@ object TubeClient {
         if (key == "VISIONOS" || key == "ANDROID_VR") {
             clearVisitorData()
         }
+    }
+
+
+    // ------------------------------------------------ player-wall re-roll
+
+    // Bumped on every visitor replacement, so a wall verdict
+    // about the old identity is never answered twice.
+    @Volatile
+    private var identityGeneration = 0
+
+    // The generation a /player wall re-roll produced: its own
+    // wall points at the network, not the visitor, so it is
+    // not re-rolled again (Flow's rule).
+    @Volatile
+    private var playerWallRerollGeneration = -1
+
+    private val rerollMutex = kotlinx.coroutines.sync.Mutex()
+
+    private fun activeNetworkHandle(): Long? = runCatching {
+        val cm = appContext?.getSystemService(
+            android.net.ConnectivityManager::class.java,
+        )
+        cm?.activeNetwork?.networkHandle
+    }.getOrNull()
+
+    /**
+     * Whether the visitor in use was minted on another network
+     * than the one active now; none recorded counts as minted
+     * elsewhere (Flow's rule), so carrying a walled visitor
+     * onto a new network re-rolls without spending budget.
+     */
+    private fun mintedOnOtherNetwork(): Boolean {
+        val minted = sp?.getLong(K_VISITOR_NETWORK, -1L) ?: -1L
+        return minted == -1L || minted != activeNetworkHandle()
+    }
+
+    /**
+     * Spends one identity re-roll from the persisted budget:
+     * at most 2 in any 6 hours, so a network that walls every
+     * visitor cannot loop (Flow's budget). Returns the time
+     * taken, to hand back when no fresh visitor could be
+     * fetched, or null when the budget is spent.
+     */
+    private fun tryTakeReroll(nowMs: Long): Long? {
+        val history = sp?.getString(K_VISITOR_REROLLS, null)
+            ?.split(',')?.mapNotNull { it.trim().toLongOrNull() }
+            .orEmpty()
+        val recent = history.filter { nowMs - it in 0 until 6L * 60L * 60L * 1000L }
+        if (recent.size >= 2) return null
+        sp?.edit()?.putString(
+            K_VISITOR_REROLLS,
+            (recent + nowMs).joinToString(","),
+        )?.apply()
+        return nowMs
+    }
+
+    private fun refundReroll(takenAtMs: Long) {
+        val history = sp?.getString(K_VISITOR_REROLLS, null)
+            ?.split(',')?.mapNotNull { it.trim().toLongOrNull() }
+            .orEmpty()
+        sp?.edit()?.putString(
+            K_VISITOR_REROLLS,
+            (history - takenAtMs).joinToString(","),
+        )?.apply()
+    }
+
+    private val BOT_WALL_RE =
+        Regex("not a bot|confirm you.re", RegexOption.IGNORE_CASE)
+
+    /**
+     * One client's refusal as the wall verdict reads it back.
+     * Extraction runs in en/US, so the reason is English; a
+     * bot wall in the reason, subreason or messages is marked
+     * BOT_WALL, anything else keeps its status and words.
+     */
+    private fun refusalReason(root: JsonObject): String {
+        val status = root.obj("playabilityStatus")
+        val reason = status?.str("reason")
+        val subreason = status?.str("subreason")
+        val messages = status?.arr("messages")
+            ?.mapNotNull {
+                (it as? JsonPrimitive)
+                    ?.takeIf { p -> p.isString }?.content
+            }?.filter { it.isNotBlank() }.orEmpty()
+        val walled = (listOfNotNull(reason, subreason) + messages)
+            .any { BOT_WALL_RE.containsMatchIn(it) }
+        if (walled) return "BOT_WALL, reason=$reason"
+        return buildString {
+            append("status=${status?.str("status")}, reason=$reason")
+            subreason?.let { append(", subreason=$it") }
+            if (messages.isNotEmpty()) {
+                append(", messages=${messages.joinToString(" ")}")
+            }
+            if (root.obj("videoDetails") != null) {
+                append(", details=yes")
+            }
+        }
+    }
+
+    /**
+     * A bot wall explains the failure: every client that
+     * answered was walled, or some were and the rest only
+     * asked for a sign-in without naming why. A named refusal
+     * (age, privacy, removal, country, membership, rate
+     * limit) is never a wall. Clients never asked and clients
+     * that never answered say nothing either way.
+     */
+    private fun wallExplains(reasons: List<String>): Boolean {
+        val notAsked = Regex("demoted|not asked|decoder unavailable")
+        val noAnswer = Regex("timeout or null response|exception=")
+        val answered = reasons.filterNot {
+            notAsked.containsMatchIn(it) || noAnswer.containsMatchIn(it)
+        }
+        if (answered.isNotEmpty() &&
+            answered.all { "BOT_WALL" in it }
+        ) {
+            return true
+        }
+        val named = Regex(
+            "in your (country|region)|try again later|" +
+                "members-only|join this (youtube )?channel|" +
+                "channel's members|requires payment|" +
+                "premium members|has been removed|" +
+                "removed following|no longer available|" +
+                "confirm your age|age-restricted|private video|" +
+                "video is private|copyright|removed by the uploader|" +
+                "music premium|video (is )?unavailable",
+            RegexOption.IGNORE_CASE,
+        )
+        return reasons.any { "BOT_WALL" in it } &&
+            reasons.any { "status=LOGIN_REQUIRED" in it } &&
+            reasons.none { named.containsMatchIn(it) }
+    }
+
+    /**
+     * Every client was bot-walled at /player, which issues no
+     * stream URLs, so no refusal ever reaches the stream
+     * re-roll. Replaces the visitor [walledGeneration] names,
+     * once, under the persisted budget; the fresh visitor is
+     * fetched before the old one is dropped, so no request
+     * goes out without a visitor. True when a fresh visitor
+     * stands and the ladder should walk again.
+     */
+    private suspend fun rerollAfterPlayerWall(
+        walledGeneration: Int,
+    ): Boolean = rerollMutex.withLock {
+        if (identityGeneration != walledGeneration) {
+            return@withLock true
+        }
+        if (playerWallRerollGeneration == identityGeneration) {
+            return@withLock false
+        }
+        val now = System.currentTimeMillis()
+        val takenAt = if (mintedOnOtherNetwork()) {
+            null
+        } else {
+            tryTakeReroll(now) ?: return@withLock false
+        }
+        val old = visitorData
+        val fresh = mintVisitorData()
+            ?.takeIf { it.isNotBlank() && it != old }
+        if (fresh == null) {
+            takenAt?.let { refundReroll(it) }
+            return@withLock false
+        }
+        identityGeneration++
+        playerWallRerollGeneration = identityGeneration
+        gatedUntilMs.clear()
+        tokenRefusalStrikes.clear()
+        true
     }
 
     /**
@@ -514,7 +692,16 @@ object TubeClient {
         val v = root?.obj("responseContext")?.str("visitorData")
         if (!v.isNullOrBlank()) {
             visitorData = v
-            sp?.edit()?.putString(K_VISITOR, v)?.apply()
+            sp?.edit()?.putString(K_VISITOR, v)
+                ?.putLong(
+                    K_VISITOR_SAVED_AT,
+                    System.currentTimeMillis(),
+                )
+                ?.putLong(
+                    K_VISITOR_NETWORK,
+                    activeNetworkHandle() ?: -1L,
+                )
+                ?.apply()
         }
         return visitorData
     }
@@ -716,6 +903,42 @@ object TubeClient {
         includeWebClients: Boolean = false,
         skipIdentities: Set<String> = emptySet(),
     ): TubePlayback? {
+        // A wall at /player issues no stream URLs, so no
+        // 403 ever reaches the stream re-roll, and a retry
+        // would ask again with the same walled visitor:
+        // when the whole ladder's answers say bot wall,
+        // the visitor is replaced once and the ladder
+        // walks again (Flow's player-wall step). The
+        // first answer stands for the error card when the
+        // re-roll is unavailable or still fails.
+        val generation = identityGeneration
+        val reasons = mutableListOf<String>()
+        val first = walkPlayerLadder(
+            videoId, includeWebClients, skipIdentities,
+            reasons,
+        )
+        if (first != null && isPlayable(first)) return first
+        if (!wallExplains(reasons)) return first
+        if (!rerollAfterPlayerWall(generation)) return first
+        val retryReasons = mutableListOf<String>()
+        return walkPlayerLadder(
+            videoId, includeWebClients, skipIdentities,
+            retryReasons,
+        ) ?: first
+    }
+
+    /** A winner plays whole, as the ladder judges it. */
+    private fun isPlayable(pb: TubePlayback): Boolean =
+        pb.hlsManifestUrl != null ||
+            pb.muxedStreams.isNotEmpty() ||
+            (pb.bestVideoOnly != null && pb.bestAudio != null)
+
+    private suspend fun walkPlayerLadder(
+        videoId: String,
+        includeWebClients: Boolean,
+        skipIdentities: Set<String>,
+        reasons: MutableList<String>,
+    ): TubePlayback? {
         // Flow asks a ladder of clients, never one alone, leading
         // with VISIONOS (direct URLs, no PO Token); ANDROID_VR is
         // gated below it. Ours stands the same order and falls
@@ -735,7 +958,7 @@ object TubeClient {
             TubeStreamClient.TV &&
             TubeIdentity.TVHTML5.name !in skipIdentities
         ) {
-            tizenPlayback(videoId)?.let { return it }
+            tizenPlayback(videoId, reasons)?.let { return it }
         }
         // The fast client is VISIONOS alone, and a gate on it
         // walls the visitor, not just that client: the other
@@ -746,7 +969,7 @@ object TubeClient {
         if (isGated(TubeIdentity.VISIONOS.name) &&
             TubeIdentity.TVHTML5.name !in skipIdentities
         ) {
-            tizenPlayback(videoId)?.let { return it }
+            tizenPlayback(videoId, reasons)?.let { return it }
         }
         var pb: TubePlayback? = null
         // Flow's order whole: the pick, VISIONOS, the solved TV
@@ -771,7 +994,7 @@ object TubeClient {
         }
         for (step in steps) {
             if (step == null) {
-                tizenPlayback(videoId)?.let { return it }
+                tizenPlayback(videoId, reasons)?.let { return it }
                 continue
             }
             val identity = TubeIdentity.entries
@@ -788,13 +1011,24 @@ object TubeClient {
                     "\"contentPlaybackContext\":{" +
                     "\"signatureTimestamp\":${it.second}}}"
             } ?: ""
-            var answer = post(
+            val root = post(
                 "player", identity,
                 "\"videoId\":${q(videoId)}," +
                     "\"contentCheckOk\":true," +
                     "\"racyCheckOk\":true" + stsExtra,
                 localeOverride = "en" to "US",
-            )?.let { parsePlayer(it) } ?: continue
+            )
+            if (root == null) {
+                reasons += "${identity.name}: " +
+                    "timeout or null response"
+                continue
+            }
+            var answer = parsePlayer(root)
+            if (answer == null) {
+                reasons += "${identity.name}: " +
+                    refusalReason(root)
+                continue
+            }
             // Ciphered formats are solved, never left unplayable,
             // and an unsolved n drops its stream -- except on
             // MOBILE, the last resort, where Flow keeps the raw
@@ -823,6 +1057,17 @@ object TubeClient {
             ) {
                 pb = answer
                 break
+            }
+            reasons += "${identity.name}: " + when {
+                answer.streams.isEmpty() ->
+                    "no adaptive formats"
+                answer.bestVideoOnly == null &&
+                    answer.muxedStreams.isEmpty() ->
+                    "no video formats with direct URLs"
+                answer.bestAudio == null &&
+                    answer.muxedStreams.isEmpty() ->
+                    "no audio formats with direct URLs"
+                else -> "formats, none resolvable"
             }
         }
         pb ?: return null
@@ -1064,8 +1309,15 @@ object TubeClient {
      * broadcast is refused by this client and reads as null here,
      * so the live manifest path above stays the live source.
      */
-    private suspend fun tizenPlayback(videoId: String): TubePlayback? {
-        val (decoderId, sts) = decoderPlayer() ?: return null
+    private suspend fun tizenPlayback(
+        videoId: String,
+        reasons: MutableList<String>? = null,
+    ): TubePlayback? {
+        val (decoderId, sts) = decoderPlayer() ?: run {
+            reasons?.add("TVHTML5: not asked " +
+                "(decoder unavailable)")
+            return null
+        }
         val root = post(
             "player", TubeIdentity.TVHTML5,
             "\"videoId\":${q(videoId)}," +
@@ -1075,16 +1327,27 @@ object TubeClient {
                 "\"contentPlaybackContext\":{" +
                 "\"signatureTimestamp\":$sts}}",
             localeOverride = "en" to "US",
-        ) ?: return null
+        ) ?: run {
+            reasons?.add("TVHTML5: timeout or null response")
+            return null
+        }
         val answeredAt = SystemClock.elapsedRealtime()
-        val parsed = parsePlayer(root) ?: return null
+        val parsed = parsePlayer(root) ?: run {
+            reasons?.add("TVHTML5: ${refusalReason(root)}")
+            return null
+        }
         val solved = parsed.copy(
             streams = solveStreams(parsed.streams, decoderId),
             sourceIdentity = TubeIdentity.TVHTML5.name,
         )
         val hasVideo = solved.videoStreams.any { it.height > 0 }
         val hasAudio = solved.audioStreams.isNotEmpty()
-        if (!hasVideo || !hasAudio) return null
+        if (!hasVideo || !hasAudio) {
+            reasons?.add(
+                "TVHTML5: ${solved.streams.size} formats solved",
+            )
+            return null
+        }
         val waitMs = prerollWaitMs(root) -
             (SystemClock.elapsedRealtime() - answeredAt)
         if (waitMs > 0) delay(waitMs)
