@@ -740,9 +740,16 @@ private fun TubeShortPage(
     var isPlaying by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(false) }
     var playError by remember { mutableStateOf(false) }
+    // Flow's reel poster stands until the first frame renders
+    // for this short; a walled short keeps its poster (and the
+    // rail backing shows over the picture, not on black).
+    var firstFrame by remember(video.videoId) {
+        mutableStateOf(false)
+    }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(v: Boolean) { isPlaying = v }
+            override fun onRenderedFirstFrame() { firstFrame = true }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) {
@@ -1168,6 +1175,24 @@ private fun TubeShortPage(
             AsyncImage(
                 model = video.thumbnailUrl,
                 contentDescription = video.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (isCurrent && !firstFrame) {
+            // The reel poster, Flow's rule: the short's own
+            // portrait poster when it carries one, else the
+            // oar2 portrait frame for the id. It covers the
+            // black surface until the first frame renders and
+            // stands on a refused short instead of black.
+            val poster = (playback?.thumbnailUrl
+                ?: video.thumbnailUrl)
+                ?.takeIf { it.contains("oar") }
+                ?: "https://i.ytimg.com/vi/" +
+                    video.videoId + "/oar2.jpg"
+            AsyncImage(
+                model = poster,
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
