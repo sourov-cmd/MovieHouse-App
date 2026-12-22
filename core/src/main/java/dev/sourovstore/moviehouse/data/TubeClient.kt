@@ -933,6 +933,80 @@ object TubeClient {
         ) ?: first
     }
 
+    /**
+     * A SABR session's reload: the server demanded a fresh
+     * player answer (RELOAD_PLAYER_RESPONSE), so the SAME
+     * client that opened the session is asked again — never
+     * the SABR order, which would contradict the answer the
+     * server is tracking (Flow's reload rule). The reload
+     * token rides playbackContext.reloadPlaybackContext,
+     * the session's cpn stays stable (a fresh one reads as
+     * a new playback and re-triggers the demand), and a
+     * fresh BotGuard mint binds to the new session the same
+     * way the first did: player token in StreamerContext.
+     * Null when the fresh answer carries no session with a
+     * picture and a sound format to ask it for.
+     */
+    suspend fun sabrReload(
+        videoId: String,
+        identityName: String,
+        reloadToken: String?,
+        cpn: String,
+    ): TubePlayback? {
+        val identity = when (identityName.uppercase()) {
+            TubeIdentity.MWEB.name -> TubeIdentity.MWEB
+            TubeIdentity.WEB.name -> TubeIdentity.WEB
+            else -> return null
+        }
+        if (visitorData == null) mintVisitorData()
+        val visitor = visitorData ?: return null
+        val context = appContext ?: return null
+        val minted = TubePoToken.mint(context, videoId, visitor, API_KEY)
+            ?: return null
+        val decoder = decoderPlayer()
+        val playbackContext = buildString {
+            append(",\"playbackContext\":{")
+            var first = true
+            if (decoder != null) {
+                append(
+                    "\"contentPlaybackContext\":{" +
+                        "\"signatureTimestamp\":${decoder.second}}",
+                )
+                first = false
+            }
+            if (!reloadToken.isNullOrEmpty()) {
+                if (!first) append(",")
+                append(
+                    "\"reloadPlaybackContext\":{" +
+                        "\"reloadPlaybackParams\":{" +
+                        "\"token\":${q(reloadToken)}}}",
+                )
+            }
+            append("}")
+        }
+        val root = post(
+            "player", identity,
+            "\"videoId\":${q(videoId)}," +
+                "\"contentCheckOk\":true," +
+                "\"racyCheckOk\":true," +
+                "\"cpn\":${q(cpn)}" + playbackContext +
+                ",\"serviceIntegrityDimensions\":{" +
+                "\"poToken\":${q(minted.playerToken)}}",
+            localeOverride = "en" to "US",
+        ) ?: return null
+        val answer = parsePlayer(root) ?: return null
+        val bound = answer.copy(
+            sabrPoToken = minted.playerToken,
+            sabrVisitorData = visitorData,
+            sourceIdentity = identity.name,
+        )
+        return bound.takeIf {
+            it.hasSabrSession &&
+                it.bestVideoOnly != null &&
+                it.bestAudio != null
+        }
+    }
+
     /** A winner plays whole, as the ladder judges it. */
     private fun isPlayable(pb: TubePlayback): Boolean =
         pb.hlsManifestUrl != null ||

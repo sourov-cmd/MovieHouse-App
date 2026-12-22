@@ -37,7 +37,9 @@ import java.util.concurrent.TimeUnit
  * drops under the server's target or the heartbeat gap runs
  * out; honour the backoff; three medialess answers in a row
  * while media is still owed mean the session is wedged;
- * five failures in a row end it; end of track closes the
+ * five failures in a row end it; a reload demand re-asks
+ * the same client with its token (budget 2) and resumes
+ * in place; end of track closes the
  * pipes after what is held drains. A seek rebuilds the
  * session at the new place (the pipes are append-only, so
  * there is no seeking inside one).
@@ -48,6 +50,9 @@ class TubeSabrStream private constructor(
     private val session: TubeSabrSession,
     private val userAgent: String,
     private val visitorData: String,
+    /** The client that opened this session (MWEB/WEB); a
+     *  reload re-asks this client and no other. */
+    private val identityName: String,
     private val onFatal: (String) -> Unit,
 ) {
     val audioBuffer = TubeSabrBuffer()
@@ -116,6 +121,7 @@ class TubeSabrStream private constructor(
         var consecutiveErrors = 0
         var medialess = 0
         var attestationRetried = false
+        var reloads = 0
         var lastRequestAtMs = 0L
         var first = true
         while (running && !ended) {
@@ -174,12 +180,31 @@ class TubeSabrStream private constructor(
                     attestationRetried = true
                 }
                 is Outcome.Reload -> {
-                    // The server wants a fresh player answer.
-                    // Re-resolving as the same client with the
-                    // reload token is the next piece; until it
-                    // lands the error card says so plainly.
-                    fail("Server requested player response reload")
-                    return
+                    // The server wants a fresh player answer:
+                    // re-ask the same client with the reload
+                    // token and the session's stable cpn, then
+                    // resume in place at the playhead — the
+                    // pipes keep what they hold (Flow's reload,
+                    // budget 2). A spent budget or a fresh
+                    // answer without a session ends it plainly.
+                    if (reloads >= MAX_RELOADS) {
+                        fail(
+                            "Server requested player response " +
+                                "reload (budget spent)",
+                        )
+                        return
+                    }
+                    reloads++
+                    if (!reloadSession(outcome.token)) {
+                        fail(
+                            "Unable to reload SABR player response",
+                        )
+                        return
+                    }
+                    consecutiveErrors = 0
+                    medialess = 0
+                    attestationRetried = false
+                    first = true
                 }
                 is Outcome.Failed -> {
                     consecutiveErrors++
@@ -203,7 +228,7 @@ class TubeSabrStream private constructor(
         object Media : Outcome()
         object NoMedia : Outcome()
         object Attestation : Outcome()
-        object Reload : Outcome()
+        class Reload(val token: String?) : Outcome()
         object Ended : Outcome()
         class Failed(val message: String) : Outcome()
     }
@@ -271,7 +296,7 @@ class TubeSabrStream private constructor(
                                 outcome = Outcome.Attestation
                             }
                         is TubeSabrSession.Event.ReloadRequired ->
-                            outcome = Outcome.Reload
+                            outcome = Outcome.Reload(event.token)
                         is TubeSabrSession.Event.EndOfTrack ->
                             outcome = Outcome.Ended
                         else -> Unit
@@ -281,6 +306,58 @@ class TubeSabrStream private constructor(
         }
         currentCall = null
         return outcome ?: if (sawMedia) Outcome.Media else Outcome.NoMedia
+    }
+
+    /**
+     * One reload: fresh answer from the same client, its
+     * session installed over the old one's issued state
+     * (cookie, contexts, held ranges cleared; playhead
+     * stands). The picked picture height and sound track
+     * carry over — same itag first, then same height, then
+     * closest height; same audio track, best copy. False
+     * when no fresh session stands.
+     */
+    private fun reloadSession(token: String?): Boolean {
+        val fresh = runCatching {
+            kotlinx.coroutines.runBlocking {
+                TubeClient.sabrReload(videoId, identityName, token, cpn)
+            }
+        }.getOrNull() ?: return false
+        if (!running) return false
+        val wantVideoItag = session.videoFormat?.itag
+        val wantHeight = session.videoHeight
+        val videoPool = fresh.videoStreams.filter { !it.isMuxed }
+        val video = videoPool.firstOrNull { it.itag == wantVideoItag }
+            ?: videoPool.filter { it.height == wantHeight }
+                .maxByOrNull { it.bitrate }
+            ?: videoPool.minByOrNull {
+                kotlin.math.abs(it.height - wantHeight)
+            }
+            ?: return false
+        val wantAudioItag = session.audioFormat?.itag
+        val wantTrack = session.audioTrackId
+        val audioPool = fresh.audioStreams
+        val audio = audioPool.firstOrNull {
+            it.itag == wantAudioItag &&
+                (wantTrack.isEmpty() || it.audioTrackId == wantTrack)
+        } ?: audioPool.filter {
+            wantTrack.isNotEmpty() && it.audioTrackId == wantTrack
+        }.maxByOrNull { it.bitrate }
+            ?: fresh.bestAudio
+            ?: return false
+        val config = runCatching {
+            TubeSabr.decodeBase64(fresh.ustreamerConfig!!)
+        }.getOrElse { return false }
+        session.reload(
+            endpoint = fresh.sabrStreamingUrl!!,
+            ustreamerConfig = config,
+            streamingPoToken = fresh.sabrPoToken!!,
+            videoFormat = TubeSabr.formatIdOf(video),
+            audioFormat = TubeSabr.formatIdOf(audio),
+            videoHeight = video.height,
+            audioTrackId = audio.audioTrackId ?: "",
+        )
+        return true
     }
 
     private fun sleepQuietly(ms: Long) {
@@ -296,6 +373,7 @@ class TubeSabrStream private constructor(
         private const val DEFAULT_MAX_REQUEST_GAP_MS = 8_000L
         private const val MAX_MEDIALESS = 3
         private const val MAX_ERRORS = 5
+        private const val MAX_RELOADS = 2
 
         /** The one session feeding the player now; starting a
          *  new one stops the old, so pipes never mix. */
@@ -358,6 +436,7 @@ class TubeSabrStream private constructor(
                 session = session,
                 userAgent = identity.userAgent,
                 visitorData = pb.sabrVisitorData ?: "",
+                identityName = identity.name,
                 onFatal = onFatal,
             )
             stopActive()
