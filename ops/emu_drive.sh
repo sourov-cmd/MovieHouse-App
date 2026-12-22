@@ -482,7 +482,26 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
           fi
         fi
         echo "tour: not on settings index (try $i), re-entering"
-        if grep -q 'text="Choose your world"' shots/01e7b-settings-index-check.xml 2>/dev/null; then
+        if grep -q 'text="Reset the YouTube session"' shots/01e7b-settings-index-check.xml 2>/dev/null || \
+           grep -q 'text="Open in YouTube"' shots/01e7b-settings-index-check.xml 2>/dev/null; then
+          # e95286d7: Network notreached from the Watch page (small
+          # player, no tabs). Back out of Watch first, re-dumping
+          # each time, until tabs/door/index markers appear.
+          local j
+          for j in 1 2 3; do
+            adb shell input keyevent 4; sleep 2
+            dump 01e7b-settings-index-check
+            if grep -q 'text="Search settings' shots/01e7b-settings-index-check.xml 2>/dev/null; then
+              return 0
+            fi
+            if grep -q 'text="Library"' shots/01e7b-settings-index-check.xml 2>/dev/null || \
+               grep -q 'text="Choose your world"' shots/01e7b-settings-index-check.xml 2>/dev/null; then
+              break
+            fi
+          done
+          tap_text "Settings" || true
+          sleep 3
+        elif grep -q 'text="Choose your world"' shots/01e7b-settings-index-check.xml 2>/dev/null; then
           tap_tile_above "MH Tube" || true
           sleep 4
           tap_text "Settings" || true

@@ -135,34 +135,74 @@ shot 16-flow-settings; dump 16-flow-settings
 adb shell input swipe 540 1800 540 600 400
 sleep 2
 shot 17-flow-settings-scrolled; dump 17-flow-settings-scrolled
-# Settings sub-pages (round 283): the Flow side of the Backup/Network/
-# Wellbeing/Security pairs. Scroll the index until the row appears,
-# open it, photograph it, Back to the index. Labels avoid "&".
-open_flow_settings_page() {
-  local label="$1" name="$2" i
-  for i in 1 2 3 4 5 6 7 8 9 10; do
-    if tap_text "$label"; then
-      sleep 2
-      dump "$name"
-      if grep -q 'text="Search settings' "shots/$name.xml" 2>/dev/null; then
-        echo "flow tour: $label tap left us on the index, scrolling on"
-      else
-        shot "$name"; dump "$name"
-        adb shell input keyevent 4
-        sleep 2
-        echo "flow tour: settings page $label photographed ($name)"
-        return 0
-      fi
+# Settings sub-pages (round 283, verified round 289): the Flow side
+# of the Backup/Network/Wellbeing/Security pairs.
+# flow-2026-12-22: 18 was the Home feed, 19-21 the launcher -- the
+# old proof grep 'text="Search settings' never matches Flow's dump,
+# so a substring tap photographed whatever stood there and Back
+# exited the app. Prove the index by "Deep Flow Mode"/"Your taste",
+# prove each page by its exact title (Flow strings), re-enter
+# Settings if lost, tap only rows centred on screen, and never
+# photograph a wrong screen under a page name (notreached dump only).
+flow_dump_has() { grep -q "text=\"$1\"" "shots/$2.xml" 2>/dev/null; }
+ensure_flow_settings_index() {
+  local i
+  for i in 1 2 3 4; do
+    dump 17b-flow-settings-index-check
+    if flow_dump_has "Deep Flow Mode" 17b-flow-settings-index-check || \
+       flow_dump_has "Your taste" 17b-flow-settings-index-check; then
+      return 0
     fi
-    adb shell input swipe 540 1800 540 800 400
-    sleep 1
+    echo "flow tour: not on settings index (try $i), re-entering"
+    if flow_dump_has "Search apps" 17b-flow-settings-index-check; then
+      adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+      sleep 8
+    fi
+    tap_text "Settings" exact || tap_xy 810 210
+    sleep 4
   done
-  echo "flow tour: settings page $label NOT reached after scrolling"
-  shot "$name"; dump "$name"
+  dump 17b-flow-settings-index-check
+  flow_dump_has "Deep Flow Mode" 17b-flow-settings-index-check || \
+    flow_dump_has "Your taste" 17b-flow-settings-index-check
+}
+# $1 row label (exact), $2 shot name, $3 page title that must be in
+# the dump before the shot counts.
+open_flow_settings_page() {
+  local label="$1" name="$2" title="$3" attempt i
+  for attempt in 1 2 3; do
+    ensure_flow_settings_index || echo "flow tour: index not regained before $label (attempt $attempt)"
+    adb shell input swipe 540 700 540 1900 400; sleep 1
+    adb shell input swipe 540 700 540 1900 400; sleep 1
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+      dump "$name-index"
+      if flow_dump_has "$label" "$name-index" && tap_text "$label" exact; then
+        sleep 2
+        adb shell input swipe 540 800 540 1800 400; sleep 1
+        dump "$name"
+        if flow_dump_has "$title" "$name" && \
+           ! flow_dump_has "Deep Flow Mode" "$name" && \
+           ! flow_dump_has "Your taste" "$name" && \
+           ! flow_dump_has "Your data" "$name" && \
+           ! flow_dump_has "System" "$name"; then
+          shot "$name"; dump "$name"
+          adb shell input keyevent 4
+          sleep 2
+          echo "flow tour: settings page $label photographed ($name, attempt $attempt)"
+          return 0
+        fi
+        echo "flow tour: $label tap did not land on $title, retrying"
+        break
+      fi
+      adb shell input swipe 540 1600 540 900 400
+      sleep 1
+    done
+  done
+  echo "flow tour: settings page $label NOT reached"
+  dump "$name-notreached"
   return 1
 }
-open_flow_settings_page "Backup" 18-flow-settings-backup || true
-open_flow_settings_page "Network" 19-flow-settings-network || true
-open_flow_settings_page "Wellbeing" 20-flow-settings-wellbeing || true
-open_flow_settings_page "Security" 21-flow-settings-security || true
+open_flow_settings_page "Backup &amp; restore" 18-flow-settings-backup "Backup &amp; restore" || true
+open_flow_settings_page "Network" 19-flow-settings-network "Network" || true
+open_flow_settings_page "Wellbeing" 20-flow-settings-wellbeing "Wellbeing" || true
+open_flow_settings_page "Security" 21-flow-settings-security "Security" || true
 echo "flow tour done"
