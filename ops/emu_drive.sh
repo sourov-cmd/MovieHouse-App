@@ -463,14 +463,23 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
     ensure_settings_index() {
       local i
       for i in 1 2 3 4; do
-        # 9797bc0f: the search pill is only at the very top and the
-        # index retains scroll, so check from the top or the index
-        # itself fails the proof and every later page mislabels.
-        adb shell input swipe 540 700 540 1900 400; sleep 1
-        adb shell input swipe 540 700 540 1900 400; sleep 1
+        # 01909137: dump FIRST. Swiping before the dump scrolls shell
+        # Home too and can hide the header gear the re-entry tap
+        # needs; the retries then never leave Home. Scroll to the
+        # top only when the dump already looks like the index
+        # (9797bc0f: the search pill is only at the very top and the
+        # index retains scroll, so prove it from the top).
         dump 01e7b-settings-index-check
         if grep -q 'text="Search settings' shots/01e7b-settings-index-check.xml 2>/dev/null; then
           return 0
+        fi
+        if grep -q 'text="Deep Flow Mode"' shots/01e7b-settings-index-check.xml 2>/dev/null; then
+          adb shell input swipe 540 700 540 1900 400; sleep 1
+          adb shell input swipe 540 700 540 1900 400; sleep 1
+          dump 01e7b-settings-index-check
+          if grep -q 'text="Search settings' shots/01e7b-settings-index-check.xml 2>/dev/null; then
+            return 0
+          fi
         fi
         echo "tour: not on settings index (try $i), re-entering"
         if grep -q 'text="Choose your world"' shots/01e7b-settings-index-check.xml 2>/dev/null; then
@@ -501,10 +510,13 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
         for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
           if tap_text "$label"; then
             sleep 2
+            # 01909137: the page retains its scroll, so its title can
+            # sit off-screen and the proof fails on the right page.
+            # Scroll to the top first, then prove by title.
+            adb shell input swipe 540 800 540 1800 400; sleep 1
+            adb shell input swipe 540 800 540 1800 400; sleep 1
             dump "$name"
             if grep -q "text=\"$title\"" "shots/$name.xml" 2>/dev/null; then
-              adb shell input swipe 540 800 540 1800 400; sleep 1
-              adb shell input swipe 540 800 540 1800 400; sleep 1
               shot "$name"; dump "$name"
               adb shell input keyevent 4
               sleep 2
