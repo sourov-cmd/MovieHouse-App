@@ -1435,10 +1435,33 @@ fun TubeMusicScreen(
                             } else {
                                 shelves
                             }
-                        val moodsAfterIndex = displayShelves.indexOfFirst {
-                            it.title.equals("Trending", true) ||
-                                it.title.equals("Charts", true)
-                        }.let { if (it >= 0) it else displayShelves.lastIndex }
+                        // Flow cold anchors: the whole CHARTS
+                        // block (Trending, Charts in <country>,
+                        // Top artists) stands first, Moods after
+                        // it -- never split by the Moods shelf.
+                        val chartBlockLastIndex =
+                            if (chartBlock.isNotEmpty() &&
+                                pickedChip == null
+                            ) {
+                                chartBlock.lastIndex
+                            } else {
+                                -1
+                            }
+                        val moodsAfterIndex =
+                            if (chartBlockLastIndex >= 0) {
+                                chartBlockLastIndex
+                            } else {
+                                displayShelves.indexOfFirst {
+                                    it.title.equals("Trending", true) ||
+                                        it.title.equals("Charts", true)
+                                }.let {
+                                    if (it >= 0) {
+                                        it
+                                    } else {
+                                        displayShelves.lastIndex
+                                    }
+                                }
+                            }
                         displayShelves.forEachIndexed { shelfIndex, shelf ->
                             item {
                                 TubeMusicSectionHeaderWithSeeAll(
