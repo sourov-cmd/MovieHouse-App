@@ -457,53 +457,58 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
     # Wellbeing/Security searches ran on Home/door. Before each page,
     # prove we are on the settings index; re-enter if we are not.
     ensure_settings_index() {
-      dump 01e7b-settings-index-check
-      if grep -q 'text="Search settings' shots/01e7b-settings-index-check.xml 2>/dev/null; then
-        return 0
-      fi
-      echo "tour: not on settings index, re-entering Settings"
-      tap_text "Settings" || true
-      sleep 3
+      local i
+      for i in 1 2 3; do
+        dump 01e7b-settings-index-check
+        if grep -q 'text="Search settings' shots/01e7b-settings-index-check.xml 2>/dev/null; then
+          return 0
+        fi
+        echo "tour: not on settings index (try $i), re-entering"
+        if grep -q 'text="Choose your world"' shots/01e7b-settings-index-check.xml 2>/dev/null; then
+          tap_tile_above "MH Tube" || true
+          sleep 4
+        fi
+        tap_text "Settings" || true
+        sleep 3
+      done
       dump 01e7b-settings-index-check
       grep -q 'text="Search settings' shots/01e7b-settings-index-check.xml 2>/dev/null
     }
+    # $1 row label, $2 shot name, $3 page title that must be in the dump
+    # before the shot counts (fa626ac3 photographed Home/door instead).
     open_settings_page() {
-      local label="$1" name="$2" i
-      ensure_settings_index || echo "tour: settings index not regained before $label"
-      for i in 1 2 3 4 5 6 7 8 9 10; do
-        if tap_text "$label"; then
-          sleep 2
-          dump "$name"
-          # A half-visible row at the fold can swallow the tap and leave
-          # us on the index (its search pill gives it away): scroll on
-          # instead of photographing the index and Backing out of it.
-          if grep -q 'text="Search settings' "shots/$name.xml" 2>/dev/null; then
-            echo "tour: $label tap left us on the index, scrolling on"
-          else
-            # Page may open at a retained scroll offset (e867e756
-            # Playback/Network shots start mid-page): go to top first.
-            adb shell input swipe 540 800 540 1800 400; sleep 1
-            adb shell input swipe 540 800 540 1800 400; sleep 1
-            shot "$name"; dump "$name"
-            adb shell input keyevent 4
+      local label="$1" name="$2" title="$3" attempt i
+      for attempt in 1 2 3; do
+        ensure_settings_index || echo "tour: settings index not regained before $label (attempt $attempt)"
+        for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+          if tap_text "$label"; then
             sleep 2
-            ensure_settings_index || echo "tour: index not regained after $label"
-            echo "tour: settings page $label photographed ($name)"
-            return 0
+            dump "$name"
+            if grep -q "text=\"$title\"" "shots/$name.xml" 2>/dev/null; then
+              adb shell input swipe 540 800 540 1800 400; sleep 1
+              adb shell input swipe 540 800 540 1800 400; sleep 1
+              shot "$name"; dump "$name"
+              adb shell input keyevent 4
+              sleep 2
+              echo "tour: settings page $label photographed ($name, attempt $attempt)"
+              return 0
+            fi
+            echo "tour: $label tap did not land on $title, retrying"
+            break
           fi
-        fi
-        adb shell input swipe 540 1800 540 800 400
-        sleep 1
+          adb shell input swipe 540 1600 540 900 400
+          sleep 1
+        done
       done
-      echo "tour: settings page $label NOT reached after scrolling"
+      echo "tour: settings page $label NOT reached"
       shot "$name"; dump "$name"
       return 1
     }
-    open_settings_page "Playback" 01e8-mhtube-settings-playback || true
-    open_settings_page "Backup" 01e9-mhtube-settings-backup || true
-    open_settings_page "Network" 01ea-mhtube-settings-network || true
-    open_settings_page "Wellbeing" 01eb-mhtube-settings-wellbeing || true
-    open_settings_page "Security" 01ec-mhtube-settings-security || true
+    open_settings_page "Playback" 01e8-mhtube-settings-playback "Playback &amp; quality" || true
+    open_settings_page "Backup" 01e9-mhtube-settings-backup "Backup &amp; restore" || true
+    open_settings_page "Network" 01ea-mhtube-settings-network "Network" || true
+    open_settings_page "Wellbeing" 01eb-mhtube-settings-wellbeing "Wellbeing" || true
+    open_settings_page "Security" 01ec-mhtube-settings-security "Security" || true
   fi
   # Back until the door itself is in the dump (Settings index -> shell
   # Home -> door), at most four, so the Profiles shots below can run.
