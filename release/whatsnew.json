@@ -11,6 +11,39 @@
  },
  "releases": [
   {
+   "versionCode": 96,
+   "versionName": "1.2.74",
+   "date": "2026-12-23",
+   "highlights": [
+    {
+     "title": "Your space, your profiles",
+     "body": "MovieHouse and MH Tube open from one place, with profiles that keep each person's watching separate."
+    },
+    {
+     "title": "MH Tube",
+     "body": "Watch videos, Shorts and music in a familiar layout, with search, subscriptions, playlists and background play."
+    },
+    {
+     "title": "Smoother playback",
+     "body": "Films and series keep playing through the strongest available path, with quality and language choices honoured."
+    }
+   ],
+   "highlightsBn": [
+    {
+     "title": "আপনার জায়গা, আপনার profile",
+     "body": "MovieHouse আর MH Tube এক জায়গা থেকে খোলে, আর profile অনুযায়ী প্রত্যেকের দেখা আলাদা থাকে।"
+    },
+    {
+     "title": "MH Tube",
+     "body": "চেনা সাজে video, Shorts আর music দেখুন, search, subscriptions, playlists আর background playসহ।"
+    },
+    {
+     "title": "মসৃণ playback",
+     "body": "সিনেমা আর series সবচেয়ে শক্তিশালী পথ দিয়ে চলতে থাকে, quality আর ভাষার পছন্দ ঠিকমতো মানা হয়।"
+    }
+   ]
+  },
+  {
    "versionCode": 95,
    "versionName": "1.2.73",
    "date": "2026-12-15",
