@@ -2940,6 +2940,44 @@ fun TubeWatchScreen(
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
+            if (failed || playError) {
+                // Flow: the failed player stands on the video's own
+                // poster, dimmed, with the short wall message in
+                // the middle -- never a bare black box.
+                val failedPoster = playback?.thumbnailUrl
+                    ?.takeIf { it.isNotBlank() }
+                    ?: ("https://i.ytimg.com/vi/" + videoId +
+                        "/hqdefault.jpg")
+                AsyncImage(
+                    model = failedPoster,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().alpha(0.55f),
+                )
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.35f)),
+                )
+                if (failed && !playError) {
+                    Text(
+                        text = when (failBlock) {
+                            "NETWORK_WALL" ->
+                                "YouTube is blocking this network"
+                            "BOT_WALL" ->
+                                "YouTube wants to confirm you're not a bot"
+                            else -> "This video could not be played"
+                        },
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 32.dp)
+                            .padding(top = 72.dp),
+                    )
+                }
+            }
             if (buffering && !playError) {
                 CircularProgressIndicator(
                     color = Color.White,
