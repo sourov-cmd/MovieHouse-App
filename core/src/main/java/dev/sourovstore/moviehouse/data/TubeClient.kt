@@ -922,15 +922,26 @@ object TubeClient {
         // alone (Flow): no wall re-roll, no direct winner
         // quietly replacing it. The caller falls back to
         // the demotion ladder when this returns no session.
+        TubeDiagnostics.record(
+            "player ladder videoId=$videoId forceSabr=$forceSabr " +
+                "playable=${first != null && isPlayable(first)} " +
+                "reasons=${reasons.joinToString(" | ")}",
+        )
         if (forceSabr) return first
         if (first != null && isPlayable(first)) return first
         if (!wallExplains(reasons)) return first
         if (!rerollAfterPlayerWall(generation)) return first
         val retryReasons = mutableListOf<String>()
-        return walkPlayerLadder(
+        val retry = walkPlayerLadder(
             videoId, includeWebClients, skipIdentities,
             retryReasons,
-        ) ?: first
+        )
+        TubeDiagnostics.record(
+            "player ladder retry videoId=$videoId " +
+                "playable=${retry != null && isPlayable(retry)} " +
+                "reasons=${retryReasons.joinToString(" | ")}",
+        )
+        return retry ?: first
     }
 
     /**
