@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.ui.detail.ComingSoonTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:28.410Z" hostname="runnervmee2he" time="0.003">
+  <properties/>
+  <testcase name="something that is not a date is never turned into one" classname="dev.sourovstore.moviehouse.ui.detail.ComingSoonTest" time="0.001"/>
+  <testcase name="nobody having asked yet says nothing, rather than saying zero" classname="dev.sourovstore.moviehouse.ui.detail.ComingSoonTest" time="0.0"/>
+  <testcase name="one person is one person, and two are people" classname="dev.sourovstore.moviehouse.ui.detail.ComingSoonTest" time="0.0"/>
+  <testcase name="their own date is written the way a person reads it" classname="dev.sourovstore.moviehouse.ui.detail.ComingSoonTest" time="0.002"/>
+  <testcase name="a date they did not publish draws nothing at all" classname="dev.sourovstore.moviehouse.ui.detail.ComingSoonTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

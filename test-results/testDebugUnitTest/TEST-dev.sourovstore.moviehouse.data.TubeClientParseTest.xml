@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeClientParseTest" tests="56" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:08.333Z" hostname="runnervmee2he" time="1.191">
+  <properties/>
+  <testcase name="browse continuation parses the next page of a grid" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.076"/>
+  <testcase name="comments parse threads, skip the broken one, and keep replies apart" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.024"/>
+  <testcase name="watch next parses the like count, comment count and comments token" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.039"/>
+  <testcase name="chat replay parses offsets, its token and the seek token" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.027"/>
+  <testcase name="community posts parse an image post, a poll post and a shared video with the continuation token" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.045"/>
+  <testcase name="playlist continuation parses the next page of a playlist" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.02"/>
+  <testcase name="video lockup view model parses with its channel avatar" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.021"/>
+  <testcase name="explore collects community posts from the selected tab only" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.017"/>
+  <testcase name="watch next parses related videos and the continuation token" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.015"/>
+  <testcase name="music artist parses header, songs, albums and the continuation token" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.018"/>
+  <testcase name="music radio parses the panel songs and the next token" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.016"/>
+  <testcase name="music search continuation parses a shelf page of songs" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.015"/>
+  <testcase name="watch next reads the older like button shape too" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.015"/>
+  <testcase name="channel search continuation reads the append action shape" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.015"/>
+  <testcase name="music home keeps a shelf of albums playlists and artists alone" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.02"/>
+  <testcase name="player answers that cannot play come back null" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.02"/>
+  <testcase name="home feed parses video rows, live badges and the continuation token" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.03"/>
+  <testcase name="explore reads bare-string tab titles" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.019"/>
+  <testcase name="music home skips a song without an id, not fatal" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.018"/>
+  <testcase name="music shelf continuation parses the next songs and token" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.016"/>
+  <testcase name="search reads the spelling correction both ways" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.018"/>
+  <testcase name="music search parses songs albums artists and the token" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.021"/>
+  <testcase name="home feed parses a Shorts shelf of reel items" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.016"/>
+  <testcase name="reel chain parses entries, drops ads and reads the bare token" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.018"/>
+  <testcase name="a row without an id and an unknown renderer are skipped, not fatal" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.023"/>
+  <testcase name="watch next parses the attributed description and its video span" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.025"/>
+  <testcase name="explore keeps the channel trailer as its own title-less shelf" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.034"/>
+  <testcase name="musicDuetRowJoinsArtistsAndNeverShowsTheJoiningMark" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.026"/>
+  <testcase name="music browse parses a mood page grouped by kind" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.021"/>
+  <testcase name="player keeps the SABR session a web answer carries" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.043"/>
+  <testcase name="channel shorts reads the shorts tab grid, not the videos tab" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.022"/>
+  <testcase name="watch next keeps playlists and the Shorts shelf as collections in place" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.02"/>
+  <testcase name="single post page parses the one post and no continuation token" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.016"/>
+  <testcase name="search parses a video, a channel and a playlist" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.015"/>
+  <testcase name="search folds the latest strip into the channel and keeps other strips" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.024"/>
+  <testcase name="watch next parses the live chat seed and replay flag" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.021"/>
+  <testcase name="shorts lockup view model parses from its overlay" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.015"/>
+  <testcase name="music album parses detail header, songs and the continuation token" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.015"/>
+  <testcase name="live chat parses text, paid and membership lines and the next token" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.016"/>
+  <testcase name="explore without a selected tab or title reads the first tab" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.017"/>
+  <testcase name="explore parses title, sub-tabs and the selected tab's rows" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.016"/>
+  <testcase name="explore keeps shelves with their see-all doors, selected tab only" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.018"/>
+  <testcase name="comment replies parse as threads one level down with their own page token" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.015"/>
+  <testcase name="reel chain reads the wrapped token and skips repeats and id-less entries" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.016"/>
+  <testcase name="player parses the live manifest and live-now truth" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.017"/>
+  <testcase name="channel search with no rows is an empty feed, and no tabs is null" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.018"/>
+  <testcase name="channel parses header, videos and the continuation token" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.016"/>
+  <testcase name="explore reads a channel destination whose tab carries no title" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.014"/>
+  <testcase name="music charts parse as a music home of song shelves" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.016"/>
+  <testcase name="playlist parses header, videos and the continuation token" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.014"/>
+  <testcase name="music home parses carousel and list shelves with songs" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.015"/>
+  <testcase name="timed comments parse the sync entity order and times" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.014"/>
+  <testcase name="channel search reads the selected search tab, not the videos tab" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.033"/>
+  <testcase name="comments join the entity payload shape by key" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.019"/>
+  <testcase name="music moods parses categories buttons stripes and endpoints" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.017"/>
+  <testcase name="player parses formats, adaptive formats and ciphered streams" classname="dev.sourovstore.moviehouse.data.TubeClientParseTest" time="0.018"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

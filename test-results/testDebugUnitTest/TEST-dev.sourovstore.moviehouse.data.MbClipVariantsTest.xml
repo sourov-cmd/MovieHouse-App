@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MbClipVariantsTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:04.275Z" hostname="runnervmee2he" time="0.109">
+  <properties/>
+  <testcase name="no list means no rungs, quietly" classname="dev.sourovstore.moviehouse.data.MbClipVariantsTest" time="0.038"/>
+  <testcase name="every published rung is kept, best first, whatever order they arrive in" classname="dev.sourovstore.moviehouse.data.MbClipVariantsTest" time="0.036"/>
+  <testcase name="a rung without an address is not a rung" classname="dev.sourovstore.moviehouse.data.MbClipVariantsTest" time="0.035"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

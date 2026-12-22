@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MbHomeV4Test" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:05.012Z" hostname="runnervmee2he" time="0.29">
+  <properties/>
+  <testcase name="the older home is hidden only when the recipe says so" classname="dev.sourovstore.moviehouse.data.MbHomeV4Test" time="0.039"/>
+  <testcase name="the edition asked for outranks every other edition" classname="dev.sourovstore.moviehouse.data.MbHomeV4Test" time="0.036"/>
+  <testcase name="a rail that names no tab still parses, it simply has none" classname="dev.sourovstore.moviehouse.data.MbHomeV4Test" time="0.03"/>
+  <testcase name="rails carry classify sort and tab" classname="dev.sourovstore.moviehouse.data.MbHomeV4Test" time="0.026"/>
+  <testcase name="poster names are off unless asked for" classname="dev.sourovstore.moviehouse.data.MbHomeV4Test" time="0.024"/>
+  <testcase name="clips lean to what was watched, and nothing is dropped" classname="dev.sourovstore.moviehouse.data.MbHomeV4Test" time="0.026"/>
+  <testcase name="no tabs means one plain home page" classname="dev.sourovstore.moviehouse.data.MbHomeV4Test" time="0.024"/>
+  <testcase name="tabs are read in the recipe's own order" classname="dev.sourovstore.moviehouse.data.MbHomeV4Test" time="0.028"/>
+  <testcase name="coming soon travels from their row to the card" classname="dev.sourovstore.moviehouse.data.MbHomeV4Test" time="0.028"/>
+  <testcase name="the edition asked for is read off the name" classname="dev.sourovstore.moviehouse.data.MbHomeV4Test" time="0.029"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

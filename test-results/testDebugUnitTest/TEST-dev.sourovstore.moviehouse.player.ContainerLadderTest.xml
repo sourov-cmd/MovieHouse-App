@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.ContainerLadderTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:19.846Z" hostname="runnervmee2he" time="0.001">
+  <properties/>
+  <testcase name="containerFailuresAreToldApartFromDeadServers" classname="dev.sourovstore.moviehouse.player.ContainerLadderTest" time="0.0"/>
+  <testcase name="everyRealWorldUrlIsGivenItsContainer" classname="dev.sourovstore.moviehouse.player.ContainerLadderTest" time="0.0"/>
+  <testcase name="theLadderAlwaysHasSomewhereLeftToGo" classname="dev.sourovstore.moviehouse.player.ContainerLadderTest" time="0.0"/>
+  <testcase name="theSourcesOwnHeadersSurviveAndItsUserAgentIsNotOverridden" classname="dev.sourovstore.moviehouse.player.ContainerLadderTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

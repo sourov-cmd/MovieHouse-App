@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeHiddenStoreTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:11.169Z" hostname="runnervmee2he" time="0.19">
+  <properties/>
+  <testcase name="home and search rows drop hidden videos and channels, playlists stand" classname="dev.sourovstore.moviehouse.data.TubeHiddenStoreTest" time="0.02"/>
+  <testcase name="clear forgets every hide" classname="dev.sourovstore.moviehouse.data.TubeHiddenStoreTest" time="0.019"/>
+  <testcase name="hiding the same short twice keeps one entry" classname="dev.sourovstore.moviehouse.data.TubeHiddenStoreTest" time="0.021"/>
+  <testcase name="hides survive a re-init with the channel name kept" classname="dev.sourovstore.moviehouse.data.TubeHiddenStoreTest" time="0.027"/>
+  <testcase name="undo forgets one hide and leaves the rest" classname="dev.sourovstore.moviehouse.data.TubeHiddenStoreTest" time="0.022"/>
+  <testcase name="a hidden channel hides its shorts, not others" classname="dev.sourovstore.moviehouse.data.TubeHiddenStoreTest" time="0.018"/>
+  <testcase name="nothing hidden by default, a hidden short is hidden" classname="dev.sourovstore.moviehouse.data.TubeHiddenStoreTest" time="0.04"/>
+  <testcase name="related rows and chart songs drop hidden videos and channels" classname="dev.sourovstore.moviehouse.data.TubeHiddenStoreTest" time="0.021"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

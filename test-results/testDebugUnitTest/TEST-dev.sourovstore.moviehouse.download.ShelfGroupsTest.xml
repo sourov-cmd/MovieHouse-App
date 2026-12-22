@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.download.ShelfGroupsTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:16.421Z" hostname="runnervmee2he" time="0.003">
+  <properties/>
+  <testcase name="twoShowsTwoFoldersAndNothingLost" classname="dev.sourovstore.moviehouse.download.ShelfGroupsTest" time="0.003"/>
+  <testcase name="aSingleEpisodeStaysARow" classname="dev.sourovstore.moviehouse.download.ShelfGroupsTest" time="0.0"/>
+  <testcase name="headings" classname="dev.sourovstore.moviehouse.download.ShelfGroupsTest" time="0.0"/>
+  <testcase name="movieBoxIdWinsOverAPlaceholderTmdbId" classname="dev.sourovstore.moviehouse.download.ShelfGroupsTest" time="0.0"/>
+  <testcase name="episodesOfOneShowBecomeOneFolderInEpisodeOrder" classname="dev.sourovstore.moviehouse.download.ShelfGroupsTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

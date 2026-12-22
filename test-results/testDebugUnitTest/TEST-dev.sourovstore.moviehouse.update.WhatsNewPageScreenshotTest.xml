@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.update.WhatsNewPageScreenshotTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:50:45.068Z" hostname="runnervmee2he" time="0.579">
+  <properties/>
+  <testcase name="support row" classname="dev.sourovstore.moviehouse.update.WhatsNewPageScreenshotTest" time="0.208"/>
+  <testcase name="update page with no network" classname="dev.sourovstore.moviehouse.update.WhatsNewPageScreenshotTest" time="0.192"/>
+  <testcase name="update page, as a v4 phone sees it" classname="dev.sourovstore.moviehouse.update.WhatsNewPageScreenshotTest" time="0.179"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

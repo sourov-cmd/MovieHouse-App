@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeNoteStoreTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:11.597Z" hostname="runnervmee2he" time="0.166">
+  <properties/>
+  <testcase name="newest edit leads the list" classname="dev.sourovstore.moviehouse.data.TubeNoteStoreTest" time="0.025"/>
+  <testcase name="re-saving keeps the stored subject when none is given" classname="dev.sourovstore.moviehouse.data.TubeNoteStoreTest" time="0.027"/>
+  <testcase name="delete removes one note and clear empties the list" classname="dev.sourovstore.moviehouse.data.TubeNoteStoreTest" time="0.03"/>
+  <testcase name="blank text deletes the note" classname="dev.sourovstore.moviehouse.data.TubeNoteStoreTest" time="0.028"/>
+  <testcase name="a video and a channel with the same id hold separate notes" classname="dev.sourovstore.moviehouse.data.TubeNoteStoreTest" time="0.027"/>
+  <testcase name="save then read returns the note with its subject" classname="dev.sourovstore.moviehouse.data.TubeNoteStoreTest" time="0.027"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

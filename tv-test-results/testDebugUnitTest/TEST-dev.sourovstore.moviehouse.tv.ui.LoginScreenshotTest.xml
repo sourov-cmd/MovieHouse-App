@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.tv.ui.LoginScreenshotTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:45:32.910Z" hostname="runnervmee2he" time="15.651">
+  <properties/>
+  <testcase name="smallWide" classname="dev.sourovstore.moviehouse.tv.ui.LoginScreenshotTest" time="14.593"/>
+  <testcase name="fullHd" classname="dev.sourovstore.moviehouse.tv.ui.LoginScreenshotTest" time="0.729"/>
+  <testcase name="denseBox" classname="dev.sourovstore.moviehouse.tv.ui.LoginScreenshotTest" time="0.328"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

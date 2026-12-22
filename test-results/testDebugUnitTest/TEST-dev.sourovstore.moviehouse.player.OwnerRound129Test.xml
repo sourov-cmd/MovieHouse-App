@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.OwnerRound129Test" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:22.298Z" hostname="runnervmee2he" time="0.233">
+  <properties/>
+  <testcase name="a served recipe may add to the shipped one but never remove from it" classname="dev.sourovstore.moviehouse.player.OwnerRound129Test" time="0.021"/>
+  <testcase name="a gateway answer that already carries the tab is the one that stands" classname="dev.sourovstore.moviehouse.player.OwnerRound129Test" time="0.025"/>
+  <testcase name="the trim still keeps all eight of his shelves and never invents one" classname="dev.sourovstore.moviehouse.player.OwnerRound129Test" time="0.024"/>
+  <testcase name="a page under the floating window starts nothing of its own" classname="dev.sourovstore.moviehouse.player.OwnerRound129Test" time="0.03"/>
+  <testcase name="every other tab is untouched by that rule" classname="dev.sourovstore.moviehouse.player.OwnerRound129Test" time="0.021"/>
+  <testcase name="on home only a named shelf draws as a row of shorts" classname="dev.sourovstore.moviehouse.player.OwnerRound129Test" time="0.021"/>
+  <testcase name="with nothing in the floating window every page starts as it always did" classname="dev.sourovstore.moviehouse.player.OwnerRound129Test" time="0.021"/>
+  <testcase name="an answer that arrives without the lists is left exactly as it is" classname="dev.sourovstore.moviehouse.player.OwnerRound129Test" time="0.021"/>
+  <testcase name="a page that owns the live film still starts normally" classname="dev.sourovstore.moviehouse.player.OwnerRound129Test" time="0.047"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

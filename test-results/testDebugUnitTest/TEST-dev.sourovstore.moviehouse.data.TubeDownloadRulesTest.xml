@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeDownloadRulesTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:11.062Z" hostname="runnervmee2he" time="0.002">
+  <properties/>
+  <testcase name="a refresh falls back to the same height, never another quality" classname="dev.sourovstore.moviehouse.data.TubeDownloadRulesTest" time="0.001"/>
+  <testcase name="a refresh carries on with the same itag" classname="dev.sourovstore.moviehouse.data.TubeDownloadRulesTest" time="0.0"/>
+  <testcase name="the id names the video and the quality" classname="dev.sourovstore.moviehouse.data.TubeDownloadRulesTest" time="0.0"/>
+  <testcase name="another mode's id is not a Tube download" classname="dev.sourovstore.moviehouse.data.TubeDownloadRulesTest" time="0.0"/>
+  <testcase name="the companion sound id names its video and track" classname="dev.sourovstore.moviehouse.data.TubeDownloadRulesTest" time="0.0"/>
+  <testcase name="an audio-only refresh carries on with its own track" classname="dev.sourovstore.moviehouse.data.TubeDownloadRulesTest" time="0.0"/>
+  <testcase name="an adaptive picture refreshes with its own itag, never a substitute" classname="dev.sourovstore.moviehouse.data.TubeDownloadRulesTest" time="0.001"/>
+  <testcase name="the size estimate is the stream's own arithmetic" classname="dev.sourovstore.moviehouse.data.TubeDownloadRulesTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

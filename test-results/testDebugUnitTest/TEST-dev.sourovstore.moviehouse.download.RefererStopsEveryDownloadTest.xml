@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.download.RefererStopsEveryDownloadTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:16.200Z" hostname="runnervmee2he" time="0.08">
+  <properties/>
+  <testcase name="the cookie a DASH manifest and its segments are checked against still travels" classname="dev.sourovstore.moviehouse.download.RefererStopsEveryDownloadTest" time="0.018"/>
+  <testcase name="a registry already poisoned by an older build is read back clean" classname="dev.sourovstore.moviehouse.download.RefererStopsEveryDownloadTest" time="0.018"/>
+  <testcase name="a referer is never registered for the CDN that answers 429 to one" classname="dev.sourovstore.moviehouse.download.RefererStopsEveryDownloadTest" time="0.015"/>
+  <testcase name="another CDN keeps the referer it really needs" classname="dev.sourovstore.moviehouse.download.RefererStopsEveryDownloadTest" time="0.014"/>
+  <testcase name="the size probe asks with the same clean headers, or the row would show no size" classname="dev.sourovstore.moviehouse.download.RefererStopsEveryDownloadTest" time="0.015"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

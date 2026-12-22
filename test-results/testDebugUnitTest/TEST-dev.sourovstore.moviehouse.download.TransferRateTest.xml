@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.download.TransferRateTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:16.425Z" hostname="runnervmee2he" time="0.002">
+  <properties/>
+  <testcase name="free space is said the way the rest of the app says sizes" classname="dev.sourovstore.moviehouse.download.TransferRateTest" time="0.001"/>
+  <testcase name="speed is the measured byte delta over the measured time" classname="dev.sourovstore.moviehouse.download.TransferRateTest" time="0.0"/>
+  <testcase name="space is refused only when it really will not fit" classname="dev.sourovstore.moviehouse.download.TransferRateTest" time="0.0"/>
+  <testcase name="no speed and no remainder means no estimate at all" classname="dev.sourovstore.moviehouse.download.TransferRateTest" time="0.0"/>
+  <testcase name="rate is silent rather than printing nearly nothing" classname="dev.sourovstore.moviehouse.download.TransferRateTest" time="0.0"/>
+  <testcase name="a restarted download does not report a negative speed" classname="dev.sourovstore.moviehouse.download.TransferRateTest" time="0.0"/>
+  <testcase name="time left is the bytes still missing at the speed measured" classname="dev.sourovstore.moviehouse.download.TransferRateTest" time="0.0"/>
+  <testcase name="samples taken too close together do not invent a spike" classname="dev.sourovstore.moviehouse.download.TransferRateTest" time="0.0"/>
+  <testcase name="first sample cannot know a speed" classname="dev.sourovstore.moviehouse.download.TransferRateTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

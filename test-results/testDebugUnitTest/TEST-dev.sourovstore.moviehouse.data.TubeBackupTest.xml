@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeBackupTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:08.272Z" hostname="runnervmee2he" time="0.014">
+  <properties/>
+  <testcase name="unknown stores inside the file are dropped" classname="dev.sourovstore.moviehouse.data.TubeBackupTest" time="0.006"/>
+  <testcase name="secret keys are named by their words" classname="dev.sourovstore.moviehouse.data.TubeBackupTest" time="0.0"/>
+  <testcase name="engine and music files hold only their own stores" classname="dev.sourovstore.moviehouse.data.TubeBackupTest" time="0.003"/>
+  <testcase name="secrets never enter the file and never restore" classname="dev.sourovstore.moviehouse.data.TubeBackupTest" time="0.0"/>
+  <testcase name="another app or version is refused" classname="dev.sourovstore.moviehouse.data.TubeBackupTest" time="0.001"/>
+  <testcase name="every value type survives the round trip" classname="dev.sourovstore.moviehouse.data.TubeBackupTest" time="0.0"/>
+  <testcase name="master zip round trips every leg" classname="dev.sourovstore.moviehouse.data.TubeBackupTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

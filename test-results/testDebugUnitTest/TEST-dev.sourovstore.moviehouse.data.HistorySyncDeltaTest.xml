@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.HistorySyncDeltaTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:03.843Z" hostname="runnervmee2he" time="0.02">
+  <properties/>
+  <testcase name="the pushed list survives a round trip and belongs to one account" classname="dev.sourovstore.moviehouse.data.HistorySyncDeltaTest" time="0.014"/>
+  <testcase name="episodes of one show are separate rows" classname="dev.sourovstore.moviehouse.data.HistorySyncDeltaTest" time="0.0"/>
+  <testcase name="an unchanged history sends nothing at all" classname="dev.sourovstore.moviehouse.data.HistorySyncDeltaTest" time="0.004"/>
+  <testcase name="nothing pushed yet means everything goes, newest first, capped" classname="dev.sourovstore.moviehouse.data.HistorySyncDeltaTest" time="0.001"/>
+  <testcase name="a new position with the same updated still goes" classname="dev.sourovstore.moviehouse.data.HistorySyncDeltaTest" time="0.0"/>
+  <testcase name="a changed duration goes too, because the other phone needs it" classname="dev.sourovstore.moviehouse.data.HistorySyncDeltaTest" time="0.001"/>
+  <testcase name="a newer updated goes, and only that row" classname="dev.sourovstore.moviehouse.data.HistorySyncDeltaTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

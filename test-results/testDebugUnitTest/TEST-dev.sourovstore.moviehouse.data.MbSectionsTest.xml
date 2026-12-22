@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MbSectionsTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:05.724Z" hostname="runnervmee2he" time="0.001">
+  <properties/>
+  <testcase name="an hls folder is an empty shelf and is refused" classname="dev.sourovstore.moviehouse.data.MbSectionsTest" time="0.0"/>
+  <testcase name="a dash folder is playable" classname="dev.sourovstore.moviehouse.data.MbSectionsTest" time="0.0"/>
+  <testcase name="section 4 is audiobooks, not film" classname="dev.sourovstore.moviehouse.data.MbSectionsTest" time="0.0"/>
+  <testcase name="no folder at all is refused" classname="dev.sourovstore.moviehouse.data.MbSectionsTest" time="0.0"/>
+  <testcase name="an audiobook may not answer for the film of the same name" classname="dev.sourovstore.moviehouse.data.MbSectionsTest" time="0.001"/>
+  <testcase name="only films and series are feature kinds" classname="dev.sourovstore.moviehouse.data.MbSectionsTest" time="0.0"/>
+  <testcase name="the real film is still accepted" classname="dev.sourovstore.moviehouse.data.MbSectionsTest" time="0.0"/>
+  <testcase name="clip sections are clips" classname="dev.sourovstore.moviehouse.data.MbSectionsTest" time="0.0"/>
+  <testcase name="playability does not override identity" classname="dev.sourovstore.moviehouse.data.MbSectionsTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeSyncMergeTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:12.483Z" hostname="runnervmee2he" time="0.34">
+  <properties/>
+  <testcase name="recognition history merge keeps the newer row and fills blanks" classname="dev.sourovstore.moviehouse.data.TubeSyncMergeTest" time="0.047"/>
+  <testcase name="hides merge adds new ones and fills a blank channel name" classname="dev.sourovstore.moviehouse.data.TubeSyncMergeTest" time="0.035"/>
+  <testcase name="saved collections merge by kind and id and fill blanks" classname="dev.sourovstore.moviehouse.data.TubeSyncMergeTest" time="0.026"/>
+  <testcase name="reactions merge adds new marks and never overwrites a held mark" classname="dev.sourovstore.moviehouse.data.TubeSyncMergeTest" time="0.026"/>
+  <testcase name="likes merge adds new ones and fills a blank title or poster" classname="dev.sourovstore.moviehouse.data.TubeSyncMergeTest" time="0.023"/>
+  <testcase name="sessions merge adds unseen sessions and never duplicates" classname="dev.sourovstore.moviehouse.data.TubeSyncMergeTest" time="0.024"/>
+  <testcase name="playlist lists merge by id and a colliding name becomes a copy" classname="dev.sourovstore.moviehouse.data.TubeSyncMergeTest" time="0.023"/>
+  <testcase name="history merge adds new videos and keeps the newer watched time" classname="dev.sourovstore.moviehouse.data.TubeSyncMergeTest" time="0.027"/>
+  <testcase name="playlist items merge into their lists and orphans are dropped" classname="dev.sourovstore.moviehouse.data.TubeSyncMergeTest" time="0.024"/>
+  <testcase name="follows merge adds new ones and fills a blank name, never overwrites" classname="dev.sourovstore.moviehouse.data.TubeSyncMergeTest" time="0.022"/>
+  <testcase name="recent searches merge keeps this device first and appends new ones" classname="dev.sourovstore.moviehouse.data.TubeSyncMergeTest" time="0.019"/>
+  <testcase name="notes merge keeps the newer edit per target" classname="dev.sourovstore.moviehouse.data.TubeSyncMergeTest" time="0.02"/>
+  <testcase name="liked songs merge keeps the newer stamp and fills blanks" classname="dev.sourovstore.moviehouse.data.TubeSyncMergeTest" time="0.022"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

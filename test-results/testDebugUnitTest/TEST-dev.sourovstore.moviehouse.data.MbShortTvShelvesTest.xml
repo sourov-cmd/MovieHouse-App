@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MbShortTvShelvesTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:05.741Z" hostname="runnervmee2he" time="0.084">
+  <properties/>
+  <testcase name="a play list row pages by the id in its own deeplink" classname="dev.sourovstore.moviehouse.data.MbShortTvShelvesTest" time="0.029"/>
+  <testcase name="every play list row is read, the banner is not" classname="dev.sourovstore.moviehouse.data.MbShortTvShelvesTest" time="0.027"/>
+  <testcase name="a play list row's own rows keep their short type" classname="dev.sourovstore.moviehouse.data.MbShortTvShelvesTest" time="0.027"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

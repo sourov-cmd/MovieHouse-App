@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.ui.downloads.SheetDockTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:28.884Z" hostname="runnervmee2he" time="0.0">
+  <properties/>
+  <testcase name="a screen shorter than the minimum sheet never produces a negative offset" classname="dev.sourovstore.moviehouse.ui.downloads.SheetDockTest" time="0.0"/>
+  <testcase name="a wide short screen keeps a usable sheet instead of a sliver" classname="dev.sourovstore.moviehouse.ui.downloads.SheetDockTest" time="0.0"/>
+  <testcase name="the sheet starts exactly where a 16 by 9 player ends" classname="dev.sourovstore.moviehouse.ui.downloads.SheetDockTest" time="0.0"/>
+  <testcase name="a measured player bottom is used as it is, and clamped the same way" classname="dev.sourovstore.moviehouse.ui.downloads.SheetDockTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

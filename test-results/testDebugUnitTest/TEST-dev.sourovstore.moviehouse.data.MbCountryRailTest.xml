@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MbCountryRailTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:04.396Z" hostname="runnervmee2he" time="0.34">
+  <properties/>
+  <testcase name="a blank country is left out entirely, never sent empty" classname="dev.sourovstore.moviehouse.data.MbCountryRailTest" time="0.048"/>
+  <testcase name="country is sent as country, not countryName" classname="dev.sourovstore.moviehouse.data.MbCountryRailTest" time="0.035"/>
+  <testcase name="country and genre can be asked for together" classname="dev.sourovstore.moviehouse.data.MbCountryRailTest" time="0.033"/>
+  <testcase name="the name shown is ours and never names the library" classname="dev.sourovstore.moviehouse.data.MbCountryRailTest" time="0.09"/>
+  <testcase name="the recipe carries country through to the rail" classname="dev.sourovstore.moviehouse.data.MbCountryRailTest" time="0.029"/>
+  <testcase name="paging and page size are still clamped with a country set" classname="dev.sourovstore.moviehouse.data.MbCountryRailTest" time="0.053"/>
+  <testcase name="a rail with no country set is the whole catalogue, not a broken filter" classname="dev.sourovstore.moviehouse.data.MbCountryRailTest" time="0.051"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeMusicSaveStoreTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:11.420Z" hostname="runnervmee2he" time="0.15">
+  <properties/>
+  <testcase name="liking again unlikes, newest stands first, a blank id likes nothing" classname="dev.sourovstore.moviehouse.data.TubeMusicSaveStoreTest" time="0.04"/>
+  <testcase name="collections survive a re-init, clear forgets both lists" classname="dev.sourovstore.moviehouse.data.TubeMusicSaveStoreTest" time="0.033"/>
+  <testcase name="nothing liked or saved by default, a liked song is liked" classname="dev.sourovstore.moviehouse.data.TubeMusicSaveStoreTest" time="0.025"/>
+  <testcase name="liked songs survive a re-init whole, in order" classname="dev.sourovstore.moviehouse.data.TubeMusicSaveStoreTest" time="0.025"/>
+  <testcase name="a saved album and playlist stand apart, saving again unsaves" classname="dev.sourovstore.moviehouse.data.TubeMusicSaveStoreTest" time="0.027"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.OwnerRound1210Test" tests="16" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:21.530Z" hostname="runnervmee2he" time="0.334">
+  <properties/>
+  <testcase name="the ladder is read by height, not by the order it arrived in" classname="dev.sourovstore.moviehouse.player.OwnerRound1210Test" time="0.035"/>
+  <testcase name="a drag forward from the middle of a film moves forward" classname="dev.sourovstore.moviehouse.player.OwnerRound1210Test" time="0.021"/>
+  <testcase name="a clip published in one file has nowhere to step down to" classname="dev.sourovstore.moviehouse.player.OwnerRound1210Test" time="0.018"/>
+  <testcase name="a stalled clip steps down one rung at a time" classname="dev.sourovstore.moviehouse.player.OwnerRound1210Test" time="0.017"/>
+  <testcase name="titles that carry no short episode read as no shorts" classname="dev.sourovstore.moviehouse.player.OwnerRound1210Test" time="0.018"/>
+  <testcase name="the fifteen minute line still holds" classname="dev.sourovstore.moviehouse.player.OwnerRound1210Test" time="0.025"/>
+  <testcase name="a feed with clips in it has no trouble to report" classname="dev.sourovstore.moviehouse.player.OwnerRound1210Test" time="0.02"/>
+  <testcase name="every trouble the screen can be in has something to read" classname="dev.sourovstore.moviehouse.player.OwnerRound1210Test" time="0.02"/>
+  <testcase name="a poster tap carries the title it shows" classname="dev.sourovstore.moviehouse.player.OwnerRound1210Test" time="0.033"/>
+  <testcase name="a drag from a live position never lands back at the beginning" classname="dev.sourovstore.moviehouse.player.OwnerRound1210Test" time="0.024"/>
+  <testcase name="the widget shows four titles, each once, and only with a picture" classname="dev.sourovstore.moviehouse.player.OwnerRound1210Test" time="0.019"/>
+  <testcase name="a hundred small drags carry the window a hundred steps" classname="dev.sourovstore.moviehouse.player.OwnerRound1210Test" time="0.017"/>
+  <testcase name="anything else a launcher sends is ignored" classname="dev.sourovstore.moviehouse.player.OwnerRound1210Test" time="0.017"/>
+  <testcase name="family mode is named when family mode is what emptied it" classname="dev.sourovstore.moviehouse.player.OwnerRound1210Test" time="0.018"/>
+  <testcase name="the widget's own note survives being written and read" classname="dev.sourovstore.moviehouse.player.OwnerRound1210Test" time="0.016"/>
+  <testcase name="nothing answered is an offline feed, not an empty library" classname="dev.sourovstore.moviehouse.player.OwnerRound1210Test" time="0.015"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.AutoFillTest" tests="23" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:17.050Z" hostname="runnervmee2he" time="0.015">
+  <properties/>
+  <testcase name="ambient bars follow a panned picture" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.002"/>
+  <testcase name="a zero sized surface is ignored" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.001"/>
+  <testcase name="sample height keeps the shape of the surface inside safe limits" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.0"/>
+  <testcase name="samples are merged to the largest picture any frame showed" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.0"/>
+  <testcase name="letterbox on a wide screen grows the picture and nothing is cut off" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.0"/>
+  <testcase name="growth is capped so a mis-read can never blow the picture up" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.0"/>
+  <testcase name="letterbox in a 16 by 9 file on a tall phone grows to the screen width" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.0"/>
+  <testcase name="pillarboxed frame reports only the picture" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.003"/>
+  <testcase name="an off-centre picture is panned back to the middle" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.0"/>
+  <testcase name="a frame with no bars is the whole frame" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.001"/>
+  <testcase name="the picture always covers the screen after the bars are removed" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.002"/>
+  <testcase name="a nearly black frame is not trusted" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.002"/>
+  <testcase name="ambient wash paints only the side bars of a 16-9 film on a wider screen" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.0"/>
+  <testcase name="no samples means no transform" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.0"/>
+  <testcase name="ambient wash paints nothing when the picture covers the stage" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.0"/>
+  <testcase name="luma follows the picture, not the colour" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.0"/>
+  <testcase name="letterboxed frame reports only the picture" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.002"/>
+  <testcase name="an all-black frame is not trusted" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.001"/>
+  <testcase name="a full frame is left exactly where it is" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.0"/>
+  <testcase name="zoom and crop are the viewer's own choice and are never touched" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.0"/>
+  <testcase name="a fade leaving less than half the frame is not trusted" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.001"/>
+  <testcase name="a dark edge on one side never shifts the picture and leaves a gap" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.0"/>
+  <testcase name="ambient wash paints only the top and bottom bars of a wide film" classname="dev.sourovstore.moviehouse.player.AutoFillTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

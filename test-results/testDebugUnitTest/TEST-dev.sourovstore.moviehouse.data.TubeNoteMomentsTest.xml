@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeNoteMomentsTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:11.589Z" hostname="runnervmee2he" time="0.003">
+  <properties/>
+  <testcase name="label stops at the next time on the same line" classname="dev.sourovstore.moviehouse.data.TubeNoteMomentsTest" time="0.002"/>
+  <testcase name="rejects seconds and minutes of sixty and more" classname="dev.sourovstore.moviehouse.data.TubeNoteMomentsTest" time="0.0"/>
+  <testcase name="drops a time past the video end when the length is known" classname="dev.sourovstore.moviehouse.data.TubeNoteMomentsTest" time="0.0"/>
+  <testcase name="timeline dedups and orders earliest first" classname="dev.sourovstore.moviehouse.data.TubeNoteMomentsTest" time="0.0"/>
+  <testcase name="insert at end puts the time on its own line" classname="dev.sourovstore.moviehouse.data.TubeNoteMomentsTest" time="0.001"/>
+  <testcase name="format is minutes-seconds, hours past the hour" classname="dev.sourovstore.moviehouse.data.TubeNoteMomentsTest" time="0.0"/>
+  <testcase name="finds minutes-seconds and hours-minutes-seconds in writing order" classname="dev.sourovstore.moviehouse.data.TubeNoteMomentsTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

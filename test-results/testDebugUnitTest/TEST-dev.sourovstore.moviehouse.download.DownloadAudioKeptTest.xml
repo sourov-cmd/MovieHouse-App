@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.download.DownloadAudioKeptTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:12.961Z" hostname="runnervmee2he" time="0.01">
+  <properties/>
+  <testcase name="a resolver list is never joined to the measured list" classname="dev.sourovstore.moviehouse.download.DownloadAudioKeptTest" time="0.005"/>
+  <testcase name="the merge does not duplicate a server" classname="dev.sourovstore.moviehouse.download.DownloadAudioKeptTest" time="0.0"/>
+  <testcase name="the language key reads what moviebox wrote" classname="dev.sourovstore.moviehouse.download.DownloadAudioKeptTest" time="0.0"/>
+  <testcase name="every server survives the order" classname="dev.sourovstore.moviehouse.download.DownloadAudioKeptTest" time="0.001"/>
+  <testcase name="the edition's own language is the one it lands on" classname="dev.sourovstore.moviehouse.download.DownloadAudioKeptTest" time="0.001"/>
+  <testcase name="the opening entries are a spread of languages" classname="dev.sourovstore.moviehouse.download.DownloadAudioKeptTest" time="0.001"/>
+  <testcase name="an unnamed language does not move the start" classname="dev.sourovstore.moviehouse.download.DownloadAudioKeptTest" time="0.0"/>
+  <testcase name="the measured answers are joined, not chosen between" classname="dev.sourovstore.moviehouse.download.DownloadAudioKeptTest" time="0.001"/>
+  <testcase name="hindi is still reachable on neagley" classname="dev.sourovstore.moviehouse.download.DownloadAudioKeptTest" time="0.0"/>
+  <testcase name="the bridged id is what the sheet asks with" classname="dev.sourovstore.moviehouse.download.DownloadAudioKeptTest" time="0.001"/>
+  <testcase name="a local id is never asked of the catalogue" classname="dev.sourovstore.moviehouse.download.DownloadAudioKeptTest" time="0.0"/>
+  <testcase name="measured servers lead" classname="dev.sourovstore.moviehouse.download.DownloadAudioKeptTest" time="0.0"/>
+  <testcase name="the catalogue's own id passes straight through" classname="dev.sourovstore.moviehouse.download.DownloadAudioKeptTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MbOriginDetailTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:05.566Z" hostname="runnervmee2he" time="0.145">
+  <properties/>
+  <testcase name="a series reports no runtime rather than a wrong one" classname="dev.sourovstore.moviehouse.data.MbOriginDetailTest" time="0.027"/>
+  <testcase name="blank and missing fields come back empty and never as the string null" classname="dev.sourovstore.moviehouse.data.MbOriginDetailTest" time="0.023"/>
+  <testcase name="a film detail carries everything the search row did not" classname="dev.sourovstore.moviehouse.data.MbOriginDetailTest" time="0.023"/>
+  <testcase name="nothing is returned for an answer with no title in it" classname="dev.sourovstore.moviehouse.data.MbOriginDetailTest" time="0.022"/>
+  <testcase name="the origin trailer is never read, because it is the same clip for every title" classname="dev.sourovstore.moviehouse.data.MbOriginDetailTest" time="0.025"/>
+  <testcase name="cast and crew are separated by their own staffType" classname="dev.sourovstore.moviehouse.data.MbOriginDetailTest" time="0.025"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

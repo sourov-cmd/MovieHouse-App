@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.RemoteRemovalTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:08.031Z" hostname="runnervmee2he" time="0.212">
+  <properties/>
+  <testcase name="server removals are read with their time, bad rows skipped" classname="dev.sourovstore.moviehouse.data.RemoteRemovalTest" time="0.031"/>
+  <testcase name="a clear-all elsewhere empties everything older than it" classname="dev.sourovstore.moviehouse.data.RemoteRemovalTest" time="0.024"/>
+  <testcase name="a clear-all on another device arrives as clearedAt" classname="dev.sourovstore.moviehouse.data.RemoteRemovalTest" time="0.023"/>
+  <testcase name="an episode's tombstone leaves the other episodes alone" classname="dev.sourovstore.moviehouse.data.RemoteRemovalTest" time="0.026"/>
+  <testcase name="the local tombstone is released once the server confirms the removal" classname="dev.sourovstore.moviehouse.data.RemoteRemovalTest" time="0.025"/>
+  <testcase name="an answer from the old server has no removals" classname="dev.sourovstore.moviehouse.data.RemoteRemovalTest" time="0.017"/>
+  <testcase name="a tombstone for a row this device never had changes nothing" classname="dev.sourovstore.moviehouse.data.RemoteRemovalTest" time="0.021"/>
+  <testcase name="a row watched again after the removal stays" classname="dev.sourovstore.moviehouse.data.RemoteRemovalTest" time="0.021"/>
+  <testcase name="a row older than its tombstone goes, with its resume position" classname="dev.sourovstore.moviehouse.data.RemoteRemovalTest" time="0.023"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

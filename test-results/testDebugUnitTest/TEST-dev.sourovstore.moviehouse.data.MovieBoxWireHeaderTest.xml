@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MovieBoxWireHeaderTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:07.598Z" hostname="runnervmee2he" time="0.064">
+  <properties/>
+  <testcase name="the call records what answered, so a handset can report it" classname="dev.sourovstore.moviehouse.data.MovieBoxWireHeaderTest" time="0.022"/>
+  <testcase name="a POST carries the same bare content type, never one with a charset" classname="dev.sourovstore.moviehouse.data.MovieBoxWireHeaderTest" time="0.02"/>
+  <testcase name="a GET with no body still carries the signed content type" classname="dev.sourovstore.moviehouse.data.MovieBoxWireHeaderTest" time="0.022"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

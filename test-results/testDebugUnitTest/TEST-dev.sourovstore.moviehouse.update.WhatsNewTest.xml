@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.update.WhatsNewTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:50:45.650Z" hostname="runnervmee2he" time="0.003">
+  <properties/>
+  <testcase name="a relative name without a base url shows no picture rather than a broken one" classname="dev.sourovstore.moviehouse.update.WhatsNewTest" time="0.001"/>
+  <testcase name="an unknown version falls forward, not backward" classname="dev.sourovstore.moviehouse.update.WhatsNewTest" time="0.0"/>
+  <testcase name="nothing to show is not a crash" classname="dev.sourovstore.moviehouse.update.WhatsNewTest" time="0.0"/>
+  <testcase name="slashes on both sides do not become a double slash" classname="dev.sourovstore.moviehouse.update.WhatsNewTest" time="0.0"/>
+  <testcase name="each card gets its own picture and no card borrows another one" classname="dev.sourovstore.moviehouse.update.WhatsNewTest" time="0.001"/>
+  <testcase name="the file parses and keeps the order it was written in" classname="dev.sourovstore.moviehouse.update.WhatsNewTest" time="0.0"/>
+  <testcase name="a point without a title is not shown at all" classname="dev.sourovstore.moviehouse.update.WhatsNewTest" time="0.0"/>
+  <testcase name="the release shown is the one being installed, never an older one" classname="dev.sourovstore.moviehouse.update.WhatsNewTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.OneFloatingWindowTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:21.442Z" hostname="runnervmee2he" time="0.068">
+  <properties/>
+  <testcase name="only a real picture rectangle is handed to the platform" classname="dev.sourovstore.moviehouse.player.OneFloatingWindowTest" time="0.023"/>
+  <testcase name="the window inside the app is the size of the window outside it" classname="dev.sourovstore.moviehouse.player.OneFloatingWindowTest" time="0.022"/>
+  <testcase name="a short is a tall window and a film is a wide one" classname="dev.sourovstore.moviehouse.player.OneFloatingWindowTest" time="0.022"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

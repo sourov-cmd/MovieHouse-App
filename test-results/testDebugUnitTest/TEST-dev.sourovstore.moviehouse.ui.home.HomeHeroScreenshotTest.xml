@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.ui.home.HomeHeroScreenshotTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:34.447Z" hostname="runnervmee2he" time="190.426">
+  <properties/>
+  <testcase name="theHeroReachesTheStatusBarRowAndIsNotBlank" classname="dev.sourovstore.moviehouse.ui.home.HomeHeroScreenshotTest" time="190.426"/>
+  <system-out><![CDATA[MEASURED artwork top row = 220 px, page bg = [18, 19, 23]
+MEASURED red-left=[254, 0, 0] blue-right=[0, 0, 254] rows=341..502 artH=405
+MEASURED strip bottom row 156 px, artwork top 220 px
+MEASURED band=[I@1d5c550a page=[18, 19, 23]
+MEASURED middle=[111, 103, 109] page=[18, 19, 23]
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

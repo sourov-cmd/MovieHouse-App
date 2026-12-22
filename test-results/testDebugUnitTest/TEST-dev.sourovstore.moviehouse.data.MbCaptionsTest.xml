@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MbCaptionsTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:04.109Z" hostname="runnervmee2he" time="0.161">
+  <properties/>
+  <testcase name="an answer of nothing but the placeholder is an answer of nothing" classname="dev.sourovstore.moviehouse.data.MbCaptionsTest" time="0.061"/>
+  <testcase name="a real answer keeps its languages, in their own names, without duplicates" classname="dev.sourovstore.moviehouse.data.MbCaptionsTest" time="0.033"/>
+  <testcase name="a track with no language name still carries its code" classname="dev.sourovstore.moviehouse.data.MbCaptionsTest" time="0.032"/>
+  <testcase name="their global placeholder is never a subtitle" classname="dev.sourovstore.moviehouse.data.MbCaptionsTest" time="0.035"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

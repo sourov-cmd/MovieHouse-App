@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.ui.mode.TubeYouTubeLinkTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:50:44.970Z" hostname="runnervmee2he" time="0.015">
+  <properties/>
+  <testcase name="watch link list is the queue unless account or mix" classname="dev.sourovstore.moviehouse.ui.mode.TubeYouTubeLinkTest" time="0.011"/>
+  <testcase name="share message around a link still finds it" classname="dev.sourovstore.moviehouse.ui.mode.TubeYouTubeLinkTest" time="0.001"/>
+  <testcase name="front-end links name the same video" classname="dev.sourovstore.moviehouse.ui.mode.TubeYouTubeLinkTest" time="0.0"/>
+  <testcase name="music playlist and album playlist are music" classname="dev.sourovstore.moviehouse.ui.mode.TubeYouTubeLinkTest" time="0.001"/>
+  <testcase name="music watch link is a music video with its list" classname="dev.sourovstore.moviehouse.ui.mode.TubeYouTubeLinkTest" time="0.0"/>
+  <testcase name="post link opens the post" classname="dev.sourovstore.moviehouse.ui.mode.TubeYouTubeLinkTest" time="0.0"/>
+  <testcase name="album browse link opens the album" classname="dev.sourovstore.moviehouse.ui.mode.TubeYouTubeLinkTest" time="0.0"/>
+  <testcase name="words and unknown pages stay words" classname="dev.sourovstore.moviehouse.ui.mode.TubeYouTubeLinkTest" time="0.0"/>
+  <testcase name="mix stands unsupported" classname="dev.sourovstore.moviehouse.ui.mode.TubeYouTubeLinkTest" time="0.0"/>
+  <testcase name="account lists open this phone's lists" classname="dev.sourovstore.moviehouse.ui.mode.TubeYouTubeLinkTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

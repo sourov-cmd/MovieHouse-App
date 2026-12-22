@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.OwnerRound2114Test" tests="19" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:22.533Z" hostname="runnervmee2he" time="0.007">
+  <properties/>
+  <testcase name="a copy that already errored is never returned to" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.001"/>
+  <testcase name="exactly one language row is marked" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.0"/>
+  <testcase name="picking a language takes the best copy of it, not the first one listed" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.001"/>
+  <testcase name="only when the ladder has run out does the picture come down" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.0"/>
+  <testcase name="a stall with nowhere at all to go changes nothing" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.0"/>
+  <testcase name="the same file signed twice is one row, not two" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.0"/>
+  <testcase name="an edition the catalogue named is not listed twice under its manifest's tag" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.0"/>
+  <testcase name="failover stays inside the rung before it looks at the container" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.0"/>
+  <testcase name="a stream that really carries two languages still offers both" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.001"/>
+  <testcase name="with nobody else on that rung an adaptive stream is left to step down by itself" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.0"/>
+  <testcase name="the language playing is marked even when it is another server that carries it" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.0"/>
+  <testcase name="a rung is offered once and every copy of it stands behind the row" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.002"/>
+  <testcase name="a page uncovered by Back still starts nothing" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.0"/>
+  <testcase name="the page that owns the window's own film is never blocked either way" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.0"/>
+  <testcase name="the copy taken for a language is the one that has the rung being watched" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.0"/>
+  <testcase name="a rung that stalls moves to the same rung in the other container" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.0"/>
+  <testcase name="a title the viewer taps starts even while the floating window is up" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.0"/>
+  <testcase name="an error never answers a 1080 with a 480 while another 1080 exists" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.001"/>
+  <testcase name="nothing is ever moved to a copy the probe refused" classname="dev.sourovstore.moviehouse.player.OwnerRound2114Test" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

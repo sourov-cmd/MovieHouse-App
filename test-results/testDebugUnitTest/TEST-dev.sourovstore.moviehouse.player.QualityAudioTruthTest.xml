@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.QualityAudioTruthTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:22.619Z" hostname="runnervmee2he" time="0.157">
+  <properties/>
+  <testcase name="Data saver means 480, not the screen" classname="dev.sourovstore.moviehouse.player.QualityAudioTruthTest" time="0.024"/>
+  <testcase name="the button says what is being decoded" classname="dev.sourovstore.moviehouse.player.QualityAudioTruthTest" time="0.015"/>
+  <testcase name="a file with two tagged tracks is never overridden" classname="dev.sourovstore.moviehouse.player.QualityAudioTruthTest" time="0.013"/>
+  <testcase name="Highest available is not quietly capped to the screen" classname="dev.sourovstore.moviehouse.player.QualityAudioTruthTest" time="0.016"/>
+  <testcase name="Auto has no ceiling, whatever this phone's screen is" classname="dev.sourovstore.moviehouse.player.QualityAudioTruthTest" time="0.015"/>
+  <testcase name="a single track in the Bengali edition is Bengali, not the manifest's tag" classname="dev.sourovstore.moviehouse.player.QualityAudioTruthTest" time="0.013"/>
+  <testcase name="the seasons a series really has read as a range" classname="dev.sourovstore.moviehouse.player.QualityAudioTruthTest" time="0.015"/>
+  <testcase name="the battery-saving ceiling is a choice with a name" classname="dev.sourovstore.moviehouse.player.QualityAudioTruthTest" time="0.014"/>
+  <testcase name="the country the shorts feed asks for is the catalogue's own spelling" classname="dev.sourovstore.moviehouse.player.QualityAudioTruthTest" time="0.016"/>
+  <testcase name="a row that names its language opens on that language's copy" classname="dev.sourovstore.moviehouse.player.QualityAudioTruthTest" time="0.016"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

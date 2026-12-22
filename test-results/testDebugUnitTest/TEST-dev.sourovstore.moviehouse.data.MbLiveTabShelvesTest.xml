@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MbLiveTabShelvesTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:05.323Z" hostname="runnervmee2he" time="0.211">
+  <properties/>
+  <testcase name="a category deeplink becomes the shelf's paging id, either spelling" classname="dev.sourovstore.moviehouse.data.MbLiveTabShelvesTest" time="0.026"/>
+  <testcase name="one subject's own episode list is not a category" classname="dev.sourovstore.moviehouse.data.MbLiveTabShelvesTest" time="0.025"/>
+  <testcase name="their names lose the pictographs and keep the words" classname="dev.sourovstore.moviehouse.data.MbLiveTabShelvesTest" time="0.034"/>
+  <testcase name="every script we serve survives the clean" classname="dev.sourovstore.moviehouse.data.MbLiveTabShelvesTest" time="0.023"/>
+  <testcase name="every shelf with rows is read, banners are not" classname="dev.sourovstore.moviehouse.data.MbLiveTabShelvesTest" time="0.021"/>
+  <testcase name="a tab carries their tab id and the adult flag" classname="dev.sourovstore.moviehouse.data.MbLiveTabShelvesTest" time="0.023"/>
+  <testcase name="the kinds a shelf holds come from its rows" classname="dev.sourovstore.moviehouse.data.MbLiveTabShelvesTest" time="0.037"/>
+  <testcase name="a short id is not accepted as a category" classname="dev.sourovstore.moviehouse.data.MbLiveTabShelvesTest" time="0.021"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

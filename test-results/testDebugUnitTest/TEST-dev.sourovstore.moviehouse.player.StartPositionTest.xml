@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.StartPositionTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:23.706Z" hostname="runnervmee2he" time="0.0">
+  <properties/>
+  <testcase name="anImplausibleValueIsIgnored" classname="dev.sourovstore.moviehouse.player.StartPositionTest" time="0.0"/>
+  <testcase name="anUnrangedCopyIsNeverSeeked" classname="dev.sourovstore.moviehouse.player.StartPositionTest" time="0.0"/>
+  <testcase name="aFewSecondsWatchedIsAFreshStart" classname="dev.sourovstore.moviehouse.player.StartPositionTest" time="0.0"/>
+  <testcase name="noAdvertStartsAtZero" classname="dev.sourovstore.moviehouse.player.StartPositionTest" time="0.0"/>
+  <testcase name="freshStartSkipsTheSpokenAdvert" classname="dev.sourovstore.moviehouse.player.StartPositionTest" time="0.0"/>
+  <testcase name="aResumeAlwaysWins" classname="dev.sourovstore.moviehouse.player.StartPositionTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

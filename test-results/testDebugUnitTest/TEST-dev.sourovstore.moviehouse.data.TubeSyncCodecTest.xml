@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeSyncCodecTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:12.461Z" hostname="runnervmee2he" time="0.012">
+  <properties/>
+  <testcase name="text that is not a Tube sync copy decodes to null" classname="dev.sourovstore.moviehouse.data.TubeSyncCodecTest" time="0.002"/>
+  <testcase name="the plan counts only what would actually change" classname="dev.sourovstore.moviehouse.data.TubeSyncCodecTest" time="0.004"/>
+  <testcase name="a broken row is dropped and the rest of the copy still reads" classname="dev.sourovstore.moviehouse.data.TubeSyncCodecTest" time="0.001"/>
+  <testcase name="a backup round-trips through JSON unchanged" classname="dev.sourovstore.moviehouse.data.TubeSyncCodecTest" time="0.001"/>
+  <testcase name="broken version 3 rows are dropped and the rest still reads" classname="dev.sourovstore.moviehouse.data.TubeSyncCodecTest" time="0.001"/>
+  <testcase name="broken version 2 rows are dropped and the rest still reads" classname="dev.sourovstore.moviehouse.data.TubeSyncCodecTest" time="0.0"/>
+  <testcase name="a version 2 copy still reads, with the version 3 lists empty" classname="dev.sourovstore.moviehouse.data.TubeSyncCodecTest" time="0.001"/>
+  <testcase name="an identical copy plans nothing" classname="dev.sourovstore.moviehouse.data.TubeSyncCodecTest" time="0.001"/>
+  <testcase name="an item for a list outside the copy is dropped" classname="dev.sourovstore.moviehouse.data.TubeSyncCodecTest" time="0.0"/>
+  <testcase name="a version 1 copy still reads, with the version 2 lists empty" classname="dev.sourovstore.moviehouse.data.TubeSyncCodecTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

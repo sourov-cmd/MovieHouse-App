@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeSettingsStoreTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:12.108Z" hostname="runnervmee2he" time="0.338">
+  <properties/>
+  <testcase name="background play is off by default, picture in picture is on" classname="dev.sourovstore.moviehouse.data.TubeSettingsStoreTest" time="0.032"/>
+  <testcase name="navigation and content defaults are the shape the shell and feed already had" classname="dev.sourovstore.moviehouse.data.TubeSettingsStoreTest" time="0.025"/>
+  <testcase name="navigation and content picks survive a re-init, a bad label pick is refused" classname="dev.sourovstore.moviehouse.data.TubeSettingsStoreTest" time="0.025"/>
+  <testcase name="font and player appearance picks survive a re-init, bad picks are refused" classname="dev.sourovstore.moviehouse.data.TubeSettingsStoreTest" time="0.026"/>
+  <testcase name="animated artwork is off and Wi-Fi only by default, its picks survive a re-init" classname="dev.sourovstore.moviehouse.data.TubeSettingsStoreTest" time="0.026"/>
+  <testcase name="crossfade is off by default, its pick survives a re-init, a bad pick is refused" classname="dev.sourovstore.moviehouse.data.TubeSettingsStoreTest" time="0.021"/>
+  <testcase name="both picks survive a re-init" classname="dev.sourovstore.moviehouse.data.TubeSettingsStoreTest" time="0.048"/>
+  <testcase name="the other defaults stand" classname="dev.sourovstore.moviehouse.data.TubeSettingsStoreTest" time="0.029"/>
+  <testcase name="crossfade pause is session-only and leaves the pick untouched" classname="dev.sourovstore.moviehouse.data.TubeSettingsStoreTest" time="0.042"/>
+  <testcase name="font and player appearance defaults are what the watch page already did" classname="dev.sourovstore.moviehouse.data.TubeSettingsStoreTest" time="0.032"/>
+  <testcase name="lock screen player is off by default and its pick survives a re-init" classname="dev.sourovstore.moviehouse.data.TubeSettingsStoreTest" time="0.029"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.AudioKeptOnReturnTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:16.454Z" hostname="runnervmee2he" time="0.0">
+  <properties/>
+  <testcase name="an episode the viewer taps still starts" classname="dev.sourovstore.moviehouse.player.AudioKeptOnReturnTest" time="0.0"/>
+  <testcase name="a film live for another title is never adopted here" classname="dev.sourovstore.moviehouse.player.AudioKeptOnReturnTest" time="0.0"/>
+  <testcase name="it still adopts long after the hand-over note would have expired" classname="dev.sourovstore.moviehouse.player.AudioKeptOnReturnTest" time="0.0"/>
+  <testcase name="a movie with no season or episode adopts on the title alone" classname="dev.sourovstore.moviehouse.player.AudioKeptOnReturnTest" time="0.0"/>
+  <testcase name="a fresh page with nothing running starts its own film" classname="dev.sourovstore.moviehouse.player.AudioKeptOnReturnTest" time="0.0"/>
+  <testcase name="coming back from full screen adopts the running film, it does not re-resolve" classname="dev.sourovstore.moviehouse.player.AudioKeptOnReturnTest" time="0.0"/>
+  <testcase name="a recomposition carrying a late detail refetch never restarts the film" classname="dev.sourovstore.moviehouse.player.AudioKeptOnReturnTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

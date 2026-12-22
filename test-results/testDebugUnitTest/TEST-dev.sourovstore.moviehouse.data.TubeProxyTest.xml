@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeProxyTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:11.947Z" hostname="runnervmee2he" time="0.004">
+  <properties/>
+  <testcase name="web clients are asked only where they can play" classname="dev.sourovstore.moviehouse.data.TubeProxyTest" time="0.001"/>
+  <testcase name="usable needs enabled, host and a real port" classname="dev.sourovstore.moviehouse.data.TubeProxyTest" time="0.0"/>
+  <testcase name="vpn pauses only when skip on vpn stands" classname="dev.sourovstore.moviehouse.data.TubeProxyTest" time="0.0"/>
+  <testcase name="automatic keeps our ladder, picks lead without repeats" classname="dev.sourovstore.moviehouse.data.TubeProxyTest" time="0.0"/>
+  <testcase name="local hosts stay direct, remote hosts do not" classname="dev.sourovstore.moviehouse.data.TubeProxyTest" time="0.003"/>
+  <testcase name="unknown stream client key falls back to automatic" classname="dev.sourovstore.moviehouse.data.TubeProxyTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

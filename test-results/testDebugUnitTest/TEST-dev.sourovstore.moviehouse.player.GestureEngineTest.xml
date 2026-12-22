@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.GestureEngineTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:20.061Z" hostname="runnervmee2he" time="1.233">
+  <properties/>
+  <testcase name="doubleTapSkipsForwardOnTheRightAndBackOnTheLeft" classname="dev.sourovstore.moviehouse.player.GestureEngineTest" time="1.007"/>
+  <testcase name="dragOnTheRightHalfReportsVolumeMovement" classname="dev.sourovstore.moviehouse.player.GestureEngineTest" time="0.051"/>
+  <testcase name="twoFingersPinchToZoom" classname="dev.sourovstore.moviehouse.player.GestureEngineTest" time="0.056"/>
+  <testcase name="dragOnTheLeftHalfReportsBrightnessMovementBothWays" classname="dev.sourovstore.moviehouse.player.GestureEngineTest" time="0.063"/>
+  <testcase name="arithmeticMatchesWhatTheViewerExpects" classname="dev.sourovstore.moviehouse.player.GestureEngineTest" time="0.056"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

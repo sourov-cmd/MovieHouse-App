@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.ui.music.MusicTextTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:50:44.989Z" hostname="runnervmee2he" time="0.008">
+  <properties/>
+  <testcase name="an hour-long mix prints hours" classname="dev.sourovstore.moviehouse.ui.music.MusicTextTest" time="0.003"/>
+  <testcase name="an unknown length prints nothing at all" classname="dev.sourovstore.moviehouse.ui.music.MusicTextTest" time="0.001"/>
+  <testcase name="a song prints as minutes and seconds" classname="dev.sourovstore.moviehouse.ui.music.MusicTextTest" time="0.0"/>
+  <testcase name="the second line is their genre and the running time" classname="dev.sourovstore.moviehouse.ui.music.MusicTextTest" time="0.0"/>
+  <testcase name="a row with no genre and no length has no second line" classname="dev.sourovstore.moviehouse.ui.music.MusicTextTest" time="0.004"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

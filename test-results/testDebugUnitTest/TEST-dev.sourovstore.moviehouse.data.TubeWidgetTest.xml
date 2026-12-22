@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeWidgetTest" tests="19" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:12.949Z" hostname="runnervmee2he" time="0.007">
+  <properties/>
+  <testcase name="your week folds the last seven calendar days and its bars sum to its total" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.002"/>
+  <testcase name="download summary counts videos once and every file's bytes" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.0"/>
+  <testcase name="an unknown destination is ignored, not followed" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.0"/>
+  <testcase name="on repeat of an empty or single-play ledger is empty" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.001"/>
+  <testcase name="playlist widget rows are the first videos in added order" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.0"/>
+  <testcase name="recent rows of an empty history are empty" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.0"/>
+  <testcase name="the title hint is trimmed and capped" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.001"/>
+  <testcase name="now playing names the registered item and its honest state" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.0"/>
+  <testcase name="now playing never starts sound behind the background play switch" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.0"/>
+  <testcase name="turntable falls back for its letter and refuses a bad id" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.001"/>
+  <testcase name="recent rows are the newest three, never twice, never unfollowable" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.0"/>
+  <testcase name="a playlist widget stands for its chosen list, or the newest" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.0"/>
+  <testcase name="turntable record is labelled from the title and sized by state" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.0"/>
+  <testcase name="a video id in YouTube shape is followed" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.0"/>
+  <testcase name="a video id outside that shape is refused" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.0"/>
+  <testcase name="your week of an empty ledger is seven quiet days" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.001"/>
+  <testcase name="every widget destination parses from its own id" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.0"/>
+  <testcase name="on repeat is only what was played twice, most played first" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.001"/>
+  <testcase name="download rows are the newest three, one per video, never unfollowable" classname="dev.sourovstore.moviehouse.data.TubeWidgetTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

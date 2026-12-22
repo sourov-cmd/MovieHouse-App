@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.download.PosterOfflineTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:16.060Z" hostname="runnervmee2he" time="0.132">
+  <properties/>
+  <testcase name="the kept file is found by the download's own id and decodes to a bitmap" classname="dev.sourovstore.moviehouse.download.PosterOfflineTest" time="0.042"/>
+  <testcase name="a download with no kept picture and a real url is fetched, one with a picture is not" classname="dev.sourovstore.moviehouse.download.PosterOfflineTest" time="0.021"/>
+  <testcase name="deleting a download takes its picture with it" classname="dev.sourovstore.moviehouse.download.PosterOfflineTest" time="0.028"/>
+  <testcase name="nothing is fetched for a download that has no artwork url at all" classname="dev.sourovstore.moviehouse.download.PosterOfflineTest" time="0.02"/>
+  <testcase name="a file that is not a picture is never drawn as one" classname="dev.sourovstore.moviehouse.download.PosterOfflineTest" time="0.02"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

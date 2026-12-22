@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.PlayInfoResourcesTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:07.677Z" hostname="runnervmee2he" time="0.103">
+  <properties/>
+  <testcase name="one file listed under two resolutions is offered once" classname="dev.sourovstore.moviehouse.data.PlayInfoResourcesTest" time="0.02"/>
+  <testcase name="the episode nothing used to read is a playable source" classname="dev.sourovstore.moviehouse.data.PlayInfoResourcesTest" time="0.018"/>
+  <testcase name="a file already found by another family is not offered twice" classname="dev.sourovstore.moviehouse.data.PlayInfoResourcesTest" time="0.017"/>
+  <testcase name="the measured decoy is refused" classname="dev.sourovstore.moviehouse.data.PlayInfoResourcesTest" time="0.017"/>
+  <testcase name="another episode's file is never this episode's video" classname="dev.sourovstore.moviehouse.data.PlayInfoResourcesTest" time="0.016"/>
+  <testcase name="a length that contradicts our catalogue is refused, not played" classname="dev.sourovstore.moviehouse.data.PlayInfoResourcesTest" time="0.015"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

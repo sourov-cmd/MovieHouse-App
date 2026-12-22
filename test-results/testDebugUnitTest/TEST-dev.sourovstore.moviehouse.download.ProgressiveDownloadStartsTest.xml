@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.download.ProgressiveDownloadStartsTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:16.197Z" hostname="runnervmee2he" time="0.0">
+  <properties/>
+  <testcase name="MovieBox's own download files are recognised as whole files" classname="dev.sourovstore.moviehouse.download.ProgressiveDownloadStartsTest" time="0.0"/>
+  <testcase name="the download id is one per title, rung and language — the same ask is the same download" classname="dev.sourovstore.moviehouse.download.ProgressiveDownloadStartsTest" time="0.0"/>
+  <testcase name="adaptive streams still go through the track-selecting helper" classname="dev.sourovstore.moviehouse.download.ProgressiveDownloadStartsTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

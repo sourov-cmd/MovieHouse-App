@@ -1,0 +1,465 @@
+Starting a Gradle Daemon (subsequent builds will be faster)
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugBuildConfig
+> Task :core:preBuild UP-TO-DATE
+> Task :core:preDebugBuild UP-TO-DATE
+> Task :core:writeDebugAarMetadata
+> Task :core:processDebugNavigationResources
+> Task :app:checkDebugAarMetadata
+> Task :app:processDebugNavigationResources
+> Task :app:generateDebugResValues
+> Task :app:compileDebugNavigationResources
+> Task :core:generateDebugResValues FROM-CACHE
+> Task :core:generateDebugResources
+> Task :core:packageDebugResources
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :core:extractDeepLinksDebug
+> Task :core:compileDebugLibraryResources
+> Task :core:parseDebugLocalResources
+> Task :core:processDebugManifest
+> Task :core:generateDebugRFile
+> Task :app:mergeDebugResources
+> Task :app:parseDebugLocalResources
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :core:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:generateDebugBuildConfig
+> Task :app:processDebugManifestForPackage
+> Task :app:javaPreCompileDebug
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :core:javaPreCompileDebug
+> Task :app:javaPreCompileDebugUnitTest FROM-CACHE
+> Task :app:mergeDebugShaders
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :core:mergeDebugShaders
+> Task :core:compileDebugShaders NO-SOURCE
+> Task :core:generateDebugAssets UP-TO-DATE
+> Task :core:mergeDebugAssets
+> Task :app:mergeDebugAssets
+> Task :app:processDebugUnitTestManifest
+> Task :tv:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :tv:preBuild UP-TO-DATE
+> Task :tv:preDebugBuild UP-TO-DATE
+> Task :tv:generateDebugBuildConfig
+> Task :app:processDebugResources
+> Task :tv:checkDebugAarMetadata
+> Task :app:packageDebugUnitTestForUnitTest
+> Task :app:generateDebugUnitTestConfig
+> Task :tv:processDebugNavigationResources
+> Task :tv:compileDebugNavigationResources FROM-CACHE
+> Task :tv:generateDebugResValues FROM-CACHE
+> Task :tv:mapDebugSourceSetPaths
+> Task :tv:generateDebugResources
+> Task :tv:packageDebugResources
+> Task :tv:createDebugCompatibleScreenManifests
+> Task :tv:extractDeepLinksDebug
+> Task :tv:parseDebugLocalResources
+> Task :tv:processDebugMainManifest
+> Task :tv:processDebugManifest
+> Task :tv:javaPreCompileDebug FROM-CACHE
+> Task :tv:preDebugUnitTestBuild UP-TO-DATE
+> Task :tv:javaPreCompileDebugUnitTest FROM-CACHE
+> Task :tv:mergeDebugShaders
+> Task :tv:compileDebugShaders NO-SOURCE
+> Task :tv:generateDebugAssets UP-TO-DATE
+> Task :tv:mergeDebugAssets
+> Task :tv:mergeDebugResources
+> Task :tv:processDebugUnitTestManifest
+> Task :tv:processDebugManifestForPackage
+> Task :tv:processDebugResources
+> Task :tv:packageDebugUnitTestForUnitTest
+> Task :tv:generateDebugUnitTestConfig
+> Task :core:compileDebugKotlin
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/account/Account.kt:177:23 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/Api.kt:109:52 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/Api.kt:367:40 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/Api.kt:423:45 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/Lib.kt:107:63 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/Lib.kt:115:65 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxAdult.kt:116:36 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:219:34 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:931:36 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:1014:36 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:1023:35 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:1023:54 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:1053:40 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:1122:57 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:1286:40 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:2290:36 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:2330:36 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxMobile.kt:788:81 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxMobile.kt:1487:54 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxMobile.kt:1526:31 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'JSONObject?'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxMobile.kt:1529:29 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'JSONObject?'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxMobile.kt:1530:30 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'JSONObject?'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MyList.kt:230:51 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/OpenSubs.kt:299:32 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/OpenSubs.kt:313:28 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/OpenSubs.kt:321:33 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/OpenSubs.kt:333:39 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/SourceRace.kt:307:37 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/SubtitleCache.kt:161:32 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeAiList.kt:398:30 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeAnimatedArtwork.kt:448:41 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeClient.kt:686:36 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeClient.kt:799:33 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeClient.kt:921:40 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeClient.kt:1321:46 Unnecessary non-null assertion (!!) on a non-null receiver of type 'TubePlayback'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeClient.kt:1435:34 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeClient.kt:1666:40 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeClient.kt:1687:40 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeClient.kt:1706:37 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeClient.kt:1737:41 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeClient.kt:3568:30 Unnecessary safe call on a non-null receiver of type 'JsonObject'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeClient.kt:3578:39 Unnecessary safe call on a non-null receiver of type 'JsonObject'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeClient.kt:3581:34 Unnecessary safe call on a non-null receiver of type 'JsonObject'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeClient.kt:4043:47 Unnecessary safe call on a non-null receiver of type 'JsonObject'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeClient.kt:4048:48 Unnecessary safe call on a non-null receiver of type 'JsonObject'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeContentLanguages.kt:135:63 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeDeArrow.kt:75:38 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubePlaylistFile.kt:119:16 Redundant creation of Json format. Creating instances for each usage can be slow.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubePoToken.kt:382:34 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeRegions.kt:41:5 'constructor(p0: String!, p1: String!): Locale' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeSabrStream.kt:332:39 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeSabrStream.kt:535:28 'class SingleSampleMediaSource : BaseMediaSource' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeScrobble.kt:114:30 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeScrobble.kt:313:38 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeShazamClient.kt:74:41 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/TubeSponsorBlock.kt:389:41 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+
+> Task :core:compileDebugJavaWithJavac
+> Task :core:processDebugJavaRes
+> Task :core:bundleLibRuntimeToJarDebug
+> Task :core:bundleLibCompileToJarDebug
+
+> Task :tv:compileDebugKotlin
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/TvUpdater.kt:65:89 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/TvUpdater.kt:88:41 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/TvUpdater.kt:93:43 Unnecessary non-null assertion (!!) on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/player/PlayerScreen.kt:497:27 Condition is always 'true'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/player/TvLivePlayback.kt:388:18 'fun setViewportSizeToPhysicalDisplaySize(p0: Context, p1: Boolean): DefaultTrackSelector.Parameters.Builder' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/player/TvPlayback.kt:125:18 'fun setViewportSizeToPhysicalDisplaySize(p0: Context, p1: Boolean): DefaultTrackSelector.Parameters.Builder' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/ui/HomeScreen.kt:425:86 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/ui/HomeStore.kt:94:44 Unnecessary safe call on a non-null receiver of type 'String'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/ui/HomeStore.kt:97:23 Unnecessary safe call on a non-null receiver of type 'String'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/ui/TvUpdateIllustration.kt:64:29 'fun KeyframesSpec.KeyframeEntity<Float>.with(easing: Easing): Unit' is deprecated. Use version that returns an instance of the entity so it can be re-used in other keyframe builders.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/ui/TvUpdateIllustration.kt:65:27 'fun KeyframesSpec.KeyframeEntity<Float>.with(easing: Easing): Unit' is deprecated. Use version that returns an instance of the entity so it can be re-used in other keyframe builders.
+
+> Task :app:compileDebugKotlin
+> Task :tv:compileDebugJavaWithJavac
+> Task :tv:processDebugJavaRes
+> Task :tv:bundleDebugClassesToCompileJar
+> Task :tv:bundleDebugClassesToRuntimeJar
+> Task :tv:compileDebugUnitTestKotlin
+> Task :tv:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :tv:processDebugUnitTestJavaRes
+> Task :tv:testDebugUnitTest
+
+> Task :app:compileDebugKotlin
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/MainActivity.kt:177:48 The corresponding parameter in the supertype 'ComponentActivity' is named 'isInPictureInPictureMode'. This may cause problems when calling this function with named arguments.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/MainActivity.kt:177:64 The corresponding parameter in the supertype 'ComponentActivity' is named 'newConfig'. This may cause problems when calling this function with named arguments.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/admin/AdminApi.kt:105:58 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/admin/AdminSystem.kt:77:56 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/download/DownloadStarter.kt:124:41 'static fun forMediaItem(p0: Context, p1: MediaItem, p2: RenderersFactory?, p3: DataSource.Factory?): DownloadHelper' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/download/TubeDownloads.kt:355:20 'class SingleSampleMediaSource : BaseMediaSource' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/notify/PromoNotice.kt:378:31 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/notify/PromoNotice.kt:391:31 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/detail/DetailScreen.kt:157:70 Unnecessary safe call on a non-null receiver of type 'Card'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/detail/DetailScreen.kt:236:100 Unnecessary safe call on a non-null receiver of type 'HistoryEntry'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/detail/DetailScreen.kt:870:15 No cast needed.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/detail/DetailScreen.kt:1066:31 Condition is always 'true'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/live/LiveActivity.kt:103:48 The corresponding parameter in the supertype 'ComponentActivity' is named 'isInPictureInPictureMode'. This may cause problems when calling this function with named arguments.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/live/LiveActivity.kt:103:64 The corresponding parameter in the supertype 'ComponentActivity' is named 'newConfig'. This may cause problems when calling this function with named arguments.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeAppLock.kt:171:30 'fun createConfirmDeviceCredentialIntent(p0: CharSequence!, p1: CharSequence!): Intent!' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeAudioPlayer.kt:747:21 Condition is always 'true'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeAudioPlayer.kt:752:54 Unnecessary safe call on a non-null receiver of type 'TubePlayback'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeAudioPlayer.kt:1080:67 Unnecessary safe call on a non-null receiver of type 'TubeMusicQueue'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeAudioPlayer.kt:1109:81 Unnecessary safe call on a non-null receiver of type 'TubeMusicQueue'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeAudioPlayer.kt:1116:21 Condition is always 'true'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeBackground.kt:359:43 'constructor(p0: MediaSession): MediaSession.ConnectionResult.AcceptedResultBuilder' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeBackground.kt:418:27 'fun onUpdateNotification(p0: MediaSession): Unit' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeCategories.kt:567:38 'val Icons.Filled.ViewList: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ViewList.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeChannel.kt:464:46 'val Icons.Filled.ViewList: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ViewList.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeCrashReport.kt:90:21 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeDownloads.kt:1142:17 'fun rememberSwipeToDismissBoxState(initialValue: SwipeToDismissBoxValue = ..., confirmValueChange: (SwipeToDismissBoxValue) -> Boolean = ..., positionalThreshold: (Float) -> Float = ...): SwipeToDismissBoxState' is deprecated. confirmValueChange is deprecated without replacement. Rather than relying on a callback to veto state changes, the anchor set should not include disallowed anchors. See androidx.compose.foundation.samples.AnchoredDraggableDynamicAnchorsSample for an example of using dynamic anchors over confirmValueChange.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeHome.kt:1137:63 'val Icons.Outlined.PlaylistAdd: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Outlined.PlaylistAdd.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeLanSync.kt:150:21 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeLibrary.kt:732:47 'val Icons.Outlined.StickyNote2: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Outlined.StickyNote2.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeLocalMedia.kt:1790:33 'fun rememberSwipeToDismissBoxState(initialValue: SwipeToDismissBoxValue = ..., confirmValueChange: (SwipeToDismissBoxValue) -> Boolean = ..., positionalThreshold: (Float) -> Float = ...): SwipeToDismissBoxState' is deprecated. confirmValueChange is deprecated without replacement. Rather than relying on a callback to veto state changes, the anchor set should not include disallowed anchors. See androidx.compose.foundation.samples.AnchoredDraggableDynamicAnchorsSample for an example of using dynamic anchors over confirmValueChange.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeLogo.kt:68:13 'fun quadraticBezierTo(x1: Float, y1: Float, x2: Float, y2: Float): Unit' is deprecated. Use quadraticTo() for consistency with cubicTo().
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeMusic.kt:2153:21 'fun ClickableText(text: AnnotatedString, modifier: Modifier = ..., style: TextStyle = ..., softWrap: Boolean = ..., overflow: TextOverflow = ..., maxLines: Int = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., onClick: (Int) -> Unit): Unit' is deprecated. Use Text or BasicText and pass an AnnotatedString that contains a LinkAnnotation. Check LinkAnnotation's documentation for more details and samples.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeMusic.kt:3038:32 Elvis operator (?:) always returns the left operand of non-nullable type 'TubeMusicSearchResult'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeMusicArtist.kt:993:63 Unnecessary non-null assertion (!!) on a non-null receiver of type 'TubeCollectionDownloads.Batch'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubePlayOn.kt:76:21 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubePlayOnRemote.kt:366:21 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubePlaylist.kt:309:48 Condition is always 'true'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeSearch.kt:745:76 'val Icons.Filled.ViewList: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ViewList.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeShorts.kt:1927:21 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeShorts.kt:2369:38 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeShorts.kt:2495:38 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeShorts.kt:2659:38 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeWatch.kt:755:40 Unnecessary safe call on a non-null receiver of type 'TubeCommentsPage'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeWatch.kt:1102:41 Unnecessary safe call on a non-null receiver of type 'TubePlaylistQueue'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeWatch.kt:2399:24 Condition is always 'true'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeWatch.kt:4171:66 'val Icons.Filled.StickyNote2: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.StickyNote2.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeWatch.kt:4173:68 'val Icons.Outlined.StickyNote2: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Outlined.StickyNote2.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeWatch.kt:6225:50 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeWatch.kt:6646:41 'val Icons.Outlined.StickyNote2: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Outlined.StickyNote2.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeWatch.kt:7461:22 'fun rememberSwipeToDismissBoxState(initialValue: SwipeToDismissBoxValue = ..., confirmValueChange: (SwipeToDismissBoxValue) -> Boolean = ..., positionalThreshold: (Float) -> Float = ...): SwipeToDismissBoxState' is deprecated. confirmValueChange is deprecated without replacement. Rather than relying on a callback to veto state changes, the anchor set should not include disallowed anchors. See androidx.compose.foundation.samples.AnchoredDraggableDynamicAnchorsSample for an example of using dynamic anchors over confirmValueChange.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeWatch.kt:8229:34 'val Icons.Filled.StickyNote2: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.StickyNote2.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeWatch.kt:8231:36 'val Icons.Outlined.StickyNote2: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Outlined.StickyNote2.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeWatch.kt:9678:37 'fun ClickableText(text: AnnotatedString, modifier: Modifier = ..., style: TextStyle = ..., softWrap: Boolean = ..., overflow: TextOverflow = ..., maxLines: Int = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., onClick: (Int) -> Unit): Unit' is deprecated. Use Text or BasicText and pass an AnnotatedString that contains a LinkAnnotation. Check LinkAnnotation's documentation for more details and samples.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeWatch.kt:9884:41 Expression is unused.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeWatch.kt:9976:33 'fun ClickableText(text: AnnotatedString, modifier: Modifier = ..., style: TextStyle = ..., softWrap: Boolean = ..., overflow: TextOverflow = ..., maxLines: Int = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., onClick: (Int) -> Unit): Unit' is deprecated. Use Text or BasicText and pass an AnnotatedString that contains a LinkAnnotation. Check LinkAnnotation's documentation for more details and samples.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeWatch.kt:10094:66 'val Icons.Outlined.StickyNote2: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Outlined.StickyNote2.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MhTubeWatch.kt:10123:29 'fun ClickableText(text: AnnotatedString, modifier: Modifier = ..., style: TextStyle = ..., softWrap: Boolean = ..., overflow: TextOverflow = ..., maxLines: Int = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., onClick: (Int) -> Unit): Unit' is deprecated. Use Text or BasicText and pass an AnnotatedString that contains a LinkAnnotation. Check LinkAnnotation's documentation for more details and samples.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MySpaceScreen.kt:210:40 'val Icons.Rounded.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.ArrowBack.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/mode/MySpaceScreen.kt:884:40 'val Icons.Rounded.Backspace: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.Backspace.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/BackgroundPlay.kt:232:43 'constructor(p0: MediaSession): MediaSession.ConnectionResult.AcceptedResultBuilder' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/PlayerScreen.kt:2497:105 'val Icons.Rounded.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.ArrowBack.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/PlayerScreen.kt:2518:55 'val Icons.Rounded.VolumeOff: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.VolumeOff.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/PlayerScreen.kt:2518:84 'val Icons.Rounded.VolumeUp: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.VolumeUp.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/PlayerScreen.kt:2572:56 Unnecessary safe call on a non-null receiver of type 'Card'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/PlayerScreen.kt:2609:66 'val Icons.Rounded.PlaylistPlay: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.PlaylistPlay.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/PlayerScreen.kt:2702:54 'val Icons.Rounded.PlaylistPlay: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.PlaylistPlay.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/Stages.kt:365:48 'val Icons.Rounded.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.ArrowBack.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/WatchActivity.kt:180:96 'field persistentId: Int' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/WatchActivity.kt:675:48 The corresponding parameter in the supertype 'ComponentActivity' is named 'isInPictureInPictureMode'. This may cause problems when calling this function with named arguments.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/WatchActivity.kt:675:64 The corresponding parameter in the supertype 'ComponentActivity' is named 'newConfig'. This may cause problems when calling this function with named arguments.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/search/SearchScreen.kt:434:30 Unnecessary non-null assertion (!!) on a non-null receiver of type 'TopSearches'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/update/UpdateIllustration.kt:63:29 'fun KeyframesSpec.KeyframeEntity<Float>.with(easing: Easing): Unit' is deprecated. Use version that returns an instance of the entity so it can be re-used in other keyframe builders.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/update/UpdateIllustration.kt:64:27 'fun KeyframesSpec.KeyframeEntity<Float>.with(easing: Easing): Unit' is deprecated. Use version that returns an instance of the entity so it can be re-used in other keyframe builders.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/update/Updater.kt:58:93 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/update/Updater.kt:144:41 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/update/Updater.kt:150:43 Unnecessary non-null assertion (!!) on a non-null receiver of type 'ResponseBody'.
+
+> Task :app:compileDebugJavaWithJavac
+> Task :app:processDebugJavaRes
+> Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:bundleDebugClassesToCompileJar
+
+> Task :app:compileDebugUnitTestKotlin
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:47:25 Unnecessary safe call on a non-null receiver of type 'TubeFeed'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:52:42 Unnecessary safe call on a non-null receiver of type 'TubeFeed'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:65:27 Unnecessary safe call on a non-null receiver of type 'TubeFeed'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:68:26 Unnecessary safe call on a non-null receiver of type 'TubeFeed'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:71:42 Unnecessary safe call on a non-null receiver of type 'TubeFeed'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:107:25 Unnecessary safe call on a non-null receiver of type 'TubeFeed'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:115:29 Unnecessary safe call on a non-null receiver of type 'TubeFeed'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:132:28 Unnecessary safe call on a non-null receiver of type 'TubeFeed'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:172:30 Unnecessary safe call on a non-null receiver of type 'TubeSearchResult'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:176:31 Unnecessary safe call on a non-null receiver of type 'TubeSearchResult'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:179:26 Unnecessary safe call on a non-null receiver of type 'TubeSearchResult'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:180:26 Unnecessary safe call on a non-null receiver of type 'TubeSearchResult'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:595:39 Unnecessary safe call on a non-null receiver of type 'TubeFeed'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:609:29 Unnecessary safe call on a non-null receiver of type 'TubeFeed'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:611:38 Unnecessary safe call on a non-null receiver of type 'TubeFeed'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:627:40 Unnecessary safe call on a non-null receiver of type 'TubeFeed'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:697:40 Unnecessary safe call on a non-null receiver of type 'TubeFeed'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:727:40 Unnecessary safe call on a non-null receiver of type 'TubeFeed'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:1052:40 Unnecessary safe call on a non-null receiver of type 'TubeExplorePage'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:1066:40 Unnecessary safe call on a non-null receiver of type 'TubeExplorePage'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:1084:46 Unnecessary safe call on a non-null receiver of type 'TubeExplorePage'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeClientParseTest.kt:1105:46 Unnecessary safe call on a non-null receiver of type 'TubeExplorePage'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeMetrolistTest.kt:16:24 Java type mismatch: inferred type is 'String?', but 'String' was expected.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeNewPipePlaylistsTest.kt:14:22 Java type mismatch: inferred type is 'String?', but 'String' was expected.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/data/TubeNewPipePlaylistsTest.kt:25:22 Java type mismatch: inferred type is 'String?', but 'String' was expected.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/player/GestureEngineTest.kt:36:26 'fun createComposeRule(effectContext: CoroutineContext = ...): ComposeContentTestRule' is deprecated. Use `androidx.compose.ui.test.junit4.v2.createComposeRule` instead. The v2 APIs use StandardTestDispatcher instead of UnconfinedTestDispatcher, which aligns with standard coroutine behavior by queuing tasks rather than executing them immediately. Tests relying on immediate execution may require explicit synchronization. Please refer to the migration guide for more details.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/player/HoldToSpeedTest.kt:32:26 'fun createComposeRule(effectContext: CoroutineContext = ...): ComposeContentTestRule' is deprecated. Use `androidx.compose.ui.test.junit4.v2.createComposeRule` instead. The v2 APIs use StandardTestDispatcher instead of UnconfinedTestDispatcher, which aligns with standard coroutine behavior by queuing tasks rather than executing them immediately. Tests relying on immediate execution may require explicit synchronization. Please refer to the migration guide for more details.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/player/LegacyGestureRegressionTest.kt:39:26 'fun createComposeRule(effectContext: CoroutineContext = ...): ComposeContentTestRule' is deprecated. Use `androidx.compose.ui.test.junit4.v2.createComposeRule` instead. The v2 APIs use StandardTestDispatcher instead of UnconfinedTestDispatcher, which aligns with standard coroutine behavior by queuing tasks rather than executing them immediately. Tests relying on immediate execution may require explicit synchronization. Please refer to the migration guide for more details.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/player/OwnerRound128Test.kt:229:50 'constructor(p0: String!, p1: String!): Locale' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/player/ScrubAndFineVolumeTest.kt:38:26 'fun createComposeRule(effectContext: CoroutineContext = ...): ComposeContentTestRule' is deprecated. Use `androidx.compose.ui.test.junit4.v2.createComposeRule` instead. The v2 APIs use StandardTestDispatcher instead of UnconfinedTestDispatcher, which aligns with standard coroutine behavior by queuing tasks rather than executing them immediately. Tests relying on immediate execution may require explicit synchronization. Please refer to the migration guide for more details.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/ui/detail/PickSheetDockedTest.kt:40:26 'fun createComposeRule(effectContext: CoroutineContext = ...): ComposeContentTestRule' is deprecated. Use `androidx.compose.ui.test.junit4.v2.createComposeRule` instead. The v2 APIs use StandardTestDispatcher instead of UnconfinedTestDispatcher, which aligns with standard coroutine behavior by queuing tasks rather than executing them immediately. Tests relying on immediate execution may require explicit synchronization. Please refer to the migration guide for more details.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/ui/downloads/SheetSeasonPickerTest.kt:40:26 'fun createComposeRule(effectContext: CoroutineContext = ...): ComposeContentTestRule' is deprecated. Use `androidx.compose.ui.test.junit4.v2.createComposeRule` instead. The v2 APIs use StandardTestDispatcher instead of UnconfinedTestDispatcher, which aligns with standard coroutine behavior by queuing tasks rather than executing them immediately. Tests relying on immediate execution may require explicit synchronization. Please refer to the migration guide for more details.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/ui/home/HeroAutoSwipeTest.kt:83:30 This declaration needs opt-in. Its usage should be marked with '@coil3.annotation.DelicateCoilApi' or '@OptIn(coil3.annotation.DelicateCoilApi::class)'
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/ui/home/HeroAutoSwipeTest.kt:99:57 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs align with standard coroutine behavior by queuing tasks rather than executing them immediately. Tests relying on immediate execution may require explicit synchronization. Please refer to the migration guide for more details.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/test/java/dev/sourovstore/moviehouse/ui/home/HomeHeroScreenshotTest.kt:108:30 This declaration needs opt-in. Its usage should be marked with '@coil3.annotation.DelicateCoilApi' or '@OptIn(coil3.annotation.DelicateCoilApi::class)'
+
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processDebugUnitTestJavaRes
+--- Failed to create image decoder with message 'unimplemented'
+> Task :app:testDebugUnitTest
+
+Round6Test > release65IsDescribedForEveryOldPhone FAILED
+    java.lang.AssertionError
+        at org.junit.Assert.fail(Assert.java:87)
+        at org.junit.Assert.assertTrue(Assert.java:42)
+        at org.junit.Assert.assertTrue(Assert.java:53)
+        at dev.sourovstore.moviehouse.round6.Round6Test.release65IsDescribedForEveryOldPhone(Round6Test.kt:125)
+
+Round6Test > wholeFileAsNoteGivesItsNewestRelease FAILED
+    java.lang.AssertionError: expected:<95> but was:<96>
+        at org.junit.Assert.fail(Assert.java:89)
+        at org.junit.Assert.failNotEquals(Assert.java:835)
+        at org.junit.Assert.assertEquals(Assert.java:120)
+        at org.junit.Assert.assertEquals(Assert.java:146)
+        at dev.sourovstore.moviehouse.round6.Round6Test.wholeFileAsNoteGivesItsNewestRelease(Round6Test.kt:118)
+
+1374 tests completed, 2 failed
+
+> Task :app:testDebugUnitTest FAILED
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run-1797972196193.json
+
+[Incubating] Problems report is available at: file:///home/runner/work/MovieHouse-App/MovieHouse-App/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:testDebugUnitTest'.
+> There were failing tests. See the report at: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/build/reports/tests/testDebugUnitTest/index.html
+
+* Try:
+> Run with --scan to generate a Build Scan (Powered by Develocity).
+
+* Exception is:
+org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:testDebugUnitTest'.
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.lambda$executeIfValid$1(ExecuteActionsTaskExecuter.java:135)
+	at org.gradle.internal.Try$Failure.ifSuccessfulOrElse(Try.java:288)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:133)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:121)
+	at org.gradle.api.internal.tasks.execution.ProblemsTaskPathTrackingTaskExecuter.execute(ProblemsTaskPathTrackingTaskExecuter.java:41)
+	at org.gradle.api.internal.tasks.execution.FinalizePropertiesTaskExecuter.execute(FinalizePropertiesTaskExecuter.java:46)
+	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+	at org.gradle.api.internal.tasks.execution.SkipTaskWithNoActionsExecuter.execute(SkipTaskWithNoActionsExecuter.java:57)
+	at org.gradle.api.internal.tasks.execution.SkipOnlyIfTaskExecuter.execute(SkipOnlyIfTaskExecuter.java:74)
+	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.executeTask(EventFiringTaskExecuter.java:77)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:55)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:52)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:209)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:204)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter.execute(EventFiringTaskExecuter.java:52)
+	at org.gradle.execution.plan.LocalTaskNodeExecutor.execute(LocalTaskNodeExecutor.java:45)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:355)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:342)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.lambda$execute$0(DefaultTaskExecutionGraph.java:338)
+	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:84)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:338)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:327)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.execute(DefaultPlanExecutor.java:459)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.run(DefaultPlanExecutor.java:376)
+	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
+	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
+Caused by: org.gradle.api.internal.exceptions.MarkedVerificationException: There were failing tests. See the report at: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/build/reports/tests/testDebugUnitTest/index.html
+	at org.gradle.api.tasks.testing.AbstractTestTask.handleTestFailures(AbstractTestTask.java:703)
+	at org.gradle.api.tasks.testing.AbstractTestTask.handleCollectedResults(AbstractTestTask.java:535)
+	at org.gradle.api.tasks.testing.AbstractTestTask.executeTests(AbstractTestTask.java:527)
+	at org.gradle.api.tasks.testing.Test.executeTests(Test.java:714)
+	at com.android.build.gradle.tasks.factory.AndroidUnitTest.executeTests(AndroidUnitTest.java:172)
+	at org.gradle.internal.reflect.JavaMethod.invoke(JavaMethod.java:125)
+	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.doExecute(StandardTaskAction.java:58)
+	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.execute(StandardTaskAction.java:51)
+	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.execute(StandardTaskAction.java:29)
+	at org.gradle.api.internal.tasks.execution.TaskExecution$3.run(TaskExecution.java:252)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:29)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:26)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.run(DefaultBuildOperationRunner.java:47)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeAction(TaskExecution.java:237)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeActions(TaskExecution.java:220)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeWithPreviousOutputFiles(TaskExecution.java:203)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.execute(TaskExecution.java:170)
+	at org.gradle.internal.execution.steps.ExecuteStep.executeInternal(ExecuteStep.java:105)
+	at org.gradle.internal.execution.steps.ExecuteStep.access$000(ExecuteStep.java:44)
+	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:59)
+	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:56)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:209)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:204)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+	at org.gradle.internal.execution.steps.ExecuteStep.execute(ExecuteStep.java:56)
+	at org.gradle.internal.execution.steps.ExecuteStep.execute(ExecuteStep.java:44)
+	at org.gradle.internal.execution.steps.CancelExecutionStep.execute(CancelExecutionStep.java:42)
+	at org.gradle.internal.execution.steps.TimeoutStep.executeWithoutTimeout(TimeoutStep.java:75)
+	at org.gradle.internal.execution.steps.TimeoutStep.execute(TimeoutStep.java:55)
+	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:50)
+	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:28)
+	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.execute(RemovePreviousOutputsStep.java:68)
+	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.execute(RemovePreviousOutputsStep.java:38)
+	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:61)
+	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:26)
+	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:69)
+	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:46)
+	at org.gradle.internal.execution.steps.ResolveInputChangesStep.execute(ResolveInputChangesStep.java:39)
+	at org.gradle.internal.execution.steps.ResolveInputChangesStep.execute(ResolveInputChangesStep.java:28)
+	at org.gradle.internal.execution.steps.BuildCacheStep.executeWithoutCache(BuildCacheStep.java:189)
+	at org.gradle.internal.execution.steps.BuildCacheStep.executeAndStoreInCache(BuildCacheStep.java:145)
+	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$executeWithCache$4(BuildCacheStep.java:101)
+	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$executeWithCache$5(BuildCacheStep.java:101)
+	at org.gradle.internal.Try$Success.map(Try.java:170)
+	at org.gradle.internal.execution.steps.BuildCacheStep.executeWithCache(BuildCacheStep.java:85)
+	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$execute$0(BuildCacheStep.java:74)
+	at org.gradle.internal.Either$Left.fold(Either.java:116)
+	at org.gradle.internal.execution.caching.CachingState.fold(CachingState.java:62)
+	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:73)
+	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:48)
+	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:46)
+	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:35)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.executeBecause(SkipUpToDateStep.java:75)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.lambda$execute$2(SkipUpToDateStep.java:53)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:53)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:35)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:37)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:27)
+	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:49)
+	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:27)
+	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:71)
+	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:39)
+	at org.gradle.internal.execution.steps.ResolveChangesStep.execute(ResolveChangesStep.java:64)
+	at org.gradle.internal.execution.steps.ResolveChangesStep.execute(ResolveChangesStep.java:35)
+	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:62)
+	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:40)
+	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:76)
+	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:45)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.executeWithNonEmptySources(AbstractSkipEmptyWorkStep.java:136)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:66)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:38)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsStartedStep.execute(MarkSnapshottingInputsStartedStep.java:38)
+	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:36)
+	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:23)
+	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.execute(HandleStaleOutputsStep.java:75)
+	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.execute(HandleStaleOutputsStep.java:41)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.lambda$execute$0(AssignMutableWorkspaceStep.java:35)
+	at org.gradle.api.internal.tasks.execution.TaskExecution$4.withWorkspace(TaskExecution.java:297)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:31)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:22)
+	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:40)
+	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:23)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.lambda$execute$2(ExecuteWorkBuildOperationFiringStep.java:67)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:67)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:39)
+	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:46)
+	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:34)
+	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:47)
+	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:34)
+	at org.gradle.internal.execution.impl.DefaultExecutionEngine$1.execute(DefaultExecutionEngine.java:64)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:132)
+	... 29 more
+
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.1.0/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD FAILED in 7m 34s
+81 actionable tasks: 75 executed, 6 from cache

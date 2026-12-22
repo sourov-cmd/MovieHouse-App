@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MbOneWorkOneCardTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:05.550Z" hostname="runnervmee2he" time="0.005">
+  <properties/>
+  <testcase name="without a plain edition the feed's own first pick keeps the slot" classname="dev.sourovstore.moviehouse.data.MbOneWorkOneCardTest" time="0.001"/>
+  <testcase name="search keeps every edition separate" classname="dev.sourovstore.moviehouse.data.MbOneWorkOneCardTest" time="0.001"/>
+  <testcase name="an edition of a work the screen already shows stays folded away on a shelf" classname="dev.sourovstore.moviehouse.data.MbOneWorkOneCardTest" time="0.0"/>
+  <testcase name="what MovieBox files as adult never sits on a general shelf" classname="dev.sourovstore.moviehouse.data.MbOneWorkOneCardTest" time="0.001"/>
+  <testcase name="the same subject twice in one answer is one card, on a shelf and in search" classname="dev.sourovstore.moviehouse.data.MbOneWorkOneCardTest" time="0.001"/>
+  <testcase name="a mainstream dub with restrictKid stays on the shelf, unbadged" classname="dev.sourovstore.moviehouse.data.MbOneWorkOneCardTest" time="0.0"/>
+  <testcase name="season packs are different things to watch and keep their own slots" classname="dev.sourovstore.moviehouse.data.MbOneWorkOneCardTest" time="0.0"/>
+  <testcase name="a shelf shows one work once, and the plain original takes the slot" classname="dev.sourovstore.moviehouse.data.MbOneWorkOneCardTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

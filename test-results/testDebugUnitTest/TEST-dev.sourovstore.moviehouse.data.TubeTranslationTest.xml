@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeTranslationTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:12.833Z" hostname="runnervmee2he" time="0.007">
+  <properties/>
+  <testcase name="parseReadsEachServersAnswer" classname="dev.sourovstore.moviehouse.data.TubeTranslationTest" time="0.004"/>
+  <testcase name="normalizeUrlTakesHttpsAndLocalHttpOnly" classname="dev.sourovstore.moviehouse.data.TubeTranslationTest" time="0.001"/>
+  <testcase name="titledTextRoundTrips" classname="dev.sourovstore.moviehouse.data.TubeTranslationTest" time="0.0"/>
+  <testcase name="lingvaChunksKeepLinesAndStaySmall" classname="dev.sourovstore.moviehouse.data.TubeTranslationTest" time="0.002"/>
+  <testcase name="targetCodesFollowEachServer" classname="dev.sourovstore.moviehouse.data.TubeTranslationTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

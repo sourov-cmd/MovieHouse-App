@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.ui.home.HomeCategoryParityTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:34.270Z" hostname="runnervmee2he" time="0.167">
+  <properties/>
+  <testcase name="18+ is not on home by default" classname="dev.sourovstore.moviehouse.ui.home.HomeCategoryParityTest" time="0.031"/>
+  <testcase name="the switch cannot be turned on without the age confirmation" classname="dev.sourovstore.moviehouse.ui.home.HomeCategoryParityTest" time="0.019"/>
+  <testcase name="only the slices the recipe marks for home are drawn there" classname="dev.sourovstore.moviehouse.ui.home.HomeCategoryParityTest" time="0.019"/>
+  <testcase name="turning the switch off again takes effect at once and needs nothing" classname="dev.sourovstore.moviehouse.ui.home.HomeCategoryParityTest" time="0.022"/>
+  <testcase name="the recipe decides the order, not the app" classname="dev.sourovstore.moviehouse.ui.home.HomeCategoryParityTest" time="0.018"/>
+  <testcase name="with consent and the age confirmed they appear" classname="dev.sourovstore.moviehouse.ui.home.HomeCategoryParityTest" time="0.018"/>
+  <testcase name="Family Mode does not remove the ordinary categories" classname="dev.sourovstore.moviehouse.ui.home.HomeCategoryParityTest" time="0.018"/>
+  <testcase name="Family Mode overrides consent completely" classname="dev.sourovstore.moviehouse.ui.home.HomeCategoryParityTest" time="0.021"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

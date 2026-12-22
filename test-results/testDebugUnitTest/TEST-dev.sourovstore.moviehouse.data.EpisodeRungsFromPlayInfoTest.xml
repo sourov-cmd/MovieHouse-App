@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.EpisodeRungsFromPlayInfoTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:03.677Z" hostname="runnervmee2he" time="0.151">
+  <properties/>
+  <testcase name="the resource listing is asked for with the page size the origin accepts" classname="dev.sourovstore.moviehouse.data.EpisodeRungsFromPlayInfoTest" time="0.026"/>
+  <testcase name="a stream belonging to another episode is not this episode's rung" classname="dev.sourovstore.moviehouse.data.EpisodeRungsFromPlayInfoTest" time="0.026"/>
+  <testcase name="a rung with a stated size wins, and a whole file beats a manifest representation" classname="dev.sourovstore.moviehouse.data.EpisodeRungsFromPlayInfoTest" time="0.023"/>
+  <testcase name="every rung the origin publishes is offered, and 480P is one of them" classname="dev.sourovstore.moviehouse.data.EpisodeRungsFromPlayInfoTest" time="0.025"/>
+  <testcase name="one file labelled twice belongs to its lower rung, never to the higher one" classname="dev.sourovstore.moviehouse.data.EpisodeRungsFromPlayInfoTest" time="0.023"/>
+  <testcase name="no size is ever invented — a manifest rung carries none and a file's is measured" classname="dev.sourovstore.moviehouse.data.EpisodeRungsFromPlayInfoTest" time="0.027"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

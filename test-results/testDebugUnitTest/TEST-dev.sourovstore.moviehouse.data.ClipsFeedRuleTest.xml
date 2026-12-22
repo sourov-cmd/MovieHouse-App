@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.ClipsFeedRuleTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:03.165Z" hostname="runnervmee2he" time="0.013">
+  <properties/>
+  <testcase name="a title whose first file is a film enters with a shorter one" classname="dev.sourovstore.moviehouse.data.ClipsFeedRuleTest" time="0.009"/>
+  <testcase name="the feed walks one title at a time" classname="dev.sourovstore.moviehouse.data.ClipsFeedRuleTest" time="0.004"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

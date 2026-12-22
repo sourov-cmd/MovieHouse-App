@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.LanePlanTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:03.864Z" hostname="runnervmee2he" time="0.004">
+  <properties/>
+  <testcase name="only the capped origin hosts are split" classname="dev.sourovstore.moviehouse.data.LanePlanTest" time="0.001"/>
+  <testcase name="a piece shorter than the first piece is still one whole piece" classname="dev.sourovstore.moviehouse.data.LanePlanTest" time="0.001"/>
+  <testcase name="a 1080p segment starts with a small piece so the picture does not wait" classname="dev.sourovstore.moviehouse.data.LanePlanTest" time="0.0"/>
+  <testcase name="a content range names the whole length" classname="dev.sourovstore.moviehouse.data.LanePlanTest" time="0.0"/>
+  <testcase name="an odd length still covers every byte" classname="dev.sourovstore.moviehouse.data.LanePlanTest" time="0.0"/>
+  <testcase name="one lane is the whole thing" classname="dev.sourovstore.moviehouse.data.LanePlanTest" time="0.0"/>
+  <testcase name="a typical 1 MB segment splits into whole pieces" classname="dev.sourovstore.moviehouse.data.LanePlanTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

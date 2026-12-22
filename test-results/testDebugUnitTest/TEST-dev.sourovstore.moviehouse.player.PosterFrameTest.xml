@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.PosterFrameTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:22.601Z" hostname="runnervmee2he" time="0.004">
+  <properties/>
+  <testcase name="a taller cover than the card is fitted, not trimmed" classname="dev.sourovstore.moviehouse.player.PosterFrameTest" time="0.003"/>
+  <testcase name="every cover shape in their catalogue fits inside the card whole" classname="dev.sourovstore.moviehouse.player.PosterFrameTest" time="0.001"/>
+  <testcase name="the card is the shape their own card is" classname="dev.sourovstore.moviehouse.player.PosterFrameTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

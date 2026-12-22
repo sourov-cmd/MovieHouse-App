@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.tv.TvRulesTest" tests="28" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:45:28.506Z" hostname="runnervmee2he" time="0.587">
+  <properties/>
+  <testcase name="tvUserAgentPassesTheLiveGatewayGate" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.06"/>
+  <testcase name="midnightPin" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.043"/>
+  <testcase name="captionsAreOpenedThroughDefaultDataSource" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.007"/>
+  <testcase name="likeCounts" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.015"/>
+  <testcase name="searchNeverAsksForMoreThanTheOriginAllows" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.013"/>
+  <testcase name="noEmojiAndOnlyTheRealBrandMark" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.146"/>
+  <testcase name="qualityNeverChangesTheLanguageEdition" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.043"/>
+  <testcase name="shelfAndGridKeysAreTheCardAlone" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.017"/>
+  <testcase name="everyCategoryHasItsShelves" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.001"/>
+  <testcase name="pictureModes" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.0"/>
+  <testcase name="installsOnBoxesWithoutLeanbackAndShowsOnBothLaunchers" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.001"/>
+  <testcase name="clipsPlayTheRungTheBoxCanAfford" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.003"/>
+  <testcase name="editionBadges" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.006"/>
+  <testcase name="aOneGigBoxNeverBuffersMoreThan24Mb" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.001"/>
+  <testcase name="tvProfilesCanBeCreatedEditedAndDeletedUnderThePhoneRules" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.005"/>
+  <testcase name="bandStoryIsRunningTextAndMusicIsLabelled" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.012"/>
+  <testcase name="rowsAreMadeOfWholeCards" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.003"/>
+  <testcase name="captionsAreGatheredLikeThePhone" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.002"/>
+  <testcase name="versionIsTheTvLine" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.001"/>
+  <testcase name="searchKeyboardRules" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.012"/>
+  <testcase name="historyCaptions" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.008"/>
+  <testcase name="storyIsNotJustTheTitle" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.005"/>
+  <testcase name="memoryTiers" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.0"/>
+  <testcase name="subtitleButtonNamesStayShort" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.084"/>
+  <testcase name="tvDailyLimitIsSetAndKeptUnderThePhoneRules" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.008"/>
+  <testcase name="tvProfilesUseTheSharedStoreAndKidsHidesAdult" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.006"/>
+  <testcase name="playerFocusRules" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.007"/>
+  <testcase name="coversAreNeverCropped" classname="dev.sourovstore.moviehouse.tv.TvRulesTest" time="0.068"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

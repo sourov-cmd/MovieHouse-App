@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeNotificationStoreTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:11.773Z" hostname="runnervmee2he" time="0.136">
+  <properties/>
+  <testcase name="clearing the list never re-notifies the same videos" classname="dev.sourovstore.moviehouse.data.TubeNotificationStoreTest" time="0.031"/>
+  <testcase name="first check of a channel seeds silently, second check notifies only the new video" classname="dev.sourovstore.moviehouse.data.TubeNotificationStoreTest" time="0.038"/>
+  <testcase name="noting the same page twice never notifies twice" classname="dev.sourovstore.moviehouse.data.TubeNotificationStoreTest" time="0.021"/>
+  <testcase name="newest notification leads and the unread count clears on open" classname="dev.sourovstore.moviehouse.data.TubeNotificationStoreTest" time="0.027"/>
+  <testcase name="a notification opens as the feed video it came from" classname="dev.sourovstore.moviehouse.data.TubeNotificationStoreTest" time="0.019"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

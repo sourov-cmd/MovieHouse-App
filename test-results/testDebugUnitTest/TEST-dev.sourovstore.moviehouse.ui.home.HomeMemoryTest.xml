@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.ui.home.HomeMemoryTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:50:44.880Z" hostname="runnervmee2he" time="0.023">
+  <properties/>
+  <testcase name="a shelf that ended is not asked again" classname="dev.sourovstore.moviehouse.ui.home.HomeMemoryTest" time="0.016"/>
+  <testcase name="Family mode staying as it is keeps the memory" classname="dev.sourovstore.moviehouse.ui.home.HomeMemoryTest" time="0.005"/>
+  <testcase name="pages appended while scrolling are still there on the way back" classname="dev.sourovstore.moviehouse.ui.home.HomeMemoryTest" time="0.001"/>
+  <testcase name="turning Family mode on throws the memory away" classname="dev.sourovstore.moviehouse.ui.home.HomeMemoryTest" time="0.0"/>
+  <testcase name="a shelf nobody scrolled starts where the feed says" classname="dev.sourovstore.moviehouse.ui.home.HomeMemoryTest" time="0.0"/>
+  <testcase name="each shelf remembers only its own pages" classname="dev.sourovstore.moviehouse.ui.home.HomeMemoryTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

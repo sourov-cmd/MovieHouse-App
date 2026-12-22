@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeLanSyncTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:11.373Z" hostname="runnervmee2he" time="0.019">
+  <properties/>
+  <testcase name="a pairing round-trips through the QR text" classname="dev.sourovstore.moviehouse.data.TubeLanSyncTest" time="0.004"/>
+  <testcase name="both sides seal and open each other's backup" classname="dev.sourovstore.moviehouse.data.TubeLanSyncTest" time="0.01"/>
+  <testcase name="a hello round-trips and a broken one is refused" classname="dev.sourovstore.moviehouse.data.TubeLanSyncTest" time="0.001"/>
+  <testcase name="a pairing outside the local network is refused" classname="dev.sourovstore.moviehouse.data.TubeLanSyncTest" time="0.0"/>
+  <testcase name="a device that never saw the QR cannot open the backup" classname="dev.sourovstore.moviehouse.data.TubeLanSyncTest" time="0.002"/>
+  <testcase name="a tampered or reflected message does not open" classname="dev.sourovstore.moviehouse.data.TubeLanSyncTest" time="0.001"/>
+  <testcase name="a broken pairing is refused" classname="dev.sourovstore.moviehouse.data.TubeLanSyncTest" time="0.001"/>
+  <testcase name="the check code is six digits and follows the token" classname="dev.sourovstore.moviehouse.data.TubeLanSyncTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

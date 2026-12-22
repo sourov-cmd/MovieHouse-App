@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.OwnerRound128Test" tests="15" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:22.270Z" hostname="runnervmee2he" time="0.012">
+  <properties/>
+  <testcase name="a chosen ceiling is reported as the ceiling" classname="dev.sourovstore.moviehouse.player.OwnerRound128Test" time="0.001"/>
+  <testcase name="5_1 and Dolby survive the rename, only the wrong language word goes" classname="dev.sourovstore.moviehouse.player.OwnerRound128Test" time="0.0"/>
+  <testcase name="a short drama episode is a clip and a feature film is not" classname="dev.sourovstore.moviehouse.player.OwnerRound128Test" time="0.007"/>
+  <testcase name="the pill reports the picture that is really on the screen" classname="dev.sourovstore.moviehouse.player.OwnerRound128Test" time="0.0"/>
+  <testcase name="a short shelf stays on the front page and is the one that opens Clips" classname="dev.sourovstore.moviehouse.player.OwnerRound128Test" time="0.001"/>
+  <testcase name="the row's own language wins over a proven copy of another language" classname="dev.sourovstore.moviehouse.player.OwnerRound128Test" time="0.001"/>
+  <testcase name="a bracketed language in the title is the edition, a print marker is not" classname="dev.sourovstore.moviehouse.player.OwnerRound128Test" time="0.0"/>
+  <testcase name="the Clips feed keeps the dub a viewer here can follow" classname="dev.sourovstore.moviehouse.player.OwnerRound128Test" time="0.001"/>
+  <testcase name="nothing measured yet says neither a number nor a promise" classname="dev.sourovstore.moviehouse.player.OwnerRound128Test" time="0.0"/>
+  <testcase name="an Original edition never renames anything" classname="dev.sourovstore.moviehouse.player.OwnerRound128Test" time="0.0"/>
+  <testcase name="a course of parts is an episode title, so its parts can play" classname="dev.sourovstore.moviehouse.player.OwnerRound128Test" time="0.0"/>
+  <testcase name="two tracks are never renamed - there the tags are all there is" classname="dev.sourovstore.moviehouse.player.OwnerRound128Test" time="0.0"/>
+  <testcase name="with no copy of that edition, something still plays" classname="dev.sourovstore.moviehouse.player.OwnerRound128Test" time="0.0"/>
+  <testcase name="a one-track copy is named by its edition, not by the file's wrong tag" classname="dev.sourovstore.moviehouse.player.OwnerRound128Test" time="0.0"/>
+  <testcase name="a language code becomes the name their titles are tagged with" classname="dev.sourovstore.moviehouse.player.OwnerRound128Test" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeHomeChipsTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:11.362Z" hostname="runnervmee2he" time="0.004">
+  <properties/>
+  <testcase name="watched keeps only the history videos" classname="dev.sourovstore.moviehouse.data.TubeHomeChipsTest" time="0.002"/>
+  <testcase name="all keeps every row kind in feed order" classname="dev.sourovstore.moviehouse.data.TubeHomeChipsTest" time="0.0"/>
+  <testcase name="recently uploaded keeps the last seven days, newest first" classname="dev.sourovstore.moviehouse.data.TubeHomeChipsTest" time="0.001"/>
+  <testcase name="an explicit live or watched chip wins over its own filter" classname="dev.sourovstore.moviehouse.data.TubeHomeChipsTest" time="0.0"/>
+  <testcase name="no content filter on keeps every row" classname="dev.sourovstore.moviehouse.data.TubeHomeChipsTest" time="0.0"/>
+  <testcase name="a streamed prefix still reads its age" classname="dev.sourovstore.moviehouse.data.TubeHomeChipsTest" time="0.0"/>
+  <testcase name="content filters hide shorts live and watched but never channel rows" classname="dev.sourovstore.moviehouse.data.TubeHomeChipsTest" time="0.0"/>
+  <testcase name="live keeps only the live rows" classname="dev.sourovstore.moviehouse.data.TubeHomeChipsTest" time="0.0"/>
+  <testcase name="new to you drops watched videos and non-video rows" classname="dev.sourovstore.moviehouse.data.TubeHomeChipsTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

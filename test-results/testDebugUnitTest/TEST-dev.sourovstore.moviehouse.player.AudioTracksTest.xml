@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.AudioTracksTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:16.868Z" hostname="runnervmee2he" time="0.18">
+  <properties/>
+  <testcase name="two tracks of one language are told apart" classname="dev.sourovstore.moviehouse.player.AudioTracksTest" time="0.025"/>
+  <testcase name="a track the handset cannot decode is never offered" classname="dev.sourovstore.moviehouse.player.AudioTracksTest" time="0.018"/>
+  <testcase name="every language the file carries is offered, and nothing else" classname="dev.sourovstore.moviehouse.player.AudioTracksTest" time="0.018"/>
+  <testcase name="the Settings name and the file tag meet in the middle" classname="dev.sourovstore.moviehouse.player.AudioTracksTest" time="0.017"/>
+  <testcase name="an untagged or multi-language track is called Original, never blank" classname="dev.sourovstore.moviehouse.player.AudioTracksTest" time="0.022"/>
+  <testcase name="speed reads the way YouTube reads" classname="dev.sourovstore.moviehouse.player.AudioTracksTest" time="0.016"/>
+  <testcase name="audio groups are returned in the order the options counted them" classname="dev.sourovstore.moviehouse.player.AudioTracksTest" time="0.042"/>
+  <testcase name="a language the file does not have leaves the file's own choice alone" classname="dev.sourovstore.moviehouse.player.AudioTracksTest" time="0.021"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

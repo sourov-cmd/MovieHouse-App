@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.ScrubAndFineVolumeTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:23.026Z" hostname="runnervmee2he" time="0.302">
+  <properties/>
+  <testcase name="a scrub lands where the drag points and never outside the film" classname="dev.sourovstore.moviehouse.player.ScrubAndFineVolumeTest" time="0.034"/>
+  <testcase name="the level cannot leave the range, and silence really is silence" classname="dev.sourovstore.moviehouse.player.ScrubAndFineVolumeTest" time="0.047"/>
+  <testcase name="a small drag changes the level even on a device with few steps" classname="dev.sourovstore.moviehouse.player.ScrubAndFineVolumeTest" time="0.033"/>
+  <testcase name="dragging the full width covers a share of the running time, clamped at both ends" classname="dev.sourovstore.moviehouse.player.ScrubAndFineVolumeTest" time="0.033"/>
+  <testcase name="a sideways drag is reported to the player" classname="dev.sourovstore.moviehouse.player.ScrubAndFineVolumeTest" time="0.046"/>
+  <testcase name="a vertical drag is still a vertical drag" classname="dev.sourovstore.moviehouse.player.ScrubAndFineVolumeTest" time="0.044"/>
+  <testcase name="a full screen drag covers the whole range once, not several times over" classname="dev.sourovstore.moviehouse.player.ScrubAndFineVolumeTest" time="0.032"/>
+  <testcase name="the level splits into a system step and the gain under it" classname="dev.sourovstore.moviehouse.player.ScrubAndFineVolumeTest" time="0.032"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

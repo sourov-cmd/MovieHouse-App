@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MovieBoxDetectorFilesTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:06.584Z" hostname="runnervmee2he" time="0.18">
+  <properties/>
+  <testcase name="a subject whose cookie is empty still yields its signed files, best first" classname="dev.sourovstore.moviehouse.data.MovieBoxDetectorFilesTest" time="0.02"/>
+  <testcase name="a file too small to be a film or an episode is left out" classname="dev.sourovstore.moviehouse.data.MovieBoxDetectorFilesTest" time="0.019"/>
+  <testcase name="the detector's own download link is the same copy and is not offered twice" classname="dev.sourovstore.moviehouse.data.MovieBoxDetectorFilesTest" time="0.017"/>
+  <testcase name="an episode gets its own file and not another episode's" classname="dev.sourovstore.moviehouse.data.MovieBoxDetectorFilesTest" time="0.017"/>
+  <testcase name="two signatures over one copy count as one file" classname="dev.sourovstore.moviehouse.data.MovieBoxDetectorFilesTest" time="0.026"/>
+  <testcase name="the decoy MovieBox hands to callers it distrusts is never offered" classname="dev.sourovstore.moviehouse.data.MovieBoxDetectorFilesTest" time="0.034"/>
+  <testcase name="a membership-gated copy is offered after the free ones, never dropped" classname="dev.sourovstore.moviehouse.data.MovieBoxDetectorFilesTest" time="0.021"/>
+  <testcase name="no detectors means no files, and no crash" classname="dev.sourovstore.moviehouse.data.MovieBoxDetectorFilesTest" time="0.023"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

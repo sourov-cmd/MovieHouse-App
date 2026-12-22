@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.account.AuthBlockMessageScreenshotTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:46:49.964Z" hostname="runnervmee2he" time="6.71">
+  <properties/>
+  <testcase name="mailPaused" classname="dev.sourovstore.moviehouse.account.AuthBlockMessageScreenshotTest" time="6.359"/>
+  <testcase name="signupsPaused" classname="dev.sourovstore.moviehouse.account.AuthBlockMessageScreenshotTest" time="0.173"/>
+  <testcase name="lastMinute" classname="dev.sourovstore.moviehouse.account.AuthBlockMessageScreenshotTest" time="0.178"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeSearchTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:12.085Z" hostname="runnervmee2he" time="0.011">
+  <properties/>
+  <testcase name="live is a video search with the live flag" classname="dev.sourovstore.moviehouse.data.TubeSearchTest" time="0.003"/>
+  <testcase name="suggestion picture drops under data saver like Flow" classname="dev.sourovstore.moviehouse.data.TubeSearchTest" time="0.001"/>
+  <testcase name="recent entries keep voice and filters, latest winning" classname="dev.sourovstore.moviehouse.data.TubeSearchTest" time="0.003"/>
+  <testcase name="exact words ride in the token beside any filter" classname="dev.sourovstore.moviehouse.data.TubeSearchTest" time="0.0"/>
+  <testcase name="suggestions read the bare and the wrapped answer" classname="dev.sourovstore.moviehouse.data.TubeSearchTest" time="0.001"/>
+  <testcase name="channel and playlist searches drop video-only narrowing" classname="dev.sourovstore.moviehouse.data.TubeSearchTest" time="0.0"/>
+  <testcase name="watch state filters locally and never enters the token" classname="dev.sourovstore.moviehouse.data.TubeSearchTest" time="0.001"/>
+  <testcase name="recent matching and removal ignore case" classname="dev.sourovstore.moviehouse.data.TubeSearchTest" time="0.0"/>
+  <testcase name="type and sort tokens match YouTube's dialog" classname="dev.sourovstore.moviehouse.data.TubeSearchTest" time="0.0"/>
+  <testcase name="recent searches move repeats up and stay capped" classname="dev.sourovstore.moviehouse.data.TubeSearchTest" time="0.0"/>
+  <testcase name="no narrowing sends no token" classname="dev.sourovstore.moviehouse.data.TubeSearchTest" time="0.001"/>
+  <testcase name="recent panel order and completion emphasis follow Flow" classname="dev.sourovstore.moviehouse.data.TubeSearchTest" time="0.0"/>
+  <testcase name="upload duration and features combine in one token" classname="dev.sourovstore.moviehouse.data.TubeSearchTest" time="0.0"/>
+  <testcase name="a filtered page pages further only within its bound" classname="dev.sourovstore.moviehouse.data.TubeSearchTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

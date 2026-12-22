@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.round5.Round5ScreenshotTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:24.749Z" hostname="runnervmee2he" time="1.999">
+  <properties/>
+  <testcase name="clipsCoach" classname="dev.sourovstore.moviehouse.round5.Round5ScreenshotTest" time="0.401"/>
+  <testcase name="volume20" classname="dev.sourovstore.moviehouse.round5.Round5ScreenshotTest" time="0.109"/>
+  <testcase name="volume60" classname="dev.sourovstore.moviehouse.round5.Round5ScreenshotTest" time="0.11"/>
+  <testcase name="doubleTapForward" classname="dev.sourovstore.moviehouse.round5.Round5ScreenshotTest" time="0.12"/>
+  <testcase name="doubleTapBack" classname="dev.sourovstore.moviehouse.round5.Round5ScreenshotTest" time="0.108"/>
+  <testcase name="zoom" classname="dev.sourovstore.moviehouse.round5.Round5ScreenshotTest" time="0.11"/>
+  <testcase name="scrub" classname="dev.sourovstore.moviehouse.round5.Round5ScreenshotTest" time="0.124"/>
+  <testcase name="brightness35" classname="dev.sourovstore.moviehouse.round5.Round5ScreenshotTest" time="0.108"/>
+  <testcase name="volume0" classname="dev.sourovstore.moviehouse.round5.Round5ScreenshotTest" time="0.117"/>
+  <testcase name="subtitlePanel" classname="dev.sourovstore.moviehouse.round5.Round5ScreenshotTest" time="0.547"/>
+  <testcase name="holdSpeed" classname="dev.sourovstore.moviehouse.round5.Round5ScreenshotTest" time="0.144"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

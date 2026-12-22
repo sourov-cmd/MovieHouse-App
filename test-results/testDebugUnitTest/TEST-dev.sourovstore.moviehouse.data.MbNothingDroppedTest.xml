@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MbNothingDroppedTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:05.536Z" hostname="runnervmee2he" time="0.013">
+  <properties/>
+  <testcase name="their music section is no longer deleted" classname="dev.sourovstore.moviehouse.data.MbNothingDroppedTest" time="0.005"/>
+  <testcase name="a clip never appears among the films" classname="dev.sourovstore.moviehouse.data.MbNothingDroppedTest" time="0.0"/>
+  <testcase name="nothing is lost across the two groups" classname="dev.sourovstore.moviehouse.data.MbNothingDroppedTest" time="0.001"/>
+  <testcase name="a source says which subject and episode it came from" classname="dev.sourovstore.moviehouse.data.MbNothingDroppedTest" time="0.006"/>
+  <testcase name="a source from anywhere else is not mistaken for one of ours" classname="dev.sourovstore.moviehouse.data.MbNothingDroppedTest" time="0.0"/>
+  <testcase name="every section they publish is recognised" classname="dev.sourovstore.moviehouse.data.MbNothingDroppedTest" time="0.0"/>
+  <testcase name="but the clips are still there when a page asks for them" classname="dev.sourovstore.moviehouse.data.MbNothingDroppedTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

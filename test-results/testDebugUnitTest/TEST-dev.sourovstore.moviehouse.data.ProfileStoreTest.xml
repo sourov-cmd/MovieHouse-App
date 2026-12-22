@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.ProfileStoreTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:07.803Z" hostname="runnervmee2he" time="0.216">
+  <properties/>
+  <testcase name="private activates once and then needs its pin" classname="dev.sourovstore.moviehouse.data.ProfileStoreTest" time="0.054"/>
+  <testcase name="pin locks verify and reject" classname="dev.sourovstore.moviehouse.data.ProfileStoreTest" time="0.054"/>
+  <testcase name="main keeps the empty scope key, others are prefixed" classname="dev.sourovstore.moviehouse.data.ProfileStoreTest" time="0.024"/>
+  <testcase name="entering switches the active profile" classname="dev.sourovstore.moviehouse.data.ProfileStoreTest" time="0.026"/>
+  <testcase name="custom limit is five and only customs delete" classname="dev.sourovstore.moviehouse.data.ProfileStoreTest" time="0.039"/>
+  <testcase name="defaults exist and main is active" classname="dev.sourovstore.moviehouse.data.ProfileStoreTest" time="0.018"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

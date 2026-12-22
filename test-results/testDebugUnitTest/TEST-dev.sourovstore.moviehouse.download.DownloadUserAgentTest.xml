@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.download.DownloadUserAgentTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:14.542Z" hostname="runnervmee2he" time="0.079">
+  <properties/>
+  <testcase name="a browser user agent in the registry is replaced, and nothing else is touched" classname="dev.sourovstore.moviehouse.download.DownloadUserAgentTest" time="0.028"/>
+  <testcase name="the user agent every download goes out with is not a browser" classname="dev.sourovstore.moviehouse.download.DownloadUserAgentTest" time="0.017"/>
+  <testcase name="a registry written by an older build is healed on the way out" classname="dev.sourovstore.moviehouse.download.DownloadUserAgentTest" time="0.019"/>
+  <testcase name="the three strings measured at 428 are recognised, and the ones at 206 are not" classname="dev.sourovstore.moviehouse.download.DownloadUserAgentTest" time="0.015"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

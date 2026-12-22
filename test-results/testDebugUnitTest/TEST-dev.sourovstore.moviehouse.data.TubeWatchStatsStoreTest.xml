@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeWatchStatsStoreTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:12.855Z" hostname="runnervmee2he" time="0.086">
+  <properties/>
+  <testcase name="blank video id or blank title never breaks the ledger" classname="dev.sourovstore.moviehouse.data.TubeWatchStatsStoreTest" time="0.019"/>
+  <testcase name="clear empties the ledger" classname="dev.sourovstore.moviehouse.data.TubeWatchStatsStoreTest" time="0.017"/>
+  <testcase name="a session under five seconds is an open-and-close, not a watch" classname="dev.sourovstore.moviehouse.data.TubeWatchStatsStoreTest" time="0.018"/>
+  <testcase name="records a session with its seconds and song flag, newest first" classname="dev.sourovstore.moviehouse.data.TubeWatchStatsStoreTest" time="0.016"/>
+  <testcase name="a re-watch is a second session, not a replacement" classname="dev.sourovstore.moviehouse.data.TubeWatchStatsStoreTest" time="0.016"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

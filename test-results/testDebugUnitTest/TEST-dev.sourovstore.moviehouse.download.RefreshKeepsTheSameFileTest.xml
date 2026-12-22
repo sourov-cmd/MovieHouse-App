@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.download.RefreshKeepsTheSameFileTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:16.282Z" hostname="runnervmee2he" time="0.002">
+  <properties/>
+  <testcase name="when that file is gone only the same rung may take its place" classname="dev.sourovstore.moviehouse.download.RefreshKeepsTheSameFileTest" time="0.001"/>
+  <testcase name="a file's identity is its path, never its signature" classname="dev.sourovstore.moviehouse.download.RefreshKeepsTheSameFileTest" time="0.0"/>
+  <testcase name="the same file re-signed is the match" classname="dev.sourovstore.moviehouse.download.RefreshKeepsTheSameFileTest" time="0.0"/>
+  <testcase name="an adaptive download keeps the old directory rule" classname="dev.sourovstore.moviehouse.download.RefreshKeepsTheSameFileTest" time="0.0"/>
+  <testcase name="a rung the viewer did not ask for is never substituted" classname="dev.sourovstore.moviehouse.download.RefreshKeepsTheSameFileTest" time="0.0"/>
+  <testcase name="the sheet entry's own id still wins when the resolve returns it" classname="dev.sourovstore.moviehouse.download.RefreshKeepsTheSameFileTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.CatalogueNumbersTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:01.830Z" hostname="runnervmee2he" time="1.333">
+  <properties/>
+  <testcase name="the 1080P rows have sizes too, which is the other half of his question" classname="dev.sourovstore.moviehouse.data.CatalogueNumbersTest" time="1.074"/>
+  <testcase name="the listing path asks for one rung at a time and never over their page limit" classname="dev.sourovstore.moviehouse.data.CatalogueNumbersTest" time="0.063"/>
+  <testcase name="the tabs are the rungs the catalogue names" classname="dev.sourovstore.moviehouse.data.CatalogueNumbersTest" time="0.039"/>
+  <testcase name="every 480P row reads exactly what the reference app prints" classname="dev.sourovstore.moviehouse.data.CatalogueNumbersTest" time="0.038"/>
+  <testcase name="a film's four rungs arrive in one answer, with the row he filmed" classname="dev.sourovstore.moviehouse.data.CatalogueNumbersTest" time="0.041"/>
+  <testcase name="the advert's 824,720 bytes are never a row's size (owner 2026-10-31, the 0_8MB rows)" classname="dev.sourovstore.moviehouse.data.CatalogueNumbersTest" time="0.036"/>
+  <testcase name="a rung the origin does not carry is never filled with another rung's list" classname="dev.sourovstore.moviehouse.data.CatalogueNumbersTest" time="0.041"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

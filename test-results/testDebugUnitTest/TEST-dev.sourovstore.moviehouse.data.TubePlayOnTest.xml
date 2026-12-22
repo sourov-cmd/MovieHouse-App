@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubePlayOnTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:11.921Z" hostname="runnervmee2he" time="0.001">
+  <properties/>
+  <testcase name="the sheet position reads as minutes and hours" classname="dev.sourovstore.moviehouse.data.TubePlayOnTest" time="0.0"/>
+  <testcase name="a negative position never makes a negative start" classname="dev.sourovstore.moviehouse.data.TubePlayOnTest" time="0.001"/>
+  <testcase name="under a second in is still the plain link" classname="dev.sourovstore.moviehouse.data.TubePlayOnTest" time="0.0"/>
+  <testcase name="the place reached rides in the link as whole seconds" classname="dev.sourovstore.moviehouse.data.TubePlayOnTest" time="0.0"/>
+  <testcase name="a video not started yet hands over the plain link" classname="dev.sourovstore.moviehouse.data.TubePlayOnTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

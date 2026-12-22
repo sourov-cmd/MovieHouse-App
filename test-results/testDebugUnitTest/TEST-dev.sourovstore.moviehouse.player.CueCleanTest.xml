@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.CueCleanTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:19.848Z" hostname="runnervmee2he" time="0.007">
+  <properties/>
+  <testcase name="otherUploaderAdvertsAreDroppedToo" classname="dev.sourovstore.moviehouse.player.CueCleanTest" time="0.001"/>
+  <testcase name="nothingIsEmptyNull" classname="dev.sourovstore.moviehouse.player.CueCleanTest" time="0.0"/>
+  <testcase name="dialogueStays" classname="dev.sourovstore.moviehouse.player.CueCleanTest" time="0.0"/>
+  <testcase name="theAdvertsSeenInTheLabAreDropped" classname="dev.sourovstore.moviehouse.player.CueCleanTest" time="0.0"/>
+  <testcase name="siteStampedTrackNamesAreRecognised" classname="dev.sourovstore.moviehouse.player.CueCleanTest" time="0.0"/>
+  <testcase name="aMixedCueKeepsItsDialogue" classname="dev.sourovstore.moviehouse.player.CueCleanTest" time="0.005"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

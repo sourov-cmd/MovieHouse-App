@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.WindowNotThePageTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:23.713Z" hostname="runnervmee2he" time="0.098">
+  <properties/>
+  <testcase name="a hand-over expires" classname="dev.sourovstore.moviehouse.player.WindowNotThePageTest" time="0.022"/>
+  <testcase name="the picture rectangle inside the window is the film's own shape" classname="dev.sourovstore.moviehouse.player.WindowNotThePageTest" time="0.018"/>
+  <testcase name="a window nobody holds is not up" classname="dev.sourovstore.moviehouse.player.WindowNotThePageTest" time="0.013"/>
+  <testcase name="a remembered size as big as the page is ignored" classname="dev.sourovstore.moviehouse.player.WindowNotThePageTest" time="0.015"/>
+  <testcase name="the platform's own window is believed" classname="dev.sourovstore.moviehouse.player.WindowNotThePageTest" time="0.014"/>
+  <testcase name="the whole page is never believed to be a window" classname="dev.sourovstore.moviehouse.player.WindowNotThePageTest" time="0.016"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

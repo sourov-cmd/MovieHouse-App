@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeMusicVideoTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:11.571Z" hostname="runnervmee2he" time="0.003">
+  <properties/>
+  <testcase name="the official video matches under its own title forms" classname="dev.sourovstore.moviehouse.data.TubeMusicVideoTest" time="0.002"/>
+  <testcase name="a song row, another artist and another title never match" classname="dev.sourovstore.moviehouse.data.TubeMusicVideoTest" time="0.0"/>
+  <testcase name="a version word in the song's own title does not refuse its video" classname="dev.sourovstore.moviehouse.data.TubeMusicVideoTest" time="0.0"/>
+  <testcase name="pick takes the first official video and skips the rest" classname="dev.sourovstore.moviehouse.data.TubeMusicVideoTest" time="0.0"/>
+  <testcase name="other versions and implausible lengths are refused" classname="dev.sourovstore.moviehouse.data.TubeMusicVideoTest" time="0.001"/>
+  <testcase name="artist identity by name when no browse ids stand" classname="dev.sourovstore.moviehouse.data.TubeMusicVideoTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

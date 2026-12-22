@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.update.ReleaseFilesTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:50:45Z" hostname="runnervmee2he" time="0.055">
+  <properties/>
+  <testcase name="every point says something, and every picture resolves to a url" classname="dev.sourovstore.moviehouse.update.ReleaseFilesTest" time="0.034"/>
+  <testcase name="whatsnew json is valid and describes the version being built" classname="dev.sourovstore.moviehouse.update.ReleaseFilesTest" time="0.008"/>
+  <testcase name="releases are listed newest first, so the newest is easy to find" classname="dev.sourovstore.moviehouse.update.ReleaseFilesTest" time="0.007"/>
+  <testcase name="support links are the owner's own channels" classname="dev.sourovstore.moviehouse.update.ReleaseFilesTest" time="0.006"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

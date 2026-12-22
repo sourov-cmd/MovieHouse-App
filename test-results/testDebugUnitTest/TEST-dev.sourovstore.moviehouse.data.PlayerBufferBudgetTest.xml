@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.PlayerBufferBudgetTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:07.786Z" hostname="runnervmee2he" time="0.008">
+  <properties/>
+  <testcase name="the ceiling is held between 24 and 96 MB whatever the heap says" classname="dev.sourovstore.moviehouse.data.PlayerBufferBudgetTest" time="0.001"/>
+  <testcase name="the back buffer shrinks only on a small heap" classname="dev.sourovstore.moviehouse.data.PlayerBufferBudgetTest" time="0.0"/>
+  <testcase name="no film player prioritises time over size any more" classname="dev.sourovstore.moviehouse.data.PlayerBufferBudgetTest" time="0.004"/>
+  <testcase name="live and clips carry the same ceiling beside a paused film" classname="dev.sourovstore.moviehouse.data.PlayerBufferBudgetTest" time="0.003"/>
+  <testcase name="the ceiling is a quarter of the heap the crash rows died on" classname="dev.sourovstore.moviehouse.data.PlayerBufferBudgetTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

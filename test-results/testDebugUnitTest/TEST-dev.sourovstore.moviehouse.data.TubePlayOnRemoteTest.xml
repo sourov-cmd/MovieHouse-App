@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubePlayOnRemoteTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:11.914Z" hostname="runnervmee2he" time="0.006">
+  <properties/>
+  <testcase name="commands outside the bands are refused, not clamped" classname="dev.sourovstore.moviehouse.data.TubePlayOnRemoteTest" time="0.003"/>
+  <testcase name="a broken reply is refused and a bad state id reads as nothing open" classname="dev.sourovstore.moviehouse.data.TubePlayOnRemoteTest" time="0.001"/>
+  <testcase name="every reply round-trips" classname="dev.sourovstore.moviehouse.data.TubePlayOnRemoteTest" time="0.0"/>
+  <testcase name="a PlayOn pairing round-trips through the QR text" classname="dev.sourovstore.moviehouse.data.TubePlayOnRemoteTest" time="0.001"/>
+  <testcase name="a pairing outside the local network or broken is refused" classname="dev.sourovstore.moviehouse.data.TubePlayOnRemoteTest" time="0.0"/>
+  <testcase name="a sync code is not a PlayOn code and the other way round" classname="dev.sourovstore.moviehouse.data.TubePlayOnRemoteTest" time="0.0"/>
+  <testcase name="every command round-trips" classname="dev.sourovstore.moviehouse.data.TubePlayOnRemoteTest" time="0.001"/>
+  <testcase name="an open title is capped at two hundred characters" classname="dev.sourovstore.moviehouse.data.TubePlayOnRemoteTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

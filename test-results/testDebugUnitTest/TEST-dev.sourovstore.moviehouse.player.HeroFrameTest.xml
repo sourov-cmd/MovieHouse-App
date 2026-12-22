@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.HeroFrameTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:21.297Z" hostname="runnervmee2he" time="0.001">
+  <properties/>
+  <testcase name="the slot is the artwork's own shape, so no side is ever lost" classname="dev.sourovstore.moviehouse.player.HeroFrameTest" time="0.001"/>
+  <testcase name="the square band is a centred card with a peek each side" classname="dev.sourovstore.moviehouse.player.HeroFrameTest" time="0.0"/>
+  <testcase name="one band takes the shape most of its own slides carry" classname="dev.sourovstore.moviehouse.player.HeroFrameTest" time="0.0"/>
+  <testcase name="the old 302 dp slot is what threw away 16 point 5 percent a side" classname="dev.sourovstore.moviehouse.player.HeroFrameTest" time="0.0"/>
+  <testcase name="the billboard starts below the bar and the tab strip" classname="dev.sourovstore.moviehouse.player.HeroFrameTest" time="0.0"/>
+  <testcase name="their ShortTV tab publishes square banners and every other tab publishes 16 by 9" classname="dev.sourovstore.moviehouse.player.HeroFrameTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

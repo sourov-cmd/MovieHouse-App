@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeTakeoutHtmlTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:12.829Z" hostname="runnervmee2he" time="0.002">
+  <properties/>
+  <testcase name="a page that is not takeout activity is refused" classname="dev.sourovstore.moviehouse.data.TubeTakeoutHtmlTest" time="0.001"/>
+  <testcase name="search links give their query back" classname="dev.sourovstore.moviehouse.data.TubeTakeoutHtmlTest" time="0.001"/>
+  <testcase name="watches keep their channel and order, ads skipped" classname="dev.sourovstore.moviehouse.data.TubeTakeoutHtmlTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

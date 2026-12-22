@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeAnimatedArtworkTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:08.262Z" hostname="runnervmee2he" time="0.009">
+  <properties/>
+  <testcase name="a found loop is kept longer than a miss" classname="dev.sourovstore.moviehouse.data.TubeAnimatedArtworkTest" time="0.001"/>
+  <testcase name="kept answers round-trip, unreadable ones read as nothing kept" classname="dev.sourovstore.moviehouse.data.TubeAnimatedArtworkTest" time="0.002"/>
+  <testcase name="album answers are shared by the album, Canvas answers belong to the song" classname="dev.sourovstore.moviehouse.data.TubeAnimatedArtworkTest" time="0.001"/>
+  <testcase name="lengths read as seconds, anything else is left out" classname="dev.sourovstore.moviehouse.data.TubeAnimatedArtworkTest" time="0.001"/>
+  <testcase name="titles are asked as titled, then without brackets or featured tails" classname="dev.sourovstore.moviehouse.data.TubeAnimatedArtworkTest" time="0.0"/>
+  <testcase name="the first credited artist stands for the row, Topic tail off" classname="dev.sourovstore.moviehouse.data.TubeAnimatedArtworkTest" time="0.0"/>
+  <testcase name="an answer stands only for the same song by the same artist" classname="dev.sourovstore.moviehouse.data.TubeAnimatedArtworkTest" time="0.001"/>
+  <testcase name="quality caps the loop width, Auto follows the space it plays in" classname="dev.sourovstore.moviehouse.data.TubeAnimatedArtworkTest" time="0.0"/>
+  <testcase name="other releases are the same song on a related release, never a compilation" classname="dev.sourovstore.moviehouse.data.TubeAnimatedArtworkTest" time="0.003"/>
+  <testcase name="a tall space takes the tall cut, falling back to the square one" classname="dev.sourovstore.moviehouse.data.TubeAnimatedArtworkTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

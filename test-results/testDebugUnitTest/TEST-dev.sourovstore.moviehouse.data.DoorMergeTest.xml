@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.DoorMergeTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:03.185Z" hostname="runnervmee2he" time="0.01">
+  <properties/>
+  <testcase name="a rung only the other door has is still offered" classname="dev.sourovstore.moviehouse.data.DoorMergeTest" time="0.007"/>
+  <testcase name="an empty phone answer leaves the other door's rungs untouched" classname="dev.sourovstore.moviehouse.data.DoorMergeTest" time="0.0"/>
+  <testcase name="a shared rung keeps the phone door's lighter copy, not the bigger one" classname="dev.sourovstore.moviehouse.data.DoorMergeTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

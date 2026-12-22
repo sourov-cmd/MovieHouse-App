@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.download.CatalogueRowsTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:12.958Z" hostname="runnervmee2he" time="0.002">
+  <properties/>
+  <testcase name="a file is measured only where the catalogue publishes no size" classname="dev.sourovstore.moviehouse.download.CatalogueRowsTest" time="0.001"/>
+  <testcase name="a measured copy no longer overrules what the origin publishes" classname="dev.sourovstore.moviehouse.download.CatalogueRowsTest" time="0.001"/>
+  <testcase name="a rung the catalogue says nothing about keeps whatever was measured" classname="dev.sourovstore.moviehouse.download.CatalogueRowsTest" time="0.0"/>
+  <testcase name="the tabs are the rungs the catalogue names, low to high" classname="dev.sourovstore.moviehouse.download.CatalogueRowsTest" time="0.0"/>
+  <testcase name="a manifest rung gets the size the manifest could never state" classname="dev.sourovstore.moviehouse.download.CatalogueRowsTest" time="0.0"/>
+  <testcase name="an episode the catalogue does not list is left exactly as it was" classname="dev.sourovstore.moviehouse.download.CatalogueRowsTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

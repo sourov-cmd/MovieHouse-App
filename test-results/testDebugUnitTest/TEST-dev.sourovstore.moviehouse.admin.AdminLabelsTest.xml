@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.admin.AdminLabelsTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:46:56.692Z" hostname="runnervmee2he" time="0.029">
+  <properties/>
+  <testcase name="labelsCountBackFromTheNewestBar" classname="dev.sourovstore.moviehouse.admin.AdminLabelsTest" time="0.025"/>
+  <testcase name="chartsStartOnTheFirstRecordedDay" classname="dev.sourovstore.moviehouse.admin.AdminLabelsTest" time="0.001"/>
+  <testcase name="tvBuilds" classname="dev.sourovstore.moviehouse.admin.AdminLabelsTest" time="0.002"/>
+  <testcase name="everyPhoneBuildHasItsName" classname="dev.sourovstore.moviehouse.admin.AdminLabelsTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

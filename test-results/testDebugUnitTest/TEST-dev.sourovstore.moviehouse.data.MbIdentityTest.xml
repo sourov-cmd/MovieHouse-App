@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MbIdentityTest" tests="17" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:05.305Z" hostname="runnervmee2he" time="0.012">
+  <properties/>
+  <testcase name="an exact title of the right kind is accepted" classname="dev.sourovstore.moviehouse.data.MbIdentityTest" time="0.002"/>
+  <testcase name="a signed folder names its own subject and episode" classname="dev.sourovstore.moviehouse.data.MbIdentityTest" time="0.0"/>
+  <testcase name="a language edition is the same work" classname="dev.sourovstore.moviehouse.data.MbIdentityTest" time="0.001"/>
+  <testcase name="a title that merely contains the query is refused" classname="dev.sourovstore.moviehouse.data.MbIdentityTest" time="0.0"/>
+  <testcase name="another episode's file is never accepted for this episode" classname="dev.sourovstore.moviehouse.data.MbIdentityTest" time="0.001"/>
+  <testcase name="a year one out is still the same film" classname="dev.sourovstore.moviehouse.data.MbIdentityTest" time="0.001"/>
+  <testcase name="edition markers are taken off but real numbers are kept" classname="dev.sourovstore.moviehouse.data.MbIdentityTest" time="0.001"/>
+  <testcase name="two films of one name are separated by their year" classname="dev.sourovstore.moviehouse.data.MbIdentityTest" time="0.001"/>
+  <testcase name="another title's file is never accepted" classname="dev.sourovstore.moviehouse.data.MbIdentityTest" time="0.0"/>
+  <testcase name="an unrecognised folder name is not treated as evidence of anything" classname="dev.sourovstore.moviehouse.data.MbIdentityTest" time="0.0"/>
+  <testcase name="a season pack answers for the seasons below it" classname="dev.sourovstore.moviehouse.data.MbIdentityTest" time="0.001"/>
+  <testcase name="a grossly different running time is refused even at the right year" classname="dev.sourovstore.moviehouse.data.MbIdentityTest" time="0.0"/>
+  <testcase name="the original-language title is accepted too" classname="dev.sourovstore.moviehouse.data.MbIdentityTest" time="0.001"/>
+  <testcase name="length confirms denies or says nothing" classname="dev.sourovstore.moviehouse.data.MbIdentityTest" time="0.0"/>
+  <testcase name="a film may not answer for a series and the other way round" classname="dev.sourovstore.moviehouse.data.MbIdentityTest" time="0.001"/>
+  <testcase name="an episode a few minutes long or short is still that episode" classname="dev.sourovstore.moviehouse.data.MbIdentityTest" time="0.0"/>
+  <testcase name="a far year is forgiven only when the running time agrees" classname="dev.sourovstore.moviehouse.data.MbIdentityTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

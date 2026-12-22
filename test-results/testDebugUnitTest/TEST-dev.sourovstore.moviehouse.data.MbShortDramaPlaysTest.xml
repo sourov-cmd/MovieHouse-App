@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MbShortDramaPlaysTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:05.728Z" hostname="runnervmee2he" time="0.001">
+  <properties/>
+  <testcase name="a series is still an episode title and a film is still a film" classname="dev.sourovstore.moviehouse.data.MbShortDramaPlaysTest" time="0.0"/>
+  <testcase name="a short drama is an episode title, so its stream is asked for by episode" classname="dev.sourovstore.moviehouse.data.MbShortDramaPlaysTest" time="0.0"/>
+  <testcase name="nothing else became an episode title" classname="dev.sourovstore.moviehouse.data.MbShortDramaPlaysTest" time="0.001"/>
+  <testcase name="the kind and the label agree about a short drama" classname="dev.sourovstore.moviehouse.data.MbShortDramaPlaysTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

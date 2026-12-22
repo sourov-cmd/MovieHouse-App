@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.AudioMenuTest" tests="16" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:16.455Z" hostname="runnervmee2he" time="0.003">
+  <properties/>
+  <testcase name="a dub edition whose language this file already has is not repeated" classname="dev.sourovstore.moviehouse.player.AudioMenuTest" time="0.0"/>
+  <testcase name="an edition label is read through its real shape" classname="dev.sourovstore.moviehouse.player.AudioMenuTest" time="0.0"/>
+  <testcase name="a server that answered with a refusal is not offered" classname="dev.sourovstore.moviehouse.player.AudioMenuTest" time="0.0"/>
+  <testcase name="the edition the page asked for wins over the title's bracket" classname="dev.sourovstore.moviehouse.player.AudioMenuTest" time="0.0"/>
+  <testcase name="a language already in this file is never repeated as a server switch" classname="dev.sourovstore.moviehouse.player.AudioMenuTest" time="0.0"/>
+  <testcase name="a third-party server's stated language is not offered at all" classname="dev.sourovstore.moviehouse.player.AudioMenuTest" time="0.0"/>
+  <testcase name="one row is not a choice, so the button stays away" classname="dev.sourovstore.moviehouse.player.AudioMenuTest" time="0.001"/>
+  <testcase name="what the edition label plainly names is read, the rest is refused" classname="dev.sourovstore.moviehouse.player.AudioMenuTest" time="0.0"/>
+  <testcase name="the running file's own tracks come first and stay switchable in place" classname="dev.sourovstore.moviehouse.player.AudioMenuTest" time="0.0"/>
+  <testcase name="an origin edition is offered by the catalogue's own name, unmeasured" classname="dev.sourovstore.moviehouse.player.AudioMenuTest" time="0.0"/>
+  <testcase name="a dub switch to an untagged file is not called a broken promise" classname="dev.sourovstore.moviehouse.player.AudioMenuTest" time="0.0"/>
+  <testcase name="after a switch the viewer is told the truth about what is playing" classname="dev.sourovstore.moviehouse.player.AudioMenuTest" time="0.0"/>
+  <testcase name="the catalogue's own per-language servers become the audio list" classname="dev.sourovstore.moviehouse.player.AudioMenuTest" time="0.001"/>
+  <testcase name="a server that states no language is not turned into one" classname="dev.sourovstore.moviehouse.player.AudioMenuTest" time="0.0"/>
+  <testcase name="a third-party label is still never believed, and neither is a non-language" classname="dev.sourovstore.moviehouse.player.AudioMenuTest" time="0.0"/>
+  <testcase name="a language measured on another server is offered, and says which server" classname="dev.sourovstore.moviehouse.player.AudioMenuTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

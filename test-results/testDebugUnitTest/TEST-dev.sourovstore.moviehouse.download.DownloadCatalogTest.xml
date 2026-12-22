@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.download.DownloadCatalogTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:12.972Z" hostname="runnervmee2he" time="0.004">
+  <properties/>
+  <testcase name="a repeated entry for one episode keeps the largest, not a partial" classname="dev.sourovstore.moviehouse.download.DownloadCatalogTest" time="0.003"/>
+  <testcase name="each rung lists its own episodes with that rung's real sizes, in order" classname="dev.sourovstore.moviehouse.download.DownloadCatalogTest" time="0.0"/>
+  <testcase name="tabs are exactly the rungs the catalogue has, low to high" classname="dev.sourovstore.moviehouse.download.DownloadCatalogTest" time="0.0"/>
+  <testcase name="duration reads mm ss from the file's own seconds, and nothing when unstated" classname="dev.sourovstore.moviehouse.download.DownloadCatalogTest" time="0.0"/>
+  <testcase name="a movie is one entry with no episode numbering, a season is not" classname="dev.sourovstore.moviehouse.download.DownloadCatalogTest" time="0.0"/>
+  <testcase name="it opens on the lowest rung, the free one" classname="dev.sourovstore.moviehouse.download.DownloadCatalogTest" time="0.0"/>
+  <testcase name="size prints one decimal with no space, MB then GB, like the reference app" classname="dev.sourovstore.moviehouse.download.DownloadCatalogTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

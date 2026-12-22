@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.EpisodeDownloadListTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:03.227Z" hostname="runnervmee2he" time="0.444">
+  <properties/>
+  <testcase name="a size published in another unit is dropped rather than shown as bytes" classname="dev.sourovstore.moviehouse.data.EpisodeDownloadListTest" time="0.03"/>
+  <testcase name="a movie still reads its own unnumbered files" classname="dev.sourovstore.moviehouse.data.EpisodeDownloadListTest" time="0.031"/>
+  <testcase name="an empty answer from a refused egress yields nothing at all" classname="dev.sourovstore.moviehouse.data.EpisodeDownloadListTest" time="0.035"/>
+  <testcase name="two stated sizes at one rung keep the full copy, not the partial one" classname="dev.sourovstore.moviehouse.data.EpisodeDownloadListTest" time="0.047"/>
+  <testcase name="the web download list is read only where it really names a file and a rung" classname="dev.sourovstore.moviehouse.data.EpisodeDownloadListTest" time="0.068"/>
+  <testcase name="another episode's entries are never taken for this one" classname="dev.sourovstore.moviehouse.data.EpisodeDownloadListTest" time="0.042"/>
+  <testcase name="an unnumbered entry in an episode-scoped answer is that episode's" classname="dev.sourovstore.moviehouse.data.EpisodeDownloadListTest" time="0.029"/>
+  <testcase name="rungs come out low to high, one row per rung" classname="dev.sourovstore.moviehouse.data.EpisodeDownloadListTest" time="0.034"/>
+  <testcase name="an episode's own entries give every rung the origin publishes for it" classname="dev.sourovstore.moviehouse.data.EpisodeDownloadListTest" time="0.03"/>
+  <testcase name="a rung keeps the copy that states a size and the length stated anywhere" classname="dev.sourovstore.moviehouse.data.EpisodeDownloadListTest" time="0.026"/>
+  <testcase name="but not when the subject itself publishes that same file for everything" classname="dev.sourovstore.moviehouse.data.EpisodeDownloadListTest" time="0.023"/>
+  <testcase name="a decoy and a too-small file are still dropped" classname="dev.sourovstore.moviehouse.data.EpisodeDownloadListTest" time="0.022"/>
+  <testcase name="the measured decoy is refused at the web door too" classname="dev.sourovstore.moviehouse.data.EpisodeDownloadListTest" time="0.026"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

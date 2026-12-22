@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MovieBoxTokenHealTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:07.502Z" hostname="runnervmee2he" time="0.093">
+  <properties/>
+  <testcase name="a refused token is replaced and the clips still arrive" classname="dev.sourovstore.moviehouse.data.MovieBoxTokenHealTest" time="0.093"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

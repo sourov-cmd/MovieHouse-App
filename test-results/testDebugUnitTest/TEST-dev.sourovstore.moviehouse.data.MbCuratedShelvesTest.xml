@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MbCuratedShelvesTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:04.747Z" hostname="runnervmee2he" time="0.142">
+  <properties/>
+  <testcase name="a curated title arrives trimmed, because a rail finds its shelf by exact name" classname="dev.sourovstore.moviehouse.data.MbCuratedShelvesTest" time="0.033"/>
+  <testcase name="both shelf shapes are read and the decorations are passed over" classname="dev.sourovstore.moviehouse.data.MbCuratedShelvesTest" time="0.026"/>
+  <testcase name="a short ranking page still has more, and only an empty page ends the shelf" classname="dev.sourovstore.moviehouse.data.MbCuratedShelvesTest" time="0.024"/>
+  <testcase name="a recipe rail carries srcTab and cat through, and old rails stay untouched" classname="dev.sourovstore.moviehouse.data.MbCuratedShelvesTest" time="0.022"/>
+  <testcase name="the poster ribbon is carried verbatim and blank means none" classname="dev.sourovstore.moviehouse.data.MbCuratedShelvesTest" time="0.036"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

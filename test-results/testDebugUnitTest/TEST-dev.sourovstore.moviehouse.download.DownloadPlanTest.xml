@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.download.DownloadPlanTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:13.111Z" hostname="runnervmee2he" time="0.146">
+  <properties/>
+  <testcase name="a size is the file's own arithmetic, and absent when the duration is not known" classname="dev.sourovstore.moviehouse.download.DownloadPlanTest" time="0.016"/>
+  <testcase name="two audio tracks in one file are both offered, with their real names" classname="dev.sourovstore.moviehouse.download.DownloadPlanTest" time="0.032"/>
+  <testcase name="a track this handset cannot decode is never offered" classname="dev.sourovstore.moviehouse.download.DownloadPlanTest" time="0.015"/>
+  <testcase name="every real picture size becomes one row, biggest first" classname="dev.sourovstore.moviehouse.download.DownloadPlanTest" time="0.015"/>
+  <testcase name="one size and one language means there is nothing to ask" classname="dev.sourovstore.moviehouse.download.DownloadPlanTest" time="0.014"/>
+  <testcase name="a download is filed under the film, its quality and its language" classname="dev.sourovstore.moviehouse.download.DownloadPlanTest" time="0.013"/>
+  <testcase name="an episode says which episode it is" classname="dev.sourovstore.moviehouse.download.DownloadPlanTest" time="0.015"/>
+  <testcase name="metadata survives the round trip through the download request" classname="dev.sourovstore.moviehouse.download.DownloadPlanTest" time="0.024"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

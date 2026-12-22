@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.download.DownloadSyncTest" tests="16" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:14.499Z" hostname="runnervmee2he" time="0.033">
+  <properties/>
+  <testcase name="the reference is checked and split" classname="dev.sourovstore.moviehouse.download.DownloadSyncTest" time="0.001"/>
+  <testcase name="the size reads the way the rest of the shelf reads" classname="dev.sourovstore.moviehouse.download.DownloadSyncTest" time="0.0"/>
+  <testcase name="the reference goes into the register body only for MovieBox titles" classname="dev.sourovstore.moviehouse.download.DownloadSyncTest" time="0.012"/>
+  <testcase name="one film on two other phones is one offer, the newest one" classname="dev.sourovstore.moviehouse.download.DownloadSyncTest" time="0.013"/>
+  <testcase name="what is already here is never offered again" classname="dev.sourovstore.moviehouse.download.DownloadSyncTest" time="0.0"/>
+  <testcase name="the same film is the same row on any phone" classname="dev.sourovstore.moviehouse.download.DownloadSyncTest" time="0.001"/>
+  <testcase name="a MovieBox row from another phone opens with a card, a TMDB row without one" classname="dev.sourovstore.moviehouse.download.DownloadSyncTest" time="0.0"/>
+  <testcase name="an unknown phone name still reads as a sentence" classname="dev.sourovstore.moviehouse.download.DownloadSyncTest" time="0.0"/>
+  <testcase name="nothing unknown is written on the row" classname="dev.sourovstore.moviehouse.download.DownloadSyncTest" time="0.0"/>
+  <testcase name="a delete tells the server only what it needs" classname="dev.sourovstore.moviehouse.download.DownloadSyncTest" time="0.001"/>
+  <testcase name="the list sent to the server has the shape the server expects" classname="dev.sourovstore.moviehouse.download.DownloadSyncTest" time="0.001"/>
+  <testcase name="rows of this phone, and rows without an id, are not offers" classname="dev.sourovstore.moviehouse.download.DownloadSyncTest" time="0.0"/>
+  <testcase name="a MovieBox download from another phone is offered only with its reference" classname="dev.sourovstore.moviehouse.download.DownloadSyncTest" time="0.0"/>
+  <testcase name="episodes are offered one by one" classname="dev.sourovstore.moviehouse.download.DownloadSyncTest" time="0.0"/>
+  <testcase name="never more than two hundred rows in one call" classname="dev.sourovstore.moviehouse.download.DownloadSyncTest" time="0.002"/>
+  <testcase name="the id every phone gives a MovieBox subject is the same on every phone" classname="dev.sourovstore.moviehouse.download.DownloadSyncTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

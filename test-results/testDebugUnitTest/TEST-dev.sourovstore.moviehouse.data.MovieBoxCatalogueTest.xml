@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" tests="23" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:05.878Z" hostname="runnervmee2he" time="0.618">
+  <properties/>
+  <testcase name="cleanCardIsNotMarked" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.045"/>
+  <testcase name="railsFallBackWhenRecipeCarriesNone" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.03"/>
+  <testcase name="blankGenreIsOmittedNotSentEmpty" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.043"/>
+  <testcase name="oneSubjectAlwaysGetsTheSameIdAndTwoSubjectsDoNotShareOne" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.043"/>
+  <testcase name="realGenreIsSent" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.04"/>
+  <testcase name="romanceAloneIsNotAdult" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.027"/>
+  <testcase name="titlesAlreadyOnScreenAreSkipped" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.028"/>
+  <testcase name="railsWithoutIdTitleOrSectionAreIgnored" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.027"/>
+  <testcase name="adultGenreOfTheirsCounts" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.02"/>
+  <testcase name="theirKidRestrictionIsMatureNotPornographyAndNeitherIsACertificate" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.027"/>
+  <testcase name="cardCarriesMovieBoxIdentityAndNegativePlaceholder" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.028"/>
+  <testcase name="aRowKnownToBeAdultMarksEveryTitleInIt" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.026"/>
+  <testcase name="everyTitleInAnAdultRowIsMarked" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.025"/>
+  <testcase name="deadSectionsAreDroppedEvenWhenARecipeStillListsThem" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.018"/>
+  <testcase name="sameTitleAndYearTwiceCollapsesButADifferentYearDoesNot" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.026"/>
+  <testcase name="recipeRailsWin" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.02"/>
+  <testcase name="ourOwnCopyOfATitleWinsEvenWhenTheirsCarriesTheirTags" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.022"/>
+  <testcase name="aSliceKnowsWhichOfOurCategoriesItFills" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.024"/>
+  <testcase name="everySliceIsOffHomeUnlessTheRecipeAsksForIt" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.025"/>
+  <testcase name="pageIsNeverZero" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.018"/>
+  <testcase name="adultCardIsBlurredByFamilyMode" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.019"/>
+  <testcase name="perPageNeverExceedsTwenty" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.018"/>
+  <testcase name="theirCertificateIsPassedThroughUnchanged" classname="dev.sourovstore.moviehouse.data.MovieBoxCatalogueTest" time="0.018"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

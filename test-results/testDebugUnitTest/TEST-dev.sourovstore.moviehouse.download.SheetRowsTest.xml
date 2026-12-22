@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.download.SheetRowsTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:16.418Z" hostname="runnervmee2he" time="0.002">
+  <properties/>
+  <testcase name="the episodes asked about are the season's own, whichever rung is selected" classname="dev.sourovstore.moviehouse.download.SheetRowsTest" time="0.0"/>
+  <testcase name="changing the rung keeps the size and the length, because the answer held both rungs" classname="dev.sourovstore.moviehouse.download.SheetRowsTest" time="0.001"/>
+  <testcase name="a rung the origin has no copy of says exactly that" classname="dev.sourovstore.moviehouse.download.SheetRowsTest" time="0.0"/>
+  <testcase name="a size the catalogue does not publish is taken from the measured one, never guessed" classname="dev.sourovstore.moviehouse.download.SheetRowsTest" time="0.0"/>
+  <testcase name="a title with several seasons carries the season on the row like theirs" classname="dev.sourovstore.moviehouse.download.SheetRowsTest" time="0.0"/>
+  <testcase name="the line under the title is size then length, with their spacing" classname="dev.sourovstore.moviehouse.download.SheetRowsTest" time="0.0"/>
+  <testcase name="a row still waiting for its answer says nothing rather than something made up" classname="dev.sourovstore.moviehouse.download.SheetRowsTest" time="0.0"/>
+  <testcase name="a length we know stands alone until the size arrives" classname="dev.sourovstore.moviehouse.download.SheetRowsTest" time="0.0"/>
+  <testcase name="a one-season title numbers its rows E01 like theirs" classname="dev.sourovstore.moviehouse.download.SheetRowsTest" time="0.0"/>
+  <testcase name="an answer for another season never fills this season's rows" classname="dev.sourovstore.moviehouse.download.SheetRowsTest" time="0.0"/>
+  <testcase name="only an episode that answered and has no copy at this rung is called unavailable" classname="dev.sourovstore.moviehouse.download.SheetRowsTest" time="0.0"/>
+  <testcase name="the season pill and its list are titled the way theirs are" classname="dev.sourovstore.moviehouse.download.SheetRowsTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

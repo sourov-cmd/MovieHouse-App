@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MovieBoxParityTest" tests="16" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:07.153Z" hostname="runnervmee2he" time="0.341">
+  <properties/>
+  <testcase name="MovieBox's own edition tags come off before a TMDB match is attempted" classname="dev.sourovstore.moviehouse.data.MovieBoxParityTest" time="0.021"/>
+  <testcase name="MovieBox's own adult genres are adult" classname="dev.sourovstore.moviehouse.data.MovieBoxParityTest" time="0.022"/>
+  <testcase name="every language edition is offered, original audio first" classname="dev.sourovstore.moviehouse.data.MovieBoxParityTest" time="0.043"/>
+  <testcase name="an empty rails list means no shelves, a missing one means the defaults" classname="dev.sourovstore.moviehouse.data.MovieBoxParityTest" time="0.02"/>
+  <testcase name="a TMDB download keeps the id it has always had" classname="dev.sourovstore.moviehouse.data.MovieBoxParityTest" time="0.027"/>
+  <testcase name="a MovieBox download is filed under MovieBox's own id, not a run-time placeholder" classname="dev.sourovstore.moviehouse.data.MovieBoxParityTest" time="0.016"/>
+  <testcase name="rubbish in place of the index changes nothing" classname="dev.sourovstore.moviehouse.data.MovieBoxParityTest" time="0.016"/>
+  <testcase name="their kid flag means mature, and a certificate is a rating - neither is pornography" classname="dev.sourovstore.moviehouse.data.MovieBoxParityTest" time="0.019"/>
+  <testcase name="an edition with no language name still gets one" classname="dev.sourovstore.moviehouse.data.MovieBoxParityTest" time="0.016"/>
+  <testcase name="the index is read in both directions" classname="dev.sourovstore.moviehouse.data.MovieBoxParityTest" time="0.019"/>
+  <testcase name="an edition listed twice is offered once" classname="dev.sourovstore.moviehouse.data.MovieBoxParityTest" time="0.021"/>
+  <testcase name="a row from an adult shelf is adult whatever its fields say" classname="dev.sourovstore.moviehouse.data.MovieBoxParityTest" time="0.022"/>
+  <testcase name="a title nobody has rated is marked unrated, and a rated one is not" classname="dev.sourovstore.moviehouse.data.MovieBoxParityTest" time="0.023"/>
+  <testcase name="quality and language still separate two downloads of the same episode" classname="dev.sourovstore.moviehouse.data.MovieBoxParityTest" time="0.026"/>
+  <testcase name="the card carries both flags to the screen" classname="dev.sourovstore.moviehouse.data.MovieBoxParityTest" time="0.015"/>
+  <testcase name="a title with no dubs block yields no editions and never throws" classname="dev.sourovstore.moviehouse.data.MovieBoxParityTest" time="0.015"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

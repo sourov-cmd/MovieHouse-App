@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.settings.FillScreenRowScreenshotTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:27.585Z" hostname="runnervmee2he" time="0.082">
+  <properties/>
+  <testcase name="fill the screen row" classname="dev.sourovstore.moviehouse.settings.FillScreenRowScreenshotTest" time="0.082"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

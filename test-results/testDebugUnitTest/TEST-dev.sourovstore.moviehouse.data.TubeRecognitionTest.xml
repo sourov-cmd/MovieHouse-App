@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeRecognitionTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:12.053Z" hostname="runnervmee2he" time="0.005">
+  <properties/>
+  <testcase name="a song survives the store round trip" classname="dev.sourovstore.moviehouse.data.TubeRecognitionTest" time="0.001"/>
+  <testcase name="broken stored rows are dropped, not crashed on" classname="dev.sourovstore.moviehouse.data.TubeRecognitionTest" time="0.0"/>
+  <testcase name="a blank title is never recorded" classname="dev.sourovstore.moviehouse.data.TubeRecognitionTest" time="0.001"/>
+  <testcase name="silence measures zero and is too quiet" classname="dev.sourovstore.moviehouse.data.TubeRecognitionTest" time="0.001"/>
+  <testcase name="empty optional fields come back null, not blank" classname="dev.sourovstore.moviehouse.data.TubeRecognitionTest" time="0.0"/>
+  <testcase name="a loud signal measures loud and is not too quiet" classname="dev.sourovstore.moviehouse.data.TubeRecognitionTest" time="0.0"/>
+  <testcase name="the display level lifts quiet sound and stays in range" classname="dev.sourovstore.moviehouse.data.TubeRecognitionTest" time="0.0"/>
+  <testcase name="the same song is the same row by track id, else by title and artist" classname="dev.sourovstore.moviehouse.data.TubeRecognitionTest" time="0.0"/>
+  <testcase name="history keeps newest first, moves a repeat to the front, and caps" classname="dev.sourovstore.moviehouse.data.TubeRecognitionTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

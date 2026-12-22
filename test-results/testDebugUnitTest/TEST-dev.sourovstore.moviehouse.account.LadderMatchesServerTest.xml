@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.account.LadderMatchesServerTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:46:56.677Z" hostname="runnervmee2he" time="0.001">
+  <properties/>
+  <testcase name="phoneNeverOffersResendBeforeTheServerAccepts" classname="dev.sourovstore.moviehouse.account.LadderMatchesServerTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

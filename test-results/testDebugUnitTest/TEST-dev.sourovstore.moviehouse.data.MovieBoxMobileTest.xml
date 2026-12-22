@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" tests="17" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:06.789Z" hostname="runnervmee2he" time="0.354">
+  <properties/>
+  <testcase name="a POST carries the byte length and the md5 of the body" classname="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" time="0.028"/>
+  <testcase name="base64 survives a round trip including bytes that are not text" classname="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" time="0.026"/>
+  <testcase name="a path without a query is left alone" classname="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" time="0.019"/>
+  <testcase name="the real stream folder is read out of the CloudFront policy" classname="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" time="0.017"/>
+  <testcase name="every request carries a bare application-json content type, GET included" classname="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" time="0.036"/>
+  <testcase name="a cookie without a policy yields nothing rather than a guessed url" classname="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" time="0.018"/>
+  <testcase name="the best resolution on offer is the one the source is labelled with" classname="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" time="0.018"/>
+  <testcase name="the token rides along only once there is one" classname="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" time="0.022"/>
+  <testcase name="query is signed with its parameters sorted by name" classname="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" time="0.016"/>
+  <testcase name="the CloudFront alphabet is not the URL-safe alphabet" classname="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" time="0.018"/>
+  <testcase name="the rotated update-now clip and anything else in their other folder is refused" classname="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" time="0.021"/>
+  <testcase name="a device id is always sent and never says anything about the viewer" classname="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" time="0.018"/>
+  <testcase name="policies that end in CloudFront padding still decode" classname="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" time="0.015"/>
+  <testcase name="a recipe without hosts or a key is not usable, so nothing is attempted" classname="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" time="0.029"/>
+  <testcase name="the notice clip MovieBox hands datacentres is refused" classname="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" time="0.018"/>
+  <testcase name="client token is the timestamp and the md5 of its own digits reversed" classname="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" time="0.017"/>
+  <testcase name="a GET carries an empty body length and an empty body digest" classname="dev.sourovstore.moviehouse.data.MovieBoxMobileTest" time="0.017"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

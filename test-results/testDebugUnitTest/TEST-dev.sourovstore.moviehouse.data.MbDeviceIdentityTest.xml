@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MbDeviceIdentityTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:04.890Z" hostname="runnervmee2he" time="0.005">
+  <properties/>
+  <testcase name="the identity is a plain 32 character hex string, as their own client sends" classname="dev.sourovstore.moviehouse.data.MbDeviceIdentityTest" time="0.002"/>
+  <testcase name="the same phone is the same identity every time" classname="dev.sourovstore.moviehouse.data.MbDeviceIdentityTest" time="0.001"/>
+  <testcase name="the exact string the library refused can never be sent again" classname="dev.sourovstore.moviehouse.data.MbDeviceIdentityTest" time="0.001"/>
+  <testcase name="two phones are two identities" classname="dev.sourovstore.moviehouse.data.MbDeviceIdentityTest" time="0.0"/>
+  <testcase name="it is not the identity our own account server sees" classname="dev.sourovstore.moviehouse.data.MbDeviceIdentityTest" time="0.0"/>
+  <testcase name="a phone with no stable key still gets its own identity" classname="dev.sourovstore.moviehouse.data.MbDeviceIdentityTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

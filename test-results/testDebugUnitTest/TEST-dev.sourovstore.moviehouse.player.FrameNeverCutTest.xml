@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.FrameNeverCutTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:20.024Z" hostname="runnervmee2he" time="0.008">
+  <properties/>
+  <testcase name="zoom and crop are the viewer's own choice, so the maths stays out of them" classname="dev.sourovstore.moviehouse.player.FrameNeverCutTest" time="0.0"/>
+  <testcase name="fill screen never cuts the picture, on any screen with any file" classname="dev.sourovstore.moviehouse.player.FrameNeverCutTest" time="0.008"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

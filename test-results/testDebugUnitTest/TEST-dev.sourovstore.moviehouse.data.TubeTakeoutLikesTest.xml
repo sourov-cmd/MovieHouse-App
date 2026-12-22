@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeTakeoutLikesTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:12.832Z" hostname="runnervmee2he" time="0.001">
+  <properties/>
+  <testcase name="wrong shape is refused and zip entry is recognised" classname="dev.sourovstore.moviehouse.data.TubeTakeoutLikesTest" time="0.0"/>
+  <testcase name="video like keeps channel and is not music" classname="dev.sourovstore.moviehouse.data.TubeTakeoutLikesTest" time="0.0"/>
+  <testcase name="latest decision wins and ads and watches are skipped" classname="dev.sourovstore.moviehouse.data.TubeTakeoutLikesTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

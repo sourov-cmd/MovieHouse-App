@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.download.DownloadHeadersTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:12.985Z" hostname="runnervmee2he" time="0.113">
+  <properties/>
+  <testcase name="the longest matching prefix wins, so a deeper path is never given the wrong token" classname="dev.sourovstore.moviehouse.download.DownloadHeadersTest" time="0.019"/>
+  <testcase name="the same sheet entry is preferred, then the same directory, then the same provider" classname="dev.sourovstore.moviehouse.download.DownloadHeadersTest" time="0.017"/>
+  <testcase name="a signed URL's directory is what a download is matched on" classname="dev.sourovstore.moviehouse.download.DownloadHeadersTest" time="0.017"/>
+  <testcase name="every segment under a manifest inherits that manifest's headers" classname="dev.sourovstore.moviehouse.download.DownloadHeadersTest" time="0.017"/>
+  <testcase name="a fresh signature replaces the dead one for the same directory" classname="dev.sourovstore.moviehouse.download.DownloadHeadersTest" time="0.027"/>
+  <testcase name="blank header values are never registered" classname="dev.sourovstore.moviehouse.download.DownloadHeadersTest" time="0.016"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

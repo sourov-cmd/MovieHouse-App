@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeOnboardingTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:11.910Z" hostname="runnervmee2he" time="0.003">
+  <properties/>
+  <testcase name="first run needs three picks, editing may save any number" classname="dev.sourovstore.moviehouse.data.TubeOnboardingTest" time="0.002"/>
+  <testcase name="five progress segments fill one per step" classname="dev.sourovstore.moviehouse.data.TubeOnboardingTest" time="0.0"/>
+  <testcase name="stored names decode back and unknown names are dropped" classname="dev.sourovstore.moviehouse.data.TubeOnboardingTest" time="0.0"/>
+  <testcase name="picks come back in catalogue order however they were picked" classname="dev.sourovstore.moviehouse.data.TubeOnboardingTest" time="0.0"/>
+  <testcase name="every topic carries a label and a query, and sections cover the catalogue" classname="dev.sourovstore.moviehouse.data.TubeOnboardingTest" time="0.0"/>
+  <testcase name="topics picked before the catalogue grew still decode" classname="dev.sourovstore.moviehouse.data.TubeOnboardingTest" time="0.0"/>
+  <testcase name="catalogue is deep and gaming leads it" classname="dev.sourovstore.moviehouse.data.TubeOnboardingTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

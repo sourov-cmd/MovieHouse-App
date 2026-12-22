@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.download.DownloadShelfTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:13.261Z" hostname="runnervmee2he" time="0.001">
+  <properties/>
+  <testcase name="a viewer sees his own downloads and the phone's, never another account's" classname="dev.sourovstore.moviehouse.download.DownloadShelfTest" time="0.001"/>
+  <testcase name="signed out means the download belongs to the phone, not to a name" classname="dev.sourovstore.moviehouse.download.DownloadShelfTest" time="0.0"/>
+  <testcase name="opening the app renews the thirty days, and only for who it belongs to" classname="dev.sourovstore.moviehouse.download.DownloadShelfTest" time="0.0"/>
+  <testcase name="logging out and back in gets the same files back" classname="dev.sourovstore.moviehouse.download.DownloadShelfTest" time="0.0"/>
+  <testcase name="thirty days without opening the app and the space comes back" classname="dev.sourovstore.moviehouse.download.DownloadShelfTest" time="0.0"/>
+  <testcase name="the clock starts when the file is finished, not when it was asked for" classname="dev.sourovstore.moviehouse.download.DownloadShelfTest" time="0.0"/>
+  <testcase name="the shelf says how long is left in words a viewer can act on" classname="dev.sourovstore.moviehouse.download.DownloadShelfTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

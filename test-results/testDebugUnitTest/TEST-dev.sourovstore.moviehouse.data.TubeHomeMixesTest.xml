@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeHomeMixesTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:11.368Z" hostname="runnervmee2he" time="0.003">
+  <properties/>
+  <testcase name="a fresh phone gets no mixes" classname="dev.sourovstore.moviehouse.data.TubeHomeMixesTest" time="0.001"/>
+  <testcase name="stated interests count as taste beside watches" classname="dev.sourovstore.moviehouse.data.TubeHomeMixesTest" time="0.001"/>
+  <testcase name="your mix stands first over the top watched channels" classname="dev.sourovstore.moviehouse.data.TubeHomeMixesTest" time="0.0"/>
+  <testcase name="a spread of single watches still makes your mix" classname="dev.sourovstore.moviehouse.data.TubeHomeMixesTest" time="0.0"/>
+  <testcase name="a channel watched twice earns its mix, case folded" classname="dev.sourovstore.moviehouse.data.TubeHomeMixesTest" time="0.0"/>
+  <testcase name="mixes are capped and blank channels never stand" classname="dev.sourovstore.moviehouse.data.TubeHomeMixesTest" time="0.0"/>
+  <testcase name="a followed channel earns a mix and outranks a passing watch" classname="dev.sourovstore.moviehouse.data.TubeHomeMixesTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.OpeningCopyTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:21.511Z" hostname="runnervmee2he" time="0.001">
+  <properties/>
+  <testcase name="an adaptive copy ends the steering" classname="dev.sourovstore.moviehouse.player.OpeningCopyTest" time="0.0"/>
+  <testcase name="when nothing fits, the lightest file in the tier opens" classname="dev.sourovstore.moviehouse.player.OpeningCopyTest" time="0.001"/>
+  <testcase name="no estimate, or no sizes stated, keeps the old choice" classname="dev.sourovstore.moviehouse.player.OpeningCopyTest" time="0.0"/>
+  <testcase name="a slow line opens on the file it can carry" classname="dev.sourovstore.moviehouse.player.OpeningCopyTest" time="0.0"/>
+  <testcase name="a fast line still opens on top" classname="dev.sourovstore.moviehouse.player.OpeningCopyTest" time="0.0"/>
+  <testcase name="playability evidence outranks fit" classname="dev.sourovstore.moviehouse.player.OpeningCopyTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

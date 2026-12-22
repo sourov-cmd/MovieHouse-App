@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.download.OfflineCacheTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:14.631Z" hostname="runnervmee2he" time="1.418">
+  <properties/>
+  <testcase name="two qualities of one film are separate copies, never the same bytes" classname="dev.sourovstore.moviehouse.download.OfflineCacheTest" time="1.359"/>
+  <testcase name="an interrupted download carries on from the byte it reached" classname="dev.sourovstore.moviehouse.download.OfflineCacheTest" time="0.031"/>
+  <testcase name="a download writes every byte and reads back with no upstream at all" classname="dev.sourovstore.moviehouse.download.OfflineCacheTest" time="0.028"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

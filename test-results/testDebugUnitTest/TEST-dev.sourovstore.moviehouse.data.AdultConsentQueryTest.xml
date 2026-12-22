@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.AdultConsentQueryTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:46:58.246Z" hostname="runnervmee2he" time="3.524">
+  <properties/>
+  <testcase name="all three locks open and the app says adult=1" classname="dev.sourovstore.moviehouse.data.AdultConsentQueryTest" time="3.353"/>
+  <testcase name="consent without the age confirmation is not consent" classname="dev.sourovstore.moviehouse.data.AdultConsentQueryTest" time="0.062"/>
+  <testcase name="family mode rides alone - never together with adult=1" classname="dev.sourovstore.moviehouse.data.AdultConsentQueryTest" time="0.055"/>
+  <testcase name="with everything off the app asks for nothing adult" classname="dev.sourovstore.moviehouse.data.AdultConsentQueryTest" time="0.053"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

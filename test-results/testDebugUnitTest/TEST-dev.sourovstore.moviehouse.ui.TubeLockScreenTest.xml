@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.ui.TubeLockScreenTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:28.403Z" hostname="runnervmee2he" time="0.002">
+  <properties/>
+  <testcase name="each missing piece keeps it away" classname="dev.sourovstore.moviehouse.ui.TubeLockScreenTest" time="0.001"/>
+  <testcase name="lyric window keeps the sung line with a neighbour each side" classname="dev.sourovstore.moviehouse.ui.TubeLockScreenTest" time="0.001"/>
+  <testcase name="shows only with both switches on and a video playing" classname="dev.sourovstore.moviehouse.ui.TubeLockScreenTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.site.PlatformsTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:27.668Z" hostname="runnervmee2he" time="0.009">
+  <properties/>
+  <testcase name="versionLineComesFromTheSite" classname="dev.sourovstore.moviehouse.site.PlatformsTest" time="0.005"/>
+  <testcase name="everyPlatformIsComplete" classname="dev.sourovstore.moviehouse.site.PlatformsTest" time="0.001"/>
+  <testcase name="fallbackMatchesThePublishedFile" classname="dev.sourovstore.moviehouse.site.PlatformsTest" time="0.002"/>
+  <testcase name="thePhoneDoesNotAdvertiseThePhoneAndTheTvNotTheTv" classname="dev.sourovstore.moviehouse.site.PlatformsTest" time="0.0"/>
+  <testcase name="theServerFileCanFlipAPlatformOn" classname="dev.sourovstore.moviehouse.site.PlatformsTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

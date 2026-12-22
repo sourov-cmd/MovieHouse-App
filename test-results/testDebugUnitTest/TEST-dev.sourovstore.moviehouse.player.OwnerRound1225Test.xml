@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.player.OwnerRound1225Test" tests="17" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:21.879Z" hostname="runnervmee2he" time="0.238">
+  <properties/>
+  <testcase name="the floating window is never flatter than theirs" classname="dev.sourovstore.moviehouse.player.OwnerRound1225Test" time="0.014"/>
+  <testcase name="nonsense is still refused" classname="dev.sourovstore.moviehouse.player.OwnerRound1225Test" time="0.014"/>
+  <testcase name="their current signature names the folder the film is in" classname="dev.sourovstore.moviehouse.player.OwnerRound1225Test" time="0.013"/>
+  <testcase name="the older CloudFront signature still works" classname="dev.sourovstore.moviehouse.player.OwnerRound1225Test" time="0.015"/>
+  <testcase name="a page that does not know the subject yet adopts the running film" classname="dev.sourovstore.moviehouse.player.OwnerRound1225Test" time="0.014"/>
+  <testcase name="the window's height follows that shape" classname="dev.sourovstore.moviehouse.player.OwnerRound1225Test" time="0.013"/>
+  <testcase name="a rung the stream already carries is never repeated as a second file" classname="dev.sourovstore.moviehouse.player.OwnerRound1225Test" time="0.019"/>
+  <testcase name="on a single file the pill is the rung the library published" classname="dev.sourovstore.moviehouse.player.OwnerRound1225Test" time="0.015"/>
+  <testcase name="their own representations are read at face value" classname="dev.sourovstore.moviehouse.player.OwnerRound1225Test" time="0.014"/>
+  <testcase name="a scope film is the rung it was published at, not the height of its picture" classname="dev.sourovstore.moviehouse.player.OwnerRound1225Test" time="0.014"/>
+  <testcase name="an episode's folder still has to be that episode's" classname="dev.sourovstore.moviehouse.player.OwnerRound1225Test" time="0.013"/>
+  <testcase name="the folder they sign today is one we would play" classname="dev.sourovstore.moviehouse.player.OwnerRound1225Test" time="0.013"/>
+  <testcase name="every rung of the same copy is offered, and nothing else is" classname="dev.sourovstore.moviehouse.player.OwnerRound1225Test" time="0.013"/>
+  <testcase name="inside an adaptive stream the pill follows the picture" classname="dev.sourovstore.moviehouse.player.OwnerRound1225Test" time="0.014"/>
+  <testcase name="back from the full screen goes to the page, never to a window" classname="dev.sourovstore.moviehouse.player.OwnerRound1225Test" time="0.014"/>
+  <testcase name="nothing shrinks into a window before the first frame" classname="dev.sourovstore.moviehouse.player.OwnerRound1225Test" time="0.013"/>
+  <testcase name="a portrait short is named by its narrow side" classname="dev.sourovstore.moviehouse.player.OwnerRound1225Test" time="0.013"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

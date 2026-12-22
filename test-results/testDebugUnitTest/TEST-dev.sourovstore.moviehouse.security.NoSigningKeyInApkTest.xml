@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.security.NoSigningKeyInApkTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:27.533Z" hostname="runnervmee2he" time="0.046">
+  <properties/>
+  <testcase name="the advert is remembered for the resolve that just failed, and forgotten after" classname="dev.sourovstore.moviehouse.security.NoSigningKeyInApkTest" time="0.026"/>
+  <testcase name="the shipped recipe carries no signing key" classname="dev.sourovstore.moviehouse.security.NoSigningKeyInApkTest" time="0.02"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

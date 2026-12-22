@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.LibEmbedTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:03.879Z" hostname="runnervmee2he" time="0.21">
+  <properties/>
+  <testcase name="luluvdo page unpacks to its HLS master" classname="dev.sourovstore.moviehouse.data.LibEmbedTest" time="0.044"/>
+  <testcase name="resolveAll keeps the proven files in the gateway's order and drops nothing but unanswered embeds" classname="dev.sourovstore.moviehouse.data.LibEmbedTest" time="0.046"/>
+  <testcase name="Library ids begin at two thousand million and never meet TMDB or MovieBox ids" classname="dev.sourovstore.moviehouse.data.LibEmbedTest" time="0.027"/>
+  <testcase name="the recipe switch defaults to off and reads sources_library" classname="dev.sourovstore.moviehouse.data.LibEmbedTest" time="0.026"/>
+  <testcase name="vidhide page unpacks to its HLS master" classname="dev.sourovstore.moviehouse.data.LibEmbedTest" time="0.038"/>
+  <testcase name="a page without the packer is left alone" classname="dev.sourovstore.moviehouse.data.LibEmbedTest" time="0.028"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

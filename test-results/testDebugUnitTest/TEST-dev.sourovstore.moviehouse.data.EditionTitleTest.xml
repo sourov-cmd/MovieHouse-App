@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.EditionTitleTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:03.196Z" hostname="runnervmee2he" time="0.003">
+  <properties/>
+  <testcase name="original audio keeps the catalogue's own tag and never invents one" classname="dev.sourovstore.moviehouse.data.EditionTitleTest" time="0.001"/>
+  <testcase name="the old tag is replaced, never stacked" classname="dev.sourovstore.moviehouse.data.EditionTitleTest" time="0.0"/>
+  <testcase name="a season marker or a year in the title is not touched" classname="dev.sourovstore.moviehouse.data.EditionTitleTest" time="0.0"/>
+  <testcase name="no edition chosen means the title is left exactly as the catalogue wrote it" classname="dev.sourovstore.moviehouse.data.EditionTitleTest" time="0.0"/>
+  <testcase name="their own lowercase codes are shown as they are given, just capitalised" classname="dev.sourovstore.moviehouse.data.EditionTitleTest" time="0.001"/>
+  <testcase name="a dub puts its own language on the title" classname="dev.sourovstore.moviehouse.data.EditionTitleTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

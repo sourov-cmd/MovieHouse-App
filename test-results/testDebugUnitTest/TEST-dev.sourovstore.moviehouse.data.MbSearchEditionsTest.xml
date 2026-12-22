@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.MbSearchEditionsTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:05.713Z" hostname="runnervmee2he" time="0.003">
+  <properties/>
+  <testcase name="a season marker is not part of the work's name" classname="dev.sourovstore.moviehouse.data.MbSearchEditionsTest" time="0.0"/>
+  <testcase name="two seasons of one dubbed show are two rows, not one" classname="dev.sourovstore.moviehouse.data.MbSearchEditionsTest" time="0.001"/>
+  <testcase name="the edition key separates languages and seasons but nothing else" classname="dev.sourovstore.moviehouse.data.MbSearchEditionsTest" time="0.0"/>
+  <testcase name="every language edition survives, not just the first" classname="dev.sourovstore.moviehouse.data.MbSearchEditionsTest" time="0.001"/>
+  <testcase name="two rows of the same edition still fold into one" classname="dev.sourovstore.moviehouse.data.MbSearchEditionsTest" time="0.0"/>
+  <testcase name="an English season pack of a show we already carry is not a second card" classname="dev.sourovstore.moviehouse.data.MbSearchEditionsTest" time="0.0"/>
+  <testcase name="a Hindi edition of a film we already carry is kept" classname="dev.sourovstore.moviehouse.data.MbSearchEditionsTest" time="0.0"/>
+  <testcase name="the plain edition of a film we already carry is still hidden" classname="dev.sourovstore.moviehouse.data.MbSearchEditionsTest" time="0.0"/>
+  <testcase name="the Hindi season pack is kept beside it" classname="dev.sourovstore.moviehouse.data.MbSearchEditionsTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.data.TubeLyricsQueueTest" tests="16" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:11.396Z" hostname="runnervmee2he" time="0.008">
+  <properties/>
+  <testcase name="play next lands behind the playing song, moved not doubled" classname="dev.sourovstore.moviehouse.data.TubeLyricsQueueTest" time="0.001"/>
+  <testcase name="shuffle of a song outside the list leads with it, empty list is itself" classname="dev.sourovstore.moviehouse.data.TubeLyricsQueueTest" time="0.003"/>
+  <testcase name="jump lands only inside the queue" classname="dev.sourovstore.moviehouse.data.TubeLyricsQueueTest" time="0.0"/>
+  <testcase name="add to queue lands at the end, moved not doubled" classname="dev.sourovstore.moviehouse.data.TubeLyricsQueueTest" time="0.0"/>
+  <testcase name="same songs is order aside, duplicates counted" classname="dev.sourovstore.moviehouse.data.TubeLyricsQueueTest" time="0.001"/>
+  <testcase name="repeat one replays on its own end but manual next moves on" classname="dev.sourovstore.moviehouse.data.TubeLyricsQueueTest" time="0.0"/>
+  <testcase name="queue starts at the tapped song in its list" classname="dev.sourovstore.moviehouse.data.TubeLyricsQueueTest" time="0.0"/>
+  <testcase name="lyric lines become lrc text for the download tag" classname="dev.sourovstore.moviehouse.data.TubeLyricsQueueTest" time="0.001"/>
+  <testcase name="active line is the last one that has started" classname="dev.sourovstore.moviehouse.data.TubeLyricsQueueTest" time="0.0"/>
+  <testcase name="repeat off stops at the end, repeat all wraps" classname="dev.sourovstore.moviehouse.data.TubeLyricsQueueTest" time="0.0"/>
+  <testcase name="a hand-made caption track beats an auto-generated one" classname="dev.sourovstore.moviehouse.data.TubeLyricsQueueTest" time="0.001"/>
+  <testcase name="a song outside the list is a queue of itself" classname="dev.sourovstore.moviehouse.data.TubeLyricsQueueTest" time="0.0"/>
+  <testcase name="rolling auto captions repeating a line merge into one" classname="dev.sourovstore.moviehouse.data.TubeLyricsQueueTest" time="0.0"/>
+  <testcase name="empty and wordless vtt gives no lines" classname="dev.sourovstore.moviehouse.data.TubeLyricsQueueTest" time="0.0"/>
+  <testcase name="vtt cues become timed lines with tags and entities stripped" classname="dev.sourovstore.moviehouse.data.TubeLyricsQueueTest" time="0.0"/>
+  <testcase name="shuffle keeps the playing song first and every song exactly once" classname="dev.sourovstore.moviehouse.data.TubeLyricsQueueTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

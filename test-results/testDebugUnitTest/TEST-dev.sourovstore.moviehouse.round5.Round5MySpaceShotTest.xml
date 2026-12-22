@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sourovstore.moviehouse.round5.Round5MySpaceShotTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-22T20:47:23.973Z" hostname="runnervmee2he" time="0.763">
+  <properties/>
+  <testcase name="signOutDialog" classname="dev.sourovstore.moviehouse.round5.Round5MySpaceShotTest" time="0.243"/>
+  <testcase name="mySpace" classname="dev.sourovstore.moviehouse.round5.Round5MySpaceShotTest" time="0.52"/>
+  <system-out><![CDATA[Roborazzi: It seems that there are multiple windows.We capture all windows using captureScreenRoboImage(). We can add a flag to disable this behavior so please let us know if you need it.
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
