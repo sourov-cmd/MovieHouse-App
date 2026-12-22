@@ -39,6 +39,10 @@ infront() {
 }
 # Does the current dump carry this exact text?
 has_text() { grep -q "text=\"$1\"" /tmp/front.xml 2>/dev/null; }
+# Is a keyboard up in the current dump? A Back meant to
+# hide it exits the app when none is showing (e12fda7c
+# walk: login Backs left for the launcher, tour lost).
+keyboard_up() { grep -q "inputmethod" /tmp/front.xml 2>/dev/null; }
 # Start MainActivity by name and verify we are in front, retrying.
 launch_app() {
   local i
@@ -290,7 +294,7 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
   # the email page and the password was typed into the email field).
   # Then verify the password page really stands before typing anything
   # more; retry Continue, and never type the password into the email page.
-  adb shell input keyevent 4
+  if infront && keyboard_up; then adb shell input keyevent 4; fi
   sleep 1
   LOGIN_PAGE=0
   for i in 1 2 3; do
@@ -298,7 +302,13 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
     sleep 5
     if infront && has_text "Forgot your password?"; then LOGIN_PAGE=1; break; fi
     echo "login: password page not reached yet (try $i)"
-    adb shell input keyevent 4; sleep 1
+    if infront; then
+      if keyboard_up; then adb shell input keyevent 4; fi
+    else
+      echo "login: app not in front - relaunching, no Back"
+      launch_app || true
+    fi
+    sleep 1
   done
   # The password field FIRST by its editable node: tap_text "Password"
   # substring-matches the clickable "Forgot your password?" link and taps
