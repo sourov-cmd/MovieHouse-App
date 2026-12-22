@@ -260,6 +260,25 @@ case "$APK" in
 esac
 echo "installing: $APK (package $PKG)"
 adb install -r "$APK" || adb install -r -d "$APK" || echo "INSTALL-FAILED: $APK did not install"
+# Local queue sheet proof (round 304): seed three real songs so Local
+# media has files, Play all fills the queue, and the Queue button
+# opens the UP NEXT sheet. Walk-only seeds on the emulator.
+python3 - <<'PYEOF'
+import math, struct, wave
+for name, freq in [("mh-seed-one", 440), ("mh-seed-two", 554), ("mh-seed-three", 659)]:
+    w = wave.open("/tmp/" + name + ".wav", "wb")
+    w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
+    frames = b"".join(struct.pack("<h", int(6000 * math.sin(2 * math.pi * freq * i / 8000))) for i in range(8000 * 30))
+    w.writeframes(frames); w.close()
+PYEOF
+adb shell mkdir -p /sdcard/Music
+for f in mh-seed-one mh-seed-two mh-seed-three; do
+  adb push "/tmp/$f.wav" "/sdcard/Music/$f.wav" >/dev/null 2>&1 || echo "seed push failed: $f"
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Music/$f.wav" >/dev/null 2>&1 || true
+done
+adb shell pm grant "$PKG" android.permission.READ_MEDIA_AUDIO 2>/dev/null || true
+adb shell pm grant "$PKG" android.permission.READ_MEDIA_VIDEO 2>/dev/null || true
+sleep 3
 adb shell input keyevent 82
 sleep 1
 shot 00-before-launch; dump 00-before-launch
@@ -420,6 +439,39 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
     tap_bottom_text "Library" || true
     sleep 4
     shot 01e5-mhtube-library; dump 01e5-mhtube-library
+    # Local media + queue sheet (round 304, seeded songs above).
+    # Local media row sits under Settings & Data, below the fold on
+    # an empty library: scroll until it appears, open it, Play all
+    # (queue = the other two), tap the Queue button, photograph
+    # the UP NEXT sheet only when its title proves it.
+    for i in 1 2 3 4 5 6; do
+      if tap_text "Local media"; then break; fi
+      adb shell input swipe 540 1600 540 900 400; sleep 1
+    done
+    sleep 4
+    shot 01e5a-mhtube-local-media; dump 01e5a-mhtube-local-media
+    if grep -q 'text="Play all"' shots/01e5a-mhtube-local-media.xml 2>/dev/null || grep -q 'content-desc="Play all"' shots/01e5a-mhtube-local-media.xml 2>/dev/null; then
+      tap_text "Play all" || true
+      sleep 3
+      tap_text "Queue" || true
+      sleep 2
+      dump 01e5b-mhtube-local-queue
+      if grep -q 'text="UP NEXT"' shots/01e5b-mhtube-local-queue.xml 2>/dev/null; then
+        shot 01e5b-mhtube-local-queue; dump 01e5b-mhtube-local-queue
+        echo "tour: local queue sheet photographed"
+        adb shell input keyevent 4; sleep 2
+      else
+        echo "tour: local queue sheet NOT reached"
+      fi
+    else
+      echo "tour: local media Play all NOT found (seeds or permission)"
+    fi
+    # Back to Library, then the shell tabs must stand again.
+    for i in 1 2 3; do
+      dump 01e5c-after-local-back
+      if grep -q 'text="Subs"' shots/01e5c-after-local-back.xml 2>/dev/null && grep -q 'text="Library"' shots/01e5c-after-local-back.xml 2>/dev/null; then break; fi
+      adb shell input keyevent 4; sleep 2
+    done
     tap_bottom_text "Home" || true
     sleep 4
     shot 01e6-mhtube-home-again; dump 01e6-mhtube-home-again
