@@ -350,6 +350,7 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
   # spinner), which proves neither playback nor refusal.
   sleep 28
   shot 01d3-mhtube-watch; dump 01d3-mhtube-watch
+  adb logcat -d -s MHDIAG > shots/01d3b-mhtube-diag.txt 2>/dev/null || true
   if infront; then tap_xy 540 350; fi
   sleep 1
   shot 01d4-mhtube-small-controls; dump 01d4-mhtube-small-controls
@@ -398,6 +399,7 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
     # 16s, not 6, for the same ladder-settling reason.
     sleep 16
     shot 01e1-mhtube-shorts; dump 01e1-mhtube-shorts
+    adb logcat -d -s MHDIAG > shots/01e1b-mhtube-diag.txt 2>/dev/null || true
     tap_bottom_text "Music" || true
     sleep 8
     shot 01e2-mhtube-music; dump 01e2-mhtube-music

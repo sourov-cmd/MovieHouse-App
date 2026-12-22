@@ -1,6 +1,7 @@
 package dev.sourovstore.moviehouse.data
 
 import android.net.Uri
+import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -111,6 +112,7 @@ class TubeSabrStream private constructor(
     }
 
     private fun fail(message: String) {
+        Log.i("MHDIAG", "sabr fail videoId=$videoId $message")
         if (!running) return
         running = false
         audioBuffer.endOfStream()
@@ -152,6 +154,7 @@ class TubeSabrStream private constructor(
             }
             when (outcome) {
                 is Outcome.Media -> {
+                    Log.i("MHDIAG", "sabr media videoId=$videoId")
                     consecutiveErrors = 0
                     medialess = 0
                     attestationRetried = false
@@ -172,6 +175,11 @@ class TubeSabrStream private constructor(
                     }
                 }
                 is Outcome.Attestation -> {
+                    Log.i(
+                        "MHDIAG",
+                        "sabr attestation videoId=$videoId " +
+                            "retried=$attestationRetried",
+                    )
                     // Media cut for attestation (status 3):
                     // force a fresh mint — never the token
                     // just refused — and put its player
@@ -222,6 +230,11 @@ class TubeSabrStream private constructor(
                     }
                 }
                 is Outcome.Reload -> {
+                    Log.i(
+                        "MHDIAG",
+                        "sabr reload videoId=$videoId " +
+                            "reloads=$reloads",
+                    )
                     // The server wants a fresh player answer:
                     // re-ask the same client with the reload
                     // token and the session's stable cpn, then
@@ -249,6 +262,11 @@ class TubeSabrStream private constructor(
                     first = true
                 }
                 is Outcome.Failed -> {
+                    Log.i(
+                        "MHDIAG",
+                        "sabr ask failed videoId=$videoId " +
+                            outcome.message,
+                    )
                     consecutiveErrors++
                     if (consecutiveErrors >= MAX_ERRORS) {
                         fail(outcome.message)
@@ -302,6 +320,10 @@ class TubeSabrStream private constructor(
         var sawMedia = false
         var outcome: Outcome? = null
         call.execute().use { response ->
+            Log.i(
+                "MHDIAG",
+                "sabr ask videoId=$videoId http=${response.code}",
+            )
             if (!response.isSuccessful) {
                 throw IOException(
                     "SABR request failed: HTTP ${response.code}",

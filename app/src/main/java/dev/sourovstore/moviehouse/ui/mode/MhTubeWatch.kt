@@ -6138,6 +6138,10 @@ internal object TubeDiagnostics {
 
     @Synchronized
     fun record(line: String) {
+        // Mirrored to logcat under MHDIAG: the emulator walk
+        // dumps that tag, so a refusal's cause is in the
+        // shots folder and not only on the clipboard.
+        android.util.Log.i("MHDIAG", line)
         lines.addLast("${System.currentTimeMillis()} $line")
         while (lines.size > 50) lines.removeFirst()
     }
