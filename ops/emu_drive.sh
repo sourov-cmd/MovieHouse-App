@@ -453,14 +453,12 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
     if grep -q 'text="Play all"' shots/01e5a-mhtube-local-media.xml 2>/dev/null || grep -q 'content-desc="Play all"' shots/01e5a-mhtube-local-media.xml 2>/dev/null; then
       tap_text "Play all" || true
       sleep 3
-      # Play all leaves a mini player; Queue is a tab in the expanded
-      # audio player (round 305). Tap the playing title to expand.
-      tap_text "mh-seed-three" || tap_text "mh-seed-one" || true
-      sleep 3
-      tap_text "Queue" || true
+      # Header Queue button opens the UP NEXT sheet directly
+      # (round 306; MhTubeLocalMedia.kt, 01e5c dump "Queue, 2 waiting").
+      tap_text "Queue," || true
       sleep 2
       dump 01e5b-mhtube-local-queue
-      if grep -q 'text="Lyrics"' shots/01e5b-mhtube-local-queue.xml 2>/dev/null && grep -q 'text="Queue"' shots/01e5b-mhtube-local-queue.xml 2>/dev/null && grep -q 'mh-seed-' shots/01e5b-mhtube-local-queue.xml 2>/dev/null; then
+      if grep -q 'text="UP NEXT"' shots/01e5b-mhtube-local-queue.xml 2>/dev/null && grep -q 'mh-seed-' shots/01e5b-mhtube-local-queue.xml 2>/dev/null; then
         shot 01e5b-mhtube-local-queue; dump 01e5b-mhtube-local-queue
         echo "tour: local queue sheet photographed"
         adb shell input keyevent 4; sleep 2
