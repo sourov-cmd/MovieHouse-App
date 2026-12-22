@@ -1085,10 +1085,14 @@ object TubeClient {
                     )
                 }
             }
+            // A local val keeps the non-null type the
+            // null check proved: assigning `answer`
+            // inside let would drop its smart cast.
+            var resolved = answer
             if (webFamily) {
                 minted?.let { tokens ->
-                    answer = answer.copy(
-                        streams = answer.streams.map { s ->
+                    resolved = resolved.copy(
+                        streams = resolved.streams.map { s ->
                             val url = s.url
                             if (url == null ||
                                 url.contains("pot=")
@@ -1112,27 +1116,27 @@ object TubeClient {
                     )
                 }
             }
-            answer = answer.copy(sourceIdentity = identity.name)
+            answer = resolved.copy(sourceIdentity = identity.name)
             if (pb == null) pb = answer
             // A winner plays whole: a manifest, a muxed stream,
             // or picture and sound together. Video alone is a
             // silent page, not a win (Flow asks both).
-            if (answer.hlsManifestUrl != null ||
-                answer.muxedStreams.isNotEmpty() ||
-                (answer.bestVideoOnly != null &&
-                    answer.bestAudio != null)
+            if (resolved.hlsManifestUrl != null ||
+                resolved.muxedStreams.isNotEmpty() ||
+                (resolved.bestVideoOnly != null &&
+                    resolved.bestAudio != null)
             ) {
                 pb = answer
                 break
             }
             reasons += "${identity.name}: " + when {
-                answer.streams.isEmpty() ->
+                resolved.streams.isEmpty() ->
                     "no adaptive formats"
-                answer.bestVideoOnly == null &&
-                    answer.muxedStreams.isEmpty() ->
+                resolved.bestVideoOnly == null &&
+                    resolved.muxedStreams.isEmpty() ->
                     "no video formats with direct URLs"
-                answer.bestAudio == null &&
-                    answer.muxedStreams.isEmpty() ->
+                resolved.bestAudio == null &&
+                    resolved.muxedStreams.isEmpty() ->
                     "no audio formats with direct URLs"
                 else -> "formats, none resolvable"
             }
