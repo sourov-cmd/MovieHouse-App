@@ -303,6 +303,30 @@ class TubeClientParseTest {
     }
 
     @Test
+    fun `player keeps the SABR session a web answer carries`() {
+        val playback = TubeClient.parsePlayer(obj(PLAYER_SABR_JSON))
+        assertEquals("https://example.com/sabr", playback?.sabrStreamingUrl)
+        assertEquals("dXN0cmVhbWVy", playback?.ustreamerConfig)
+        val video = playback?.streams?.first { it.itag == 248 }
+        assertEquals(1700000000000000L, video?.lastModified)
+        assertEquals(754000L, video?.approxDurationMs)
+        val audio = playback?.streams?.first { it.itag == 251 }
+        assertEquals("eHRhZ3M=", audio?.xtags)
+        // No token bound yet: parse alone is not a session.
+        assertFalse(playback?.hasSabrSession ?: true)
+        assertTrue(
+            playback?.copy(
+                sabrPoToken = "token",
+                sabrVisitorData = "visitor",
+            )?.hasSabrSession == true,
+        )
+        // An ordinary upload carries no SABR endpoint.
+        val upload = TubeClient.parsePlayer(obj(PLAYER_JSON))
+        assertNull(upload?.sabrStreamingUrl)
+        assertNull(upload?.ustreamerConfig)
+    }
+
+    @Test
     fun `player parses the live manifest and live-now truth`() {
         val live = TubeClient.parsePlayer(obj(PLAYER_LIVE_JSON))
         assertTrue(live?.isLive == true)
@@ -2277,6 +2301,22 @@ const val MUSIC_MOODS_JSON = """
            {"baseUrl":"https://example.com/timedtext?lang=xx",
             "name":{"simpleText":"No language"}}
          ]}}}
+        """
+
+        const val PLAYER_SABR_JSON = """
+        {"playabilityStatus":{"status":"OK"},
+         "videoDetails":{"videoId":"sabr1","title":"SABR video","author":"Some Channel",
+           "channelId":"UCxxxx","lengthSeconds":"754","viewCount":"10","isLiveContent":false},
+         "streamingData":{"serverAbrStreamingUrl":"https://example.com/sabr",
+           "formats":[],"adaptiveFormats":[
+             {"itag":248,"mimeType":"video/webm; codecs=\"vp9\"","bitrate":2500000,
+              "width":1920,"height":1080,"qualityLabel":"1080p",
+              "lastModified":"1700000000000000","approxDurationMs":"754000"},
+             {"itag":251,"mimeType":"audio/webm; codecs=\"opus\"","bitrate":160000,
+              "lastModified":"1700000000000001","approxDurationMs":"754000",
+              "xtags":"eHRhZ3M="}]},
+         "playerConfig":{"mediaCommonConfig":{"mediaUstreamerRequestConfig":
+           {"videoPlaybackUstreamerConfig":"dXN0cmVhbWVy"}}}}
         """
 
         const val PLAYER_LIVE_JSON = """

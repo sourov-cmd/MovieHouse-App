@@ -274,6 +274,14 @@ data class TubeStream(
     val audioSampleRate: Int? = null,
     /** `contentLength` (bytes) of this format's file, when named. */
     val contentLength: Long? = null,
+    /** `lastModified` of this format, when named: with the itag
+     *  it identifies the format to a SABR session (Flow's lmt). */
+    val lastModified: Long? = null,
+    /** The raw `xtags` blob, when named: a SABR session sends it
+     *  back verbatim so GVS can tell same-itag dubs apart. */
+    val xtags: String? = null,
+    /** `approxDurationMs` of this format, when named. */
+    val approxDurationMs: Long? = null,
 ) {
     /** A stream the player can open as-is, with no deciphering step. */
     val playable: Boolean get() = !url.isNullOrBlank()
@@ -516,7 +524,39 @@ data class TubePlayback(
      *  winner), so a stream that refuses to open can be
      *  re-asked skipping it. Null when not recorded. */
     val sourceIdentity: String? = null,
+    /**
+     * The SABR session endpoint (`streamingData.
+     * serverAbrStreamingUrl`) a web answer carries, when it
+     * carries one: Flow's durable playback path behind the
+     * attested MWEB/WEB step, where direct format URLs may
+     * be absent or refused. Null on app-client answers.
+     */
+    val sabrStreamingUrl: String? = null,
+    /** `playerConfig.mediaCommonConfig.
+     *  mediaUstreamerRequestConfig.
+     *  videoPlaybackUstreamerConfig`, base64 as sent: a
+     *  SABR session without it is degraded, so Flow treats
+     *  a missing config as no session. */
+    val ustreamerConfig: String? = null,
+    /** The BotGuard player token bound to this answer by
+     *  the ladder, for the SABR StreamerContext. In memory
+     *  only, never stored or logged. */
+    val sabrPoToken: String? = null,
+    /** The visitor identity the token was minted against,
+     *  bound to the session the same way. */
+    val sabrVisitorData: String? = null,
 ) {
+    /** True when this answer can open a SABR session:
+     *  endpoint, ustreamer config, token and visitor all
+     *  present, with a video and an audio format to ask
+     *  GVS for (Flow's resolve gate). */
+    val hasSabrSession: Boolean
+        get() = !sabrStreamingUrl.isNullOrBlank() &&
+            !ustreamerConfig.isNullOrBlank() &&
+            !sabrPoToken.isNullOrBlank() &&
+            !sabrVisitorData.isNullOrBlank() &&
+            streams.any { it.mimeType.startsWith("video/") && !it.isMuxed } &&
+            streams.any { it.isAudioOnly }
     /**
      * The Normalize-volume gain in dB for [stream], Flow's order in
      * our own code: the format's absolute level against the

@@ -345,7 +345,10 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
   sleep 4
   shot 01d2-mhtube-home; dump 01d2-mhtube-home
   if infront; then tap_xy 540 700; else echo "watch: skipped video tap - app not in front"; fi
-  sleep 8
+  # 28s, not 8: the whole ladder plus BotGuard minting can
+  # still be walking at 8s (5bdbc077 watch shot is a bare
+  # spinner), which proves neither playback nor refusal.
+  sleep 28
   shot 01d3-mhtube-watch; dump 01d3-mhtube-watch
   if infront; then tap_xy 540 350; fi
   sleep 1
@@ -392,7 +395,8 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
   # it keeps the guard from matching a stray "Subs" in feed text.
   if grep -q 'text="Subs"' shots/01e0-mhtube-shell-return.xml 2>/dev/null && grep -q 'text="Library"' shots/01e0-mhtube-shell-return.xml 2>/dev/null; then
     tap_bottom_text "Shorts" || true
-    sleep 6
+    # 16s, not 6, for the same ladder-settling reason.
+    sleep 16
     shot 01e1-mhtube-shorts; dump 01e1-mhtube-shorts
     tap_bottom_text "Music" || true
     sleep 8

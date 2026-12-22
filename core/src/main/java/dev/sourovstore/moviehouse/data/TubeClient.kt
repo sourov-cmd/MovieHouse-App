@@ -1091,6 +1091,15 @@ object TubeClient {
             // and inference alone stays nullable.
             var resolved: TubePlayback = answer
             if (webFamily) {
+                // The SABR session binds to the same mint:
+                // player token in StreamerContext, visitor
+                // beside it (Flow carries both on the session).
+                minted?.let { tokens ->
+                    resolved = resolved.copy(
+                        sabrPoToken = tokens.playerToken,
+                        sabrVisitorData = visitorData,
+                    )
+                }
                 minted?.let { tokens ->
                     resolved = resolved.copy(
                         streams = resolved.streams.map { s ->
@@ -1118,7 +1127,11 @@ object TubeClient {
                 }
             }
             answer = resolved.copy(sourceIdentity = identity.name)
-            if (pb == null) pb = answer
+            if (pb == null ||
+                (answer.hasSabrSession && !pb!!.hasSabrSession)
+            ) {
+                pb = answer
+            }
             // A winner plays whole: a manifest, a muxed stream,
             // or picture and sound together. Video alone is a
             // silent page, not a win (Flow asks both).
@@ -2420,6 +2433,17 @@ object TubeClient {
                 ?.obj("audioConfig")?.bool("enablePerFormatLoudness"),
             audioTrackAbsoluteLoudnessLkfs = root.obj("playerConfig")
                 ?.obj("audioConfig")?.dbl("trackAbsoluteLoudnessLkfs"),
+            // The SABR session a web answer carries (Flow's
+            // durable path): endpoint plus ustreamer config,
+            // kept even when direct formats stand beside it.
+            sabrStreamingUrl = streaming
+                .str("serverAbrStreamingUrl")
+                ?.takeIf { it.isNotBlank() },
+            ustreamerConfig = root.obj("playerConfig")
+                ?.obj("mediaCommonConfig")
+                ?.obj("mediaUstreamerRequestConfig")
+                ?.str("videoPlaybackUstreamerConfig")
+                ?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -5404,6 +5428,10 @@ object TubeClient {
             audioTagKeys = tags.keys,
             audioSampleRate = o.int("audioSampleRate"),
             contentLength = o.long("contentLength"),
+            lastModified = o.long("lastModified"),
+            xtags = o.str("xtags")?.takeIf { it.isNotBlank() },
+            approxDurationMs = o.str("approxDurationMs")
+                ?.toLongOrNull(),
         )
     }
 
