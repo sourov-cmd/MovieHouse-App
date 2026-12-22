@@ -747,7 +747,13 @@ object TubeClient {
             "https://www.youtube.com"
         }
         val req = Request.Builder()
-            .url("$base/$endpoint?key=$API_KEY&prettyPrint=false")
+            .url(
+                if (base == MUSIC_BASE) {
+                    "$base/$endpoint?prettyPrint=false"
+                } else {
+                    "$base/$endpoint?key=$API_KEY&prettyPrint=false"
+                },
+            )
             .header("User-Agent", identity.userAgent)
             .header("Content-Type", "application/json")
             .header("X-Goog-Api-Format-Version", "1")
