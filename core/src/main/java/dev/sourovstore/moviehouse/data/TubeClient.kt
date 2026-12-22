@@ -2131,8 +2131,32 @@ object TubeClient {
             "\"params\":\"ggMGCgQIgAQ%3D\"," +
             "\"formData\":{\"selectedValues\":[" +
             q(TubeSettingsStore.trendingRegion) + "]}"
-        return post("browse", TubeIdentity.WEB_REMIX, extra, base = MUSIC_BASE)
-            ?.let { parseMusicHome(it, selfBrowseId = "FEmusic_charts") }
+        val answer = post("browse", TubeIdentity.WEB_REMIX, extra, base = MUSIC_BASE)
+        // Diag: the charts answer's real shape -- shelf titles and
+        // the first row's column texts -- so the Trending duration
+        // gap is fixed from the response, never guessed.
+        if (answer != null) {
+            val diag = musicSections(answer).orEmpty().map { el ->
+                val o = el as? JsonObject
+                val shelf = o?.obj("musicCarouselShelfRenderer")
+                    ?: o?.obj("musicShelfRenderer")
+                val title = shelf?.let { musicShelfTitle(it) } ?: "?"
+                val items = shelf?.arr("contents").orEmpty()
+                val first = (items.firstOrNull() as? JsonObject)
+                    ?.obj("musicResponsiveListItemRenderer")
+                fun cols(key: String) = first?.arr(key).orEmpty()
+                    .mapNotNull { c ->
+                        (c as? JsonObject)?.values
+                            ?.firstNotNullOfOrNull { it as? JsonObject }
+                            ?.obj("text")?.text()?.trim()
+                    }
+                title + " n=" + items.size +
+                    " flex=" + cols("flexColumns") +
+                    " fixed=" + cols("fixedColumns")
+            }
+            Log.i("MHDIAG", "musicCharts shelves=" + diag.joinToString(" | "))
+        }
+        return answer?.let { parseMusicHome(it, selfBrowseId = "FEmusic_charts") }
     }
 
     /**

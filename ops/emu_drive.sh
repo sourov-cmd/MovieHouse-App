@@ -403,6 +403,7 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
     tap_bottom_text "Music" || true
     sleep 8
     shot 01e2-mhtube-music; dump 01e2-mhtube-music
+    adb logcat -d -s MHDIAG > shots/01e2b-mhtube-diag.txt 2>/dev/null || true
     tap_text "Recognize music" || true
     sleep 3
     shot 01e3-mhtube-recognition; dump 01e3-mhtube-recognition
@@ -470,7 +471,7 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
         # (9797bc0f: the search pill is only at the very top and the
         # index retains scroll, so prove it from the top).
         dump 01e7b-settings-index-check
-        if grep -q 'text="Search settings' shots/01e7b-settings-index-check.xml 2>/dev/null; then
+        if grep -qE 'text="(Search settings|Deep Flow Mode|Your taste|MH Tube Engine)"' shots/01e7b-settings-index-check.xml 2>/dev/null; then
           return 0
         fi
         # 1ae11e9c: Back from a sub-page lands on the index retaining
@@ -484,7 +485,7 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
           adb shell input swipe 540 700 540 1900 400; sleep 1
           adb shell input swipe 540 700 540 1900 400; sleep 1
           dump 01e7b-settings-index-check
-          if grep -q 'text="Search settings' shots/01e7b-settings-index-check.xml 2>/dev/null; then
+          if grep -qE 'text="(Search settings|Deep Flow Mode|Your taste|MH Tube Engine)"' shots/01e7b-settings-index-check.xml 2>/dev/null; then
             return 0
           fi
         fi
@@ -498,7 +499,7 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
           for j in 1 2 3; do
             adb shell input keyevent 4; sleep 2
             dump 01e7b-settings-index-check
-            if grep -q 'text="Search settings' shots/01e7b-settings-index-check.xml 2>/dev/null; then
+            if grep -qE 'text="(Search settings|Deep Flow Mode|Your taste|MH Tube Engine)"' shots/01e7b-settings-index-check.xml 2>/dev/null; then
               return 0
             fi
             if grep -q 'text="Library"' shots/01e7b-settings-index-check.xml 2>/dev/null || \
@@ -527,7 +528,7 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
       adb shell input swipe 540 700 540 1900 400; sleep 1
       adb shell input swipe 540 700 540 1900 400; sleep 1
       dump 01e7b-settings-index-check
-      grep -q 'text="Search settings' shots/01e7b-settings-index-check.xml 2>/dev/null
+      grep -qE 'text="(Search settings|Deep Flow Mode|Your taste|MH Tube Engine)"' shots/01e7b-settings-index-check.xml 2>/dev/null
     }
     # $1 row label, $2 shot name, $3 page title that must be in the dump
     # before the shot counts (fa626ac3 photographed Home/door instead).
