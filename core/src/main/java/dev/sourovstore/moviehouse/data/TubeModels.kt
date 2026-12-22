@@ -538,9 +538,10 @@ data class TubePlayback(
      *  SABR session without it is degraded, so Flow treats
      *  a missing config as no session. */
     val ustreamerConfig: String? = null,
-    /** The BotGuard player token bound to this answer by
-     *  the ladder, for the SABR StreamerContext. In memory
-     *  only, never stored or logged. */
+    /** The BotGuard STREAMING token bound to this answer
+     *  by the ladder, for the SABR StreamerContext (the
+     *  player token belongs to the player call, not the
+     *  session). In memory only, never stored or logged. */
     val sabrPoToken: String? = null,
     /** The visitor identity the token was minted against,
      *  bound to the session the same way. */

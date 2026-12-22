@@ -1092,11 +1092,13 @@ object TubeClient {
             var resolved: TubePlayback = answer
             if (webFamily) {
                 // The SABR session binds to the same mint:
-                // player token in StreamerContext, visitor
-                // beside it (Flow carries both on the session).
+                // the STREAMING token in StreamerContext,
+                // visitor beside it. The player token
+                // belongs to the player call alone; Flow
+                // sends the streaming token to the session.
                 minted?.let { tokens ->
                     resolved = resolved.copy(
-                        sabrPoToken = tokens.playerToken,
+                        sabrPoToken = tokens.streamingToken,
                         sabrVisitorData = visitorData,
                     )
                 }
