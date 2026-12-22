@@ -44,6 +44,7 @@ import java.util.concurrent.TimeUnit
  */
 @UnstableApi
 class TubeSabrStream private constructor(
+    val videoId: String,
     private val session: TubeSabrSession,
     private val userAgent: String,
     private val visitorData: String,
@@ -307,6 +308,13 @@ class TubeSabrStream private constructor(
             active = null
         }
 
+        /** Stops the live session only while it is still
+         *  this video's, so a page leaving never kills
+         *  the session the next page already started. */
+        fun stopActiveIf(videoId: String) {
+            if (active?.videoId == videoId) stopActive()
+        }
+
         /**
          * The merged picture+sound source for this answer's
          * session, started at [startPositionMs], or null when
@@ -346,6 +354,7 @@ class TubeSabrStream private constructor(
             session.playheadMs = startPositionMs
             if (startPositionMs > 0) session.seekTo(startPositionMs)
             val stream = TubeSabrStream(
+                videoId = pb.videoId,
                 session = session,
                 userAgent = identity.userAgent,
                 visitorData = pb.sabrVisitorData ?: "",

@@ -810,7 +810,10 @@ fun TubeWatchScreen(
         }
     }
 
-    suspend fun loadWatch(skip: Set<String> = emptySet()) {
+    suspend fun loadWatch(
+        skip: Set<String> = emptySet(),
+        forceSabr: Boolean = false,
+    ) {
         loading = true
         failed = false
         TubeDiagnostics.record("loadWatch start videoId=$videoId")
@@ -819,6 +822,7 @@ fun TubeWatchScreen(
                 TubeClient.player(
                     videoId, includeWebClients = true,
                     skipIdentities = skip,
+                    forceSabr = forceSabr,
                 )
             }
             val nx = async { TubeClient.watchNext(videoId) }
@@ -1005,11 +1009,24 @@ fun TubeWatchScreen(
     // never re-asked, so an expired URL's same-ladder
     // re-ask cannot loop.
     LaunchedEffect(playError) {
-        if (playError && !offlineCopy && !sabrEscalated &&
-            playback?.hasSabrSession == true
-        ) {
+        if (playError && !offlineCopy && !sabrEscalated) {
+            // Direct URLs refused: escalate to a SABR
+            // session before re-walking the ladder
+            // (Flow's forced escalation). A direct
+            // winner's answer carries no session, so
+            // the session is re-asked from the web
+            // clients alone; an answer that already
+            // carries one escalates in place.
             sabrEscalated = true
-            playError = false
+            TubeDiagnostics.record(
+                "sabr escalate videoId=$videoId " +
+                    "inPlace=${playback?.hasSabrSession == true}",
+            )
+            if (playback?.hasSabrSession == true) {
+                playError = false
+            } else {
+                loadWatch(forceSabr = true)
+            }
             return@LaunchedEffect
         }
         val servedBy = playback?.sourceIdentity
@@ -1614,7 +1631,12 @@ fun TubeWatchScreen(
                 sabrStartMs = sabrSeekAt
                     ?: player.currentPosition.takeIf { it > 0 }
                     ?: startPositionMs,
-                onSabrError = { scope.launch { playError = true } },
+                onSabrError = { message ->
+                    TubeDiagnostics.record(
+                        "sabr fatal videoId=$videoId $message",
+                    )
+                    scope.launch { playError = true }
+                },
             )) ?: run {
             playError = true
             return@LaunchedEffect
@@ -2934,6 +2956,7 @@ fun TubeWatchScreen(
                         onClick = {
                             refusedIdentities = emptySet()
                             attemptedIdentities = emptySet()
+                            sabrEscalated = false
                             scope.launch { loadWatch() }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
@@ -3829,6 +3852,7 @@ fun TubeWatchScreen(
                                                 emptySet()
                                             attemptedIdentities =
                                                 emptySet()
+                                            sabrEscalated = false
                                             scope.launch { loadWatch() }
                                         },
                                         onResetSession = {
@@ -3840,6 +3864,7 @@ fun TubeWatchScreen(
                                                 emptySet()
                                             attemptedIdentities =
                                                 emptySet()
+                                            sabrEscalated = false
                                             scope.launch { loadWatch() }
                                         },
                                     )
@@ -6108,7 +6133,7 @@ private fun TubeRelatedRow(
  * its player diagnostics the same way). Nothing leaves the phone
  * unless the viewer pastes it somewhere.
  */
-private object TubeDiagnostics {
+internal object TubeDiagnostics {
     private val lines = ArrayDeque<String>()
 
     @Synchronized

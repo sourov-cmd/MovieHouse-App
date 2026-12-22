@@ -902,6 +902,7 @@ object TubeClient {
         videoId: String,
         includeWebClients: Boolean = false,
         skipIdentities: Set<String> = emptySet(),
+        forceSabr: Boolean = false,
     ): TubePlayback? {
         // A wall at /player issues no stream URLs, so no
         // 403 ever reaches the stream re-roll, and a retry
@@ -915,8 +916,13 @@ object TubeClient {
         val reasons = mutableListOf<String>()
         val first = walkPlayerLadder(
             videoId, includeWebClients, skipIdentities,
-            reasons,
+            reasons, forceSabr,
         )
+        // A forced SABR ask stands or falls on the session
+        // alone (Flow): no wall re-roll, no direct winner
+        // quietly replacing it. The caller falls back to
+        // the demotion ladder when this returns no session.
+        if (forceSabr) return first
         if (first != null && isPlayable(first)) return first
         if (!wallExplains(reasons)) return first
         if (!rerollAfterPlayerWall(generation)) return first
@@ -938,6 +944,7 @@ object TubeClient {
         includeWebClients: Boolean,
         skipIdentities: Set<String>,
         reasons: MutableList<String>,
+        forceSabr: Boolean = false,
     ): TubePlayback? {
         // Flow asks a ladder of clients, never one alone, leading
         // with VISIONOS (direct URLs, no PO Token); ANDROID_VR is
@@ -954,7 +961,7 @@ object TubeClient {
         // The TV pick is the solved TV answer first, not the
         // plain ciphered one (Flow's chosen-TV step); when it
         // cannot be solved the ladder below still runs.
-        if (TubeSettingsStore.streamClient ==
+        if (!forceSabr && TubeSettingsStore.streamClient ==
             TubeStreamClient.TV &&
             TubeIdentity.TVHTML5.name !in skipIdentities
         ) {
@@ -966,7 +973,7 @@ object TubeClient {
         // TV answer is asked before them, not behind them
         // (Flow's walled step). When it cannot be solved the
         // ladder below still runs, gated client last.
-        if (isGated(TubeIdentity.VISIONOS.name) &&
+        if (!forceSabr && isGated(TubeIdentity.VISIONOS.name) &&
             TubeIdentity.TVHTML5.name !in skipIdentities
         ) {
             tizenPlayback(videoId, reasons)?.let { return it }
@@ -977,29 +984,47 @@ object TubeClient {
         // the TV answer. A client GVS is refusing walks last,
         // not first -- demoted, never dropped, so the demoted
         // retry still reaches it when nothing else answers.
-        val names = TubeSettingsStore.streamClient
-            .ladderNames(includeWebClients)
-            .filter { it !in skipIdentities }
         val sequence = mutableListOf<String?>()
-        for (name in names) {
-            sequence += name
-            if (name == TubeIdentity.VISIONOS.name) sequence += null
-        }
-        if (null !in sequence) sequence.add(0, null)
-        // Flow's durable step: a web client carrying a
-        // BotGuard token, MWEB before WEB, ranked above
-        // every unattested client below it - the VR
-        // builds are served only until GVS cuts them.
-        val webAt = sequence.indexOf(null) + 1
-        listOf(
-            TubeIdentity.MWEB.name,
-            TubeIdentity.WEB.name,
-        ).filter { it !in names && it !in skipIdentities }
-            .forEachIndexed { i, name ->
-                sequence.add(webAt + i, name)
+        if (forceSabr) {
+            // Flow's forced escalation: only the SABR
+            // clients are asked, MWEB before WEB, WEB
+            // first when the viewer picked Web, so a
+            // forced reload stays on their client. A
+            // direct winner's answer carries no session
+            // at all, which is why escalation must
+            // re-ask instead of reusing that answer.
+            val order = if (TubeSettingsStore.streamClient ==
+                TubeStreamClient.WEB
+            ) {
+                listOf(TubeIdentity.WEB.name, TubeIdentity.MWEB.name)
+            } else {
+                listOf(TubeIdentity.MWEB.name, TubeIdentity.WEB.name)
             }
-        if (TubeIdentity.TVHTML5.name in skipIdentities) {
-            sequence.remove(null)
+            sequence += order.filter { it !in skipIdentities }
+        } else {
+            val names = TubeSettingsStore.streamClient
+                .ladderNames(includeWebClients)
+                .filter { it !in skipIdentities }
+            for (name in names) {
+                sequence += name
+                if (name == TubeIdentity.VISIONOS.name) sequence += null
+            }
+            if (null !in sequence) sequence.add(0, null)
+            // Flow's durable step: a web client carrying a
+            // BotGuard token, MWEB before WEB, ranked above
+            // every unattested client below it - the VR
+            // builds are served only until GVS cuts them.
+            val webAt = sequence.indexOf(null) + 1
+            listOf(
+                TubeIdentity.MWEB.name,
+                TubeIdentity.WEB.name,
+            ).filter { it !in names && it !in skipIdentities }
+                .forEachIndexed { i, name ->
+                    sequence.add(webAt + i, name)
+                }
+            if (TubeIdentity.TVHTML5.name in skipIdentities) {
+                sequence.remove(null)
+            }
         }
         val steps = sequence.sortedBy {
             if (it != null && isGated(it)) 1 else 0
@@ -1092,13 +1117,15 @@ object TubeClient {
             var resolved: TubePlayback = answer
             if (webFamily) {
                 // The SABR session binds to the same mint:
-                // the STREAMING token in StreamerContext,
-                // visitor beside it. The player token
-                // belongs to the player call alone; Flow
-                // sends the streaming token to the session.
+                // StreamerContext.po_token carries the
+                // videoId-bound PLAYER token, visitor
+                // beside it -- the binding Flow measured
+                // working; the streaming token rides the
+                // direct URLs as pot= below, not the
+                // session.
                 minted?.let { tokens ->
                     resolved = resolved.copy(
-                        sabrPoToken = tokens.streamingToken,
+                        sabrPoToken = tokens.playerToken,
                         sabrVisitorData = visitorData,
                     )
                 }
@@ -1136,14 +1163,29 @@ object TubeClient {
             }
             // A winner plays whole: a manifest, a muxed stream,
             // or picture and sound together. Video alone is a
-            // silent page, not a win (Flow asks both).
-            if (resolved.hlsManifestUrl != null ||
-                resolved.muxedStreams.isNotEmpty() ||
-                (resolved.bestVideoOnly != null &&
-                    resolved.bestAudio != null)
-            ) {
+            // silent page, not a win (Flow asks both). A
+            // forced SABR ask wins only on a session with a
+            // picture and a sound format to ask it for; a
+            // session alone cannot play, and direct formats
+            // alone are what just refused.
+            val winner = if (forceSabr) {
+                answer.hasSabrSession &&
+                    resolved.bestVideoOnly != null &&
+                    resolved.bestAudio != null
+            } else {
+                resolved.hlsManifestUrl != null ||
+                    resolved.muxedStreams.isNotEmpty() ||
+                    (resolved.bestVideoOnly != null &&
+                        resolved.bestAudio != null)
+            }
+            if (winner) {
                 pb = answer
                 break
+            }
+            if (forceSabr && !answer.hasSabrSession) {
+                // No session in this answer: it must not
+                // stand as the forced result.
+                if (pb === answer) pb = null
             }
             reasons += "${identity.name}: " + when {
                 resolved.streams.isEmpty() ->

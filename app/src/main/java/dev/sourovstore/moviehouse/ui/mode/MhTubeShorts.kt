@@ -78,10 +78,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -528,6 +530,22 @@ private fun TubeShortPage(
     var attemptedIdentities by remember(video.videoId) {
         mutableStateOf<Set<String>>(emptySet())
     }
+    // Direct URLs refused and this short escalated to a
+    // SABR session (Watch's forced escalation): the session
+    // is re-asked from the web clients when the direct
+    // answer carries none. Its pipes are append-only, so
+    // a seek or a loop restart rebuilds it at the place
+    // named here, counted by the restart counter.
+    var sabrEscalated by remember(video.videoId) {
+        mutableStateOf(false)
+    }
+    var sabrStartMs by remember(video.videoId) {
+        mutableLongStateOf(0L)
+    }
+    var sabrRestart by remember(video.videoId) {
+        mutableIntStateOf(0)
+    }
+    val isCurrentRef = rememberUpdatedState(isCurrent)
     // A state holder, not only a delegate: the floating window's
     // play/pause button writes this same flag (see the PiP block below).
     val userPausedState = remember(video.videoId) { mutableStateOf(false) }
@@ -629,7 +647,10 @@ private fun TubeShortPage(
     }
 
 
-    suspend fun loadPlayback(skip: Set<String> = emptySet()) {
+    suspend fun loadPlayback(
+        skip: Set<String> = emptySet(),
+        forceSabr: Boolean = false,
+    ) {
         loading = true
         failed = false
         // A fresh answer has shown no frame yet (Retry included):
@@ -637,10 +658,16 @@ private fun TubeShortPage(
         startedState.value = false
         val got = TubeClient.player(
             video.videoId, skipIdentities = skip,
+            forceSabr = forceSabr,
         )
         if (got != null) {
             playback = got
-            TubeShortsMemory.cachePlayback(video.videoId, got)
+            // A forced SABR answer carries a session bound
+            // to this mint; caching it would hand a later
+            // visit a stale token instead of a fresh ask.
+            if (!forceSabr) {
+                TubeShortsMemory.cachePlayback(video.videoId, got)
+            }
         } else {
             failed = true
         }
@@ -751,6 +778,8 @@ private fun TubeShortPage(
             // checked inside: the short swiped to keeps its session).
             TubeBackgroundPlay.unregister(context, player)
             TubeEq.detach(player)
+            dev.sourovstore.moviehouse.data.TubeSabrStream
+                .stopActiveIf(video.videoId)
             player.release()
         }
     }
@@ -782,15 +811,32 @@ private fun TubeShortPage(
     LaunchedEffect(
         playback, captionTrack, TubeSettingsStore.stableVolume,
         TubeSettingsStore.preferredAudioLanguage,
+        sabrEscalated, sabrRestart,
     ) {
         val pb = playback ?: return@LaunchedEffect
-        val at = if (player.playbackState == Player.STATE_IDLE) {
+        val at = if (sabrEscalated) {
+            sabrStartMs
+        } else if (player.playbackState == Player.STATE_IDLE) {
             null
         } else {
             player.currentPosition
         }
         cueText = ""
-        val source = tubeMediaSource(pb, null, captionTrack, context) ?: run {
+        val source = tubeMediaSource(
+            pb, null, captionTrack, context,
+            useSabr = sabrEscalated,
+            sabrStartMs = sabrStartMs,
+            onSabrError = { message ->
+                TubeDiagnostics.record(
+                    "sabr fatal short=${video.videoId} $message",
+                )
+                // A session stopped because the next short
+                // started its own is not this short failing.
+                if (isCurrentRef.value) {
+                    scope.launch { playError = true }
+                }
+            },
+        ) ?: run {
             playError = true
             return@LaunchedEffect
         }
@@ -812,7 +858,21 @@ private fun TubeShortPage(
     // is walling (Flow's demotion). An identity already
     // attempted is never re-asked, so an expired URL's
     // same-ladder re-ask cannot loop.
-    LaunchedEffect(playError) {
+    LaunchedEffect(playError, isCurrent) {
+        if (playError && isCurrent && !sabrEscalated) {
+            sabrEscalated = true
+            sabrStartMs = player.currentPosition.coerceAtLeast(0)
+            TubeDiagnostics.record(
+                "sabr escalate short=${video.videoId} " +
+                    "inPlace=${playback?.hasSabrSession == true}",
+            )
+            if (playback?.hasSabrSession == true) {
+                playError = false
+            } else {
+                loadPlayback(forceSabr = true)
+            }
+            return@LaunchedEffect
+        }
         val servedBy = playback?.sourceIdentity
         if (playError && servedBy != null &&
             servedBy !in attemptedIdentities
@@ -831,6 +891,18 @@ private fun TubeShortPage(
             }
             loadPlayback(skip = refusedIdentities)
         }
+    }
+    // A seek inside a SABR session rebuilds it at the new
+    // place (the pipes are append-only); a direct stream
+    // seeks in place, as before.
+    fun seekShort(targetMs: Long) {
+        if (sabrEscalated) {
+            sabrStartMs = targetMs.coerceAtLeast(0)
+            sabrRestart++
+        } else {
+            player.seekTo(targetMs)
+        }
+        positionMs = targetMs.coerceAtLeast(0)
     }
     // Skip Silence rides the reel (Flow: ExoPlayer's own switch).
     LaunchedEffect(TubeSettingsStore.skipSilence) {
@@ -858,6 +930,20 @@ private fun TubeShortPage(
         while (isCurrent) {
             positionMs = player.currentPosition
             durationMs = player.duration
+            if (sabrEscalated) {
+                dev.sourovstore.moviehouse.data.TubeSabrStream
+                    .active?.takeIf { it.videoId == video.videoId }
+                    ?.updatePlayhead(positionMs)
+                // The loop restart cannot seek inside the
+                // append-only pipes: the session is rebuilt
+                // from the top instead.
+                if (TubeSettingsStore.loopShorts && !userPaused &&
+                    player.playbackState == Player.STATE_ENDED
+                ) {
+                    sabrStartMs = 0L
+                    sabrRestart++
+                }
+            }
             if (TubeSettingsStore.sponsorBlockEnabled &&
                 sponsorSegments.isNotEmpty()
             ) {
@@ -874,7 +960,7 @@ private fun TubeShortPage(
                 }
                 if (hit != null) {
                     sponsorHandled.value += hit.uuid
-                    player.seekTo((hit.endSeconds * 1000).toLong())
+                    seekShort((hit.endSeconds * 1000).toLong())
                     if (TubeSettingsStore.sponsorBlockSkipNotice) {
                         android.widget.Toast.makeText(
                             context,
@@ -943,7 +1029,7 @@ private fun TubeShortPage(
                         // An ended short (loop off) starts again from
                         // the top; play() alone would sit on the end.
                         if (player.playbackState == Player.STATE_ENDED) {
-                            player.seekTo(0L)
+                            seekShort(0L)
                         }
                         player.play()
                     }
@@ -952,7 +1038,7 @@ private fun TubeShortPage(
                     runCatching {
                         val d = player.duration
                         val to = (player.currentPosition + ms).coerceAtLeast(0L)
-                        player.seekTo(
+                        seekShort(
                             if (d > 1_000L) to.coerceAtMost(d - 1_000L) else 0L
                         )
                     }
@@ -1112,6 +1198,7 @@ private fun TubeShortPage(
                     onClick = {
                         refusedIdentities = emptySet()
                         attemptedIdentities = emptySet()
+                        sabrEscalated = false
                         scope.launch { loadPlayback() }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
@@ -1507,16 +1594,14 @@ private fun TubeShortPage(
                     .pointerInput(video.videoId, durationMs) {
                         detectTapGestures { offset ->
                             val f = (offset.x / size.width).coerceIn(0f, 1f)
-                            player.seekTo((f * durationMs).toLong())
-                            positionMs = (f * durationMs).toLong()
+                            seekShort((f * durationMs).toLong())
                         }
                     }
                     .pointerInput(video.videoId, durationMs) {
                         detectHorizontalDragGestures(
                             onDragEnd = {
                                 seekFraction?.let { f ->
-                                    player.seekTo((f * durationMs).toLong())
-                                    positionMs = (f * durationMs).toLong()
+                                    seekShort((f * durationMs).toLong())
                                 }
                                 seekFraction = null
                             },
@@ -1573,13 +1658,28 @@ private fun TubeShortPage(
                             qualityPickedLabel = stream.qualityOptionLabel
                             qualityPickedItag = stream.itag
                             val at = player.currentPosition
-                            tubeMediaSource(pb, stream, captionTrack)
-                                ?.let { source ->
-                                    player.setMediaSource(source, at)
-                                    player.prepare()
-                                    player.playWhenReady =
-                                        isCurrent && !userPaused
-                                }
+                            if (sabrEscalated) sabrStartMs = at
+                            tubeMediaSource(
+                                pb, stream, captionTrack,
+                                useSabr = sabrEscalated,
+                                sabrStartMs = at,
+                                onSabrError = { message ->
+                                    TubeDiagnostics.record(
+                                        "sabr fatal short=" +
+                                            "${video.videoId} $message",
+                                    )
+                                    if (isCurrentRef.value) {
+                                        scope.launch {
+                                            playError = true
+                                        }
+                                    }
+                                },
+                            )?.let { source ->
+                                player.setMediaSource(source, at)
+                                player.prepare()
+                                player.playWhenReady =
+                                    isCurrent && !userPaused
+                            }
                         },
                     )
                 }
