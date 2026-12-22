@@ -453,8 +453,23 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
     # + Profiles shots never ran). Scroll the index down until the row
     # appears, open it, photograph it, Back to the index. Labels avoid
     # "&" (the dump escapes it as &amp;): "Playback", "Backup".
+    # e867e756: Back from Network landed on shell Home, so the
+    # Wellbeing/Security searches ran on Home/door. Before each page,
+    # prove we are on the settings index; re-enter if we are not.
+    ensure_settings_index() {
+      dump 01e7b-settings-index-check
+      if grep -q 'text="Search settings' shots/01e7b-settings-index-check.xml 2>/dev/null; then
+        return 0
+      fi
+      echo "tour: not on settings index, re-entering Settings"
+      tap_text "Settings" || true
+      sleep 3
+      dump 01e7b-settings-index-check
+      grep -q 'text="Search settings' shots/01e7b-settings-index-check.xml 2>/dev/null
+    }
     open_settings_page() {
       local label="$1" name="$2" i
+      ensure_settings_index || echo "tour: settings index not regained before $label"
       for i in 1 2 3 4 5 6 7 8 9 10; do
         if tap_text "$label"; then
           sleep 2
@@ -465,9 +480,14 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
           if grep -q 'text="Search settings' "shots/$name.xml" 2>/dev/null; then
             echo "tour: $label tap left us on the index, scrolling on"
           else
+            # Page may open at a retained scroll offset (e867e756
+            # Playback/Network shots start mid-page): go to top first.
+            adb shell input swipe 540 800 540 1800 400; sleep 1
+            adb shell input swipe 540 800 540 1800 400; sleep 1
             shot "$name"; dump "$name"
             adb shell input keyevent 4
             sleep 2
+            ensure_settings_index || echo "tour: index not regained after $label"
             echo "tour: settings page $label photographed ($name)"
             return 0
           fi
@@ -487,15 +507,17 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
   fi
   # Back until the door itself is in the dump (Settings index -> shell
   # Home -> door), at most four, so the Profiles shots below can run.
-  for i in 1 2 3 4; do
-    adb shell input keyevent 4
-    sleep 2
+  # Check for the door BEFORE Back: e867e756 was already on the door
+  # and the blind Backs exited to the launcher, losing Profiles.
+  for i in 0 1 2 3 4; do
     dump 01e-door-return
     if grep -q 'text="Choose your world"' shots/01e-door-return.xml 2>/dev/null; then
       echo "tour: door reached after $i Back(s)"
       break
     fi
     echo "tour: door not yet after $i Back(s)"
+    adb shell input keyevent 4
+    sleep 2
   done
   shot 01e-door-return; dump 01e-door-return
   if tap_tile_above "MovieHouse"; then
