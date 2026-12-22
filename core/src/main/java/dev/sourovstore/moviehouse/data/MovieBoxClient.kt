@@ -541,14 +541,25 @@ object MovieBoxClient {
         // When the phone door is fixed it becomes primary again and this drops
         // back to a backup. A title this door cannot serve falls through to the
         // doors below exactly as before, so nothing that played stops playing.
+        // ALL DOORS, ONE LIST (owner, 2026-12-22): the web door can
+        // answer streams whose file server then refuses the pull
+        // (measured 2026-12-22: streams present, CDN HTTP 429 for
+        // over an hour, while the TV door served streams). Returning
+        // the web answer alone left the player with no next door to
+        // try. So the web and TV asks run beside each other and
+        // their answers merge into one list, TV first while it is
+        // the door that serves, web behind it; the player's own
+        // failover then walks the list when a file is refused.
+        // The phone door below still answers when both are empty,
+        // and a fixed phone door retakes primary by order alone.
         val directSid = knownSubjectId?.takeIf { it.isNotBlank() } ?: MbRegistry.subjectOf(title)
-        if (!directSid.isNullOrBlank()) {
-            val viaDirect = runCatching {
-                resolveViaWebDirect(r, type, title, season, episode, startIndex, directSid)
-            }.getOrElse { emptyList() }
-            Perf.mark("mb.webdirect n=${viaDirect.size}")
-            if (viaDirect.isNotEmpty()) return@withContext viaDirect
-        }
+        val directJob = if (!directSid.isNullOrBlank()) {
+            resolveScope.async {
+                runCatching {
+                    resolveViaWebDirect(r, type, title, season, episode, startIndex, directSid)
+                }.getOrElse { emptyList() }
+            }
+        } else null
         // The TV front door's ask, started beside the phone door's. It used to be a
         // waterfall: asked only when the phone door came back COMPLETELY empty.
         // That is the shape of the owner's missing-quality report (2026-11-06):
@@ -570,6 +581,21 @@ object MovieBoxClient {
                 }.getOrElse { emptyList() }
             }
         } else null
+        val viaDirect = directJob?.let {
+            runCatching { it.await() }.getOrElse { emptyList() }
+        }.orEmpty()
+        Perf.mark("mb.webdirect n=${viaDirect.size}")
+        if (tvJob != null) {
+            val viaTvFirst = runCatching { tvJob.await() }.getOrElse { emptyList() }
+            Perf.mark("mb.tv n=${viaTvFirst.size} (merged ahead of web)")
+            val merged = (viaTvFirst + viaDirect).distinctBy { it.copyKey }
+            if (merged.isNotEmpty()) {
+                var n = startIndex
+                return@withContext merged.map { src -> src.copy(provider = "Server ${n++}") }
+            }
+        } else if (viaDirect.isNotEmpty()) {
+            return@withContext viaDirect
+        }
         if (mob != null) {
             val viaApp = runCatching {
                 resolveViaAppApi(
