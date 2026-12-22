@@ -447,27 +447,56 @@ if [ "$APP_FRONT" = "1" ] && [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWO
     tap_text "Settings" || true
     sleep 3
     shot 01e7-mhtube-settings; dump 01e7-mhtube-settings
-    # "Playback", not "Playback & quality": the dump escapes & as &amp;,
-    # so the full label can never match (the row is the only Playback
-    # text on the settings index).
-    tap_text "Playback" || true
-    sleep 2
-    shot 01e8-mhtube-settings-playback; dump 01e8-mhtube-settings-playback
-    # Back exactly as many times as pages really opened - an extra Back
-    # on the Home tab steps out to the door early and the final Back
-    # below would leave the door instead of returning to it.
-    if grep -q 'text="Video quality"' shots/01e8-mhtube-settings-playback.xml 2>/dev/null; then
-      adb shell input keyevent 4
-      sleep 2
-      adb shell input keyevent 4
-      sleep 2
-    elif grep -q 'text="Your topics"' shots/01e7-mhtube-settings.xml 2>/dev/null; then
-      adb shell input keyevent 4
-      sleep 2
-    fi
+    # Settings sub-pages (round 282): Playback/Backup/Network/Wellbeing/
+    # Security rows all sit below the fold on the index (a07bf63a: the
+    # Playback tap never matched, 01e8 repeated the index, and the door
+    # + Profiles shots never ran). Scroll the index down until the row
+    # appears, open it, photograph it, Back to the index. Labels avoid
+    # "&" (the dump escapes it as &amp;): "Playback", "Backup".
+    open_settings_page() {
+      local label="$1" name="$2" i
+      for i in 1 2 3 4 5 6 7 8 9 10; do
+        if tap_text "$label"; then
+          sleep 2
+          dump "$name"
+          # A half-visible row at the fold can swallow the tap and leave
+          # us on the index (its search pill gives it away): scroll on
+          # instead of photographing the index and Backing out of it.
+          if grep -q 'text="Search settings' "shots/$name.xml" 2>/dev/null; then
+            echo "tour: $label tap left us on the index, scrolling on"
+          else
+            shot "$name"; dump "$name"
+            adb shell input keyevent 4
+            sleep 2
+            echo "tour: settings page $label photographed ($name)"
+            return 0
+          fi
+        fi
+        adb shell input swipe 540 1800 540 800 400
+        sleep 1
+      done
+      echo "tour: settings page $label NOT reached after scrolling"
+      shot "$name"; dump "$name"
+      return 1
+    }
+    open_settings_page "Playback" 01e8-mhtube-settings-playback || true
+    open_settings_page "Backup" 01e9-mhtube-settings-backup || true
+    open_settings_page "Network" 01ea-mhtube-settings-network || true
+    open_settings_page "Wellbeing" 01eb-mhtube-settings-wellbeing || true
+    open_settings_page "Security" 01ec-mhtube-settings-security || true
   fi
-  adb shell input keyevent 4
-  sleep 2
+  # Back until the door itself is in the dump (Settings index -> shell
+  # Home -> door), at most four, so the Profiles shots below can run.
+  for i in 1 2 3 4; do
+    adb shell input keyevent 4
+    sleep 2
+    dump 01e-door-return
+    if grep -q 'text="Choose your world"' shots/01e-door-return.xml 2>/dev/null; then
+      echo "tour: door reached after $i Back(s)"
+      break
+    fi
+    echo "tour: door not yet after $i Back(s)"
+  done
   shot 01e-door-return; dump 01e-door-return
   if tap_tile_above "MovieHouse"; then
     sleep 3
