@@ -14,8 +14,8 @@ import java.util.Base64
  * answers in, and the protobuf request a session is opened and
  * kept alive with. Field numbers and part types are protocol
  * facts read from Flow's implementation; the code is ours.
- * The session player (segment buffer, ExoPlayer data source)
- * builds on this next.
+ * The session player (segment buffer, request loop,
+ * ExoPlayer data source) builds on this.
  */
 object TubeSabr {
 
@@ -28,6 +28,7 @@ object TubeSabr {
     const val PART_REDIRECT = 43
     const val PART_ERROR = 44
     const val PART_SEEK = 45
+    const val PART_RELOAD = 46
     const val PART_CONTEXT_UPDATE = 57
     const val PART_STREAM_PROTECTION = 58
     const val PART_CONTEXT_SENDING_POLICY = 59
@@ -484,23 +485,102 @@ object TubeSabr {
         return FormatInitialization(format, endTimeMs, endSegment, mime)
     }
 
-    /** How long to wait before asking again, and the cookie
-     *  the next request must carry back. */
+    /** How long to wait before asking again, the cookie the
+     *  next request must carry back, and the lead over the
+     *  playhead the server wants held before it is asked for
+     *  more (its pacing, so a session asks when it needs media
+     *  and not on a blind timer). */
     class NextRequestPolicy(
         val backoffMs: Long,
         val playbackCookie: ByteArray?,
+        val targetAudioReadaheadMs: Long = 0,
+        val targetVideoReadaheadMs: Long = 0,
+        val maxTimeSinceLastRequestMs: Long = 0,
     )
 
     fun parseNextRequestPolicy(payload: ByteArray): NextRequestPolicy {
         var backoff = 0L
         var cookie: ByteArray? = null
+        var audioAhead = 0L
+        var videoAhead = 0L
+        var maxGap = 0L
         for (f in readProto(payload)) {
             when (f.number) {
+                1 -> audioAhead = f.value
+                2 -> videoAhead = f.value
+                3 -> maxGap = f.value
                 4 -> backoff = f.value
                 7 -> cookie = f.bytes
             }
         }
-        return NextRequestPolicy(backoff, cookie)
+        return NextRequestPolicy(backoff, cookie, audioAhead, videoAhead, maxGap)
+    }
+
+    /** The server's seek directive: where the playhead stands
+     *  in media time, ticks over their timescale. */
+    fun parseSeekTargetMs(payload: ByteArray): Long {
+        var ticks = 0L
+        var timescale = 0L
+        for (f in readProto(payload)) {
+            when (f.number) {
+                1 -> ticks = f.value
+                2 -> timescale = f.value
+            }
+        }
+        return if (timescale > 0) ticks * 1000L / timescale else ticks
+    }
+
+    /** The reload demand's token, carried into the fresh
+     *  player ask so the server knows this session sent us. */
+    fun parseReloadToken(payload: ByteArray): String? {
+        for (f in readProto(payload)) {
+            if (f.number == 1 && f.bytes != null) {
+                for (inner in readProto(f.bytes)) {
+                    if (inner.number == 1) return inner.text()
+                }
+            }
+        }
+        return null
+    }
+
+    /** Which held contexts start, stop, or are thrown away:
+     *  the server's say over what later requests echo. Types
+     *  arrive singly or packed. */
+    class ContextSendingPolicy(
+        val startTypes: List<Int>,
+        val stopTypes: List<Int>,
+        val discardTypes: List<Int>,
+    )
+
+    fun parseContextSendingPolicy(payload: ByteArray): ContextSendingPolicy {
+        val start = mutableListOf<Int>()
+        val stop = mutableListOf<Int>()
+        val discard = mutableListOf<Int>()
+        for (f in readProto(payload)) {
+            val into = when (f.number) {
+                1 -> start
+                2 -> stop
+                3 -> discard
+                else -> continue
+            }
+            if (f.wire == 0) {
+                into += f.value.toInt()
+            } else if (f.bytes != null) {
+                var at = 0
+                while (at < f.bytes.size) {
+                    var value = 0L
+                    var shift = 0
+                    while (at < f.bytes.size && shift < 64) {
+                        val b = f.bytes[at++].toInt() and 0xFF
+                        value = value or ((b and 0x7F).toLong() shl shift)
+                        if (b and 0x80 == 0) break
+                        shift += 7
+                    }
+                    into += value.toInt()
+                }
+            }
+        }
+        return ContextSendingPolicy(start, stop, discard)
     }
 
     fun parseRedirect(payload: ByteArray): String =

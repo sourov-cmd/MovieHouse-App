@@ -216,6 +216,107 @@ class TubeSabrSessionTest {
     }
 
     @Test
+    fun `policy pacing, seek, reload and context policy land`() {
+        val s = session()
+        s.durationMs = 60000
+        val policy = TubeSabr.ProtoWriter().apply {
+            int64(1, 20000)
+            int64(2, 12000)
+            int64(3, 9000)
+            int64(4, 0)
+        }
+        s.accept(
+            listOf(
+                TubeSabr.Part(
+                    TubeSabr.PART_NEXT_REQUEST_POLICY, policy.build(),
+                ),
+            ),
+        )
+        assertEquals(20000L, s.targetAudioReadaheadMs)
+        assertEquals(12000L, s.targetVideoReadaheadMs)
+        assertEquals(9000L, s.maxTimeSinceLastRequestMs)
+        assertEquals(12000L, s.targetReadaheadMs())
+
+        val seek = TubeSabr.ProtoWriter().apply {
+            int64(1, 45000)
+            int32(2, 1000)
+        }
+        val seekEvents = s.accept(
+            listOf(TubeSabr.Part(TubeSabr.PART_SEEK, seek.build())),
+        )
+        assertEquals(45000L, s.playheadMs)
+        assertTrue(
+            seekEvents.single()
+                is TubeSabrSession.Event.SeekDirective,
+        )
+
+        val inner = TubeSabr.ProtoWriter().apply { string(1, "tok") }
+        val reload = TubeSabr.ProtoWriter().apply {
+            bytes(1, inner.build())
+        }
+        val reloadEvents = s.accept(
+            listOf(TubeSabr.Part(TubeSabr.PART_RELOAD, reload.build())),
+        )
+        assertEquals(
+            "tok",
+            (reloadEvents.single()
+                as TubeSabrSession.Event.ReloadRequired).token,
+        )
+
+        // A context starts, then a packed policy discards it:
+        // the next request must not echo it.
+        val update = TubeSabr.ProtoWriter().apply {
+            int32(1, 7)
+            bytes(3, byteArrayOf(1, 2))
+            bool(4, true)
+        }
+        s.accept(
+            listOf(
+                TubeSabr.Part(TubeSabr.PART_CONTEXT_UPDATE, update.build()),
+            ),
+        )
+        val sending = TubeSabr.ProtoWriter().apply {
+            bytes(3, byteArrayOf(7))
+        }
+        s.accept(
+            listOf(
+                TubeSabr.Part(
+                    TubeSabr.PART_CONTEXT_SENDING_POLICY, sending.build(),
+                ),
+            ),
+        )
+        val body = TubeSabr.readProto(s.nextRequest().second)
+        val streamer = TubeSabr.readProto(
+            body.first { it.number == 19 }.bytes!!,
+        )
+        assertEquals(0, streamer.count { it.number == 5 })
+    }
+
+    @Test
+    fun `buffered lead follows the shorter track`() {
+        val s = session()
+        s.durationMs = 10000
+        fun segment(itag: Int, seq: Int, start: Long) {
+            s.accept(
+                listOf(
+                    headerPart(seq + 1, itag, seq, false, 2, startMs = start),
+                    mediaPart(seq + 1, byteArrayOf(1, 2)),
+                    endPart(seq + 1),
+                ),
+            )
+        }
+        segment(251, 1, 0)
+        segment(248, 2, 0)
+        segment(251, 3, 5000)
+        // Audio holds to 10000, video to 5000: lead is video's.
+        assertEquals(5000L, s.bufferedAheadMs())
+        assertEquals(10000L, s.bufferedAheadMs(audioOnly = true))
+        assertTrue(!s.bufferedToEnd())
+        segment(248, 4, 5000)
+        assertTrue(s.bufferedToEnd())
+    }
+
+    @Test
     fun `the buffer reads a continuous stream and ends clean`() {
         val buffer = TubeSabrBuffer()
         buffer.append(byteArrayOf(1, 2, 3))

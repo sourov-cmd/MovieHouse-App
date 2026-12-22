@@ -973,6 +973,22 @@ fun TubeWatchScreen(
     // video's shape, not the page's 16:9 box).
     var videoAspect by remember(videoId) { mutableStateOf(16f / 9f) }
     var playError by remember { mutableStateOf(false) }
+    // Direct URLs refused and this answer carries a SABR
+    // session: playback escalates to the session (Flow's
+    // forced escalation) before the ladder is re-walked.
+    // A seek inside the session rebuilds it at the new place,
+    // because its pipes are append-only.
+    var sabrEscalated by remember(videoId) { mutableStateOf(false) }
+    var sabrSeekAt by remember(videoId) { mutableStateOf<Long?>(null) }
+    fun seekVideo(targetMs: Long) {
+        if (sabrEscalated &&
+            dev.sourovstore.moviehouse.data.TubeSabrStream.active != null
+        ) {
+            sabrSeekAt = targetMs.coerceAtLeast(0)
+        } else {
+            player.seekTo(targetMs)
+        }
+    }
     // Identities whose stream already refused to open for
     // this video: the ladder is walked to its end, demoting
     // each refused client, never stopping after one (Flow
@@ -989,6 +1005,13 @@ fun TubeWatchScreen(
     // never re-asked, so an expired URL's same-ladder
     // re-ask cannot loop.
     LaunchedEffect(playError) {
+        if (playError && !offlineCopy && !sabrEscalated &&
+            playback?.hasSabrSession == true
+        ) {
+            sabrEscalated = true
+            playError = false
+            return@LaunchedEffect
+        }
         val servedBy = playback?.sourceIdentity
         if (playError && !offlineCopy && servedBy != null &&
             servedBy !in attemptedIdentities
@@ -1211,6 +1234,7 @@ fun TubeWatchScreen(
         onDispose {
             player.removeListener(listener)
             if (handedToMini) return@onDispose
+            dev.sourovstore.moviehouse.data.TubeSabrStream.stopActive()
             // The equalizer goes with the player — its effect is released
             // here, before the player itself.
             TubeEq.detach(player)
@@ -1333,12 +1357,12 @@ fun TubeWatchScreen(
                             sponsorSkippedOnce.value += seg.uuid
                         }
                     }
-                player.seekTo((jump.first * 1000).toLong())
+                seekVideo((jump.first * 1000).toLong())
                 sponsorSkipNotice(jump.second)
                 return
             }
         }
-        player.seekTo(targetMs)
+        seekVideo(targetMs)
     }
     LaunchedEffect(
         player, sponsorSegments, sponsorOffForVideo,
@@ -1380,7 +1404,7 @@ fun TubeWatchScreen(
                             }
                         }
                     sponsorMuted = false
-                    player.seekTo((jump.first * 1000).toLong())
+                    seekVideo((jump.first * 1000).toLong())
                     sponsorSkipNotice(jump.second)
                 } else {
                     sponsorMuted = sponsorSegments.any {
@@ -1419,6 +1443,10 @@ fun TubeWatchScreen(
         while (true) {
             positionMs = player.currentPosition.coerceAtLeast(0)
             durationMs = player.duration.coerceAtLeast(0)
+            // A live SABR session is told where playback stands,
+            // so its next ask continues from the playhead.
+            dev.sourovstore.moviehouse.data.TubeSabrStream.active
+                ?.updatePlayhead(positionMs)
             // The kept progress feeds the Watch Later sweep; saving it
             // every tick would rewrite the store twice a second, so it
             // lands every five seconds of play and at the watched line.
@@ -1560,7 +1588,7 @@ fun TubeWatchScreen(
     }
     LaunchedEffect(
         playback, chosenQuality, captionTrack, offlineCopy,
-        chosenAudioTrackKey,
+        chosenAudioTrackKey, sabrEscalated, sabrSeekAt,
         TubeSettingsStore.stableVolume,
         TubeSettingsStore.preferredAudioLanguage,
     ) {
@@ -1582,11 +1610,18 @@ fun TubeWatchScreen(
             ?: tubeMediaSource(
                 pb, chosenQuality, captionTrack, context,
                 audioTrackKey = chosenAudioTrackKey,
+                useSabr = sabrEscalated,
+                sabrStartMs = sabrSeekAt
+                    ?: player.currentPosition.takeIf { it > 0 }
+                    ?: startPositionMs,
+                onSabrError = { scope.launch { playError = true } },
             )) ?: run {
             playError = true
             return@LaunchedEffect
         }
-        val resumeAt = player.currentPosition.takeIf { it > 0 } ?: startPositionMs
+        val resumeAt = sabrSeekAt
+            ?: player.currentPosition.takeIf { it > 0 }
+            ?: startPositionMs
         // A quality or caption change keeps the viewer's play/pause
         // choice; only the first start plays by itself.
         val playWhenReady = if (sourceStarted) player.playWhenReady else true
@@ -1619,7 +1654,7 @@ fun TubeWatchScreen(
                 runCatching {
                     val d = player.duration
                     val to = (player.currentPosition + ms).coerceAtLeast(0L)
-                    player.seekTo(if (d > 0) to.coerceAtMost(d - 1_000) else to)
+                    seekVideo(if (d > 0) to.coerceAtMost(d - 1_000) else to)
                 }
             }
         }
@@ -2206,7 +2241,7 @@ fun TubeWatchScreen(
                     selectCommentSort(retrySort)
                 }
             },
-            onSeekMs = { player.seekTo(it) },
+            onSeekMs = { seekVideo(it) },
             repliesByComment = repliesByComment,
             onToggleReplies = { toggleReplies(it) },
             onLoadMoreReplies = { comment ->
@@ -2286,7 +2321,7 @@ fun TubeWatchScreen(
             ownVideoId = videoId,
             inFullscreenPanel = fullscreen && !inPane,
             inPane = inPane,
-            onSeekMs = { player.seekTo(it) },
+            onSeekMs = { seekVideo(it) },
             onDismiss = { descriptionOpen = false },
             // Flow shows the row only when a caption track exists.
             onTranscriptClick = if (playback?.captions.isNullOrEmpty()) {
@@ -2356,7 +2391,7 @@ fun TubeWatchScreen(
             title = playback?.title?.ifBlank { titleHint } ?: titleHint,
             inFullscreenPanel = fullscreen && !inPane,
             inPane = inPane,
-            onSeekMs = { player.seekTo(it) },
+            onSeekMs = { seekVideo(it) },
             onDismiss = { transcriptOpen = false },
         )
     }
@@ -2368,7 +2403,7 @@ fun TubeWatchScreen(
             positionMs = positionMs,
             inPane = inPane,
             onPick = { chapter ->
-                player.seekTo(chapter.startSeconds * 1000)
+                seekVideo(chapter.startSeconds * 1000)
                 chaptersOpen = false
             },
             onDismiss = { chaptersOpen = false },
@@ -3158,7 +3193,7 @@ fun TubeWatchScreen(
                             if (previous != null) {
                                 onOpenVideo(previous.videoId, previous.title)
                             } else {
-                                player.seekTo(0)
+                                seekVideo(0)
                             }
                         },
                     )
@@ -3524,7 +3559,7 @@ fun TubeWatchScreen(
                             if (previous != null) {
                                 onOpenVideo(previous.videoId, previous.title)
                             } else {
-                                player.seekTo(0)
+                                seekVideo(0)
                             }
                         },
                     )
@@ -3726,7 +3761,7 @@ fun TubeWatchScreen(
                         onSkip = { seg ->
                             sponsorManualDone.value += seg.uuid
                             sponsorHandled += seg.uuid
-                            player.seekTo(
+                            seekVideo(
                                 ((if (seg.isRange) {
                                     seg.endSeconds
                                 } else {
@@ -4628,6 +4663,9 @@ internal fun tubeMediaSource(
     caption: TubeCaptionTrack? = null,
     context: android.content.Context? = null,
     audioTrackKey: String? = null,
+    useSabr: Boolean = false,
+    sabrStartMs: Long = 0,
+    onSabrError: (String) -> Unit = {},
 ): androidx.media3.exoplayer.source.MediaSource? {
     val factory = ProgressiveMediaSource.Factory(
         dev.sourovstore.moviehouse.data.TubeProxy
@@ -4715,6 +4753,30 @@ internal fun tubeMediaSource(
     val pickedAudio = audioTrackKey?.let {
         pb.bestAudioFor(TubeSettingsStore.stableVolume, it)
     } ?: preferredTrack?.takeIf { !it.isOriginal }?.stream
+    // Escalated: the session serves the picked height's
+    // picture-only copy and the picked sound, merged. A
+    // muxed pick names its height; the session asks for the
+    // adaptive copy at that height, as a track switch does.
+    if (useSabr && pb.hasSabrSession && !pb.isLiveNow) {
+        val sabrVideo = chosen?.takeIf { !it.isMuxed && !it.isAudioOnly }
+            ?: chosen?.let { pick ->
+                pb.videoStreams.filter { !it.isMuxed }
+                    .minByOrNull { kotlin.math.abs(it.height - pick.height) }
+            }
+            ?: autoPick(pb.videoStreams.filter { !it.isMuxed })
+        val sabrAudio = pickedAudio
+            ?: pb.bestAudioFor(
+                TubeSettingsStore.stableVolume,
+                preferredLanguage =
+                    TubeSettingsStore.preferredAudioLanguage,
+            )
+        dev.sourovstore.moviehouse.data.TubeSabrStream.sourceFor(
+            pb, sabrVideo, sabrAudio,
+            startPositionMs = sabrStartMs,
+            caption = caption,
+            onFatal = onSabrError,
+        )?.let { return it }
+    }
     val video = chosen ?: autoPick(pb.muxedStreams)
     if (video != null && video.playable) {
         if (video.isMuxed && pickedAudio == null) {

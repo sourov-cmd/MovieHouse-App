@@ -26,9 +26,9 @@ import java.util.zip.GZIPInputStream
  * session draws a server refusal. Behaviour read from Flow's
  * session state and stream controller; the code is ours.
  *
- * The network request loop and the ExoPlayer data source that
- * feed and drain this state land next; nothing here touches
- * the network or Android.
+ * The request loop and ExoPlayer data source that feed and
+ * drain this state live in [TubeSabrStream]; nothing here
+ * touches the network or Android.
  */
 class TubeSabrSession(
     /** The session endpoint from the player answer. */
@@ -46,6 +46,15 @@ class TubeSabrSession(
     var videoHeight: Int = 0,
     /** The chosen audio track id, when the answer names one. */
     var audioTrackId: String = "",
+    /** The client the answer was minted for (WEB 1, MWEB 2):
+     *  the session presents the same identity, or the server
+     *  reads a stranger and demands a reload. */
+    var clientNameId: Int = 1,
+    /** That client's version, as the player call sent it. */
+    var clientVersion: String = "",
+    /** The video's length, so a session buffered to its end
+     *  is not mistaken for a wedged one. */
+    var durationMs: Long = 0,
 ) {
     /** Where playback stands, told to the server each request. */
     var playheadMs: Long = 0
@@ -64,6 +73,19 @@ class TubeSabrSession(
 
     /** Requests sent on this session; the `rn` the endpoint sees. */
     var requestSequence: Int = 0
+        private set
+
+    /** Lead over the playhead the server wants held, per
+     *  track, from its last policy; the defaults stand until
+     *  it names its own. */
+    var targetAudioReadaheadMs: Long = 15_000
+        private set
+    var targetVideoReadaheadMs: Long = 15_000
+        private set
+
+    /** Longest silence between asks the server allows before
+     *  a heartbeat ask is due; 0 until it names one. */
+    var maxTimeSinceLastRequestMs: Long = 0
         private set
 
     /** Itags the server has initialized; only these may be
@@ -104,8 +126,16 @@ class TubeSabrSession(
         class Failed(val message: String, val code: Int) : Event()
 
         /** Status 3: re-mint the attestation and ask again,
-         *  at most [maxRetries] times. */
+         *  at most [maxRetries] times. Status 2 is the grace
+         *  window beside media, not a fault on its own. */
         class AttestationNeeded(val status: Int, val maxRetries: Int) : Event()
+
+        /** The server stops serving this session until a fresh
+         *  player answer replaces it; [token] rides that ask. */
+        class ReloadRequired(val token: String?) : Event()
+
+        /** The server names where the playhead stands. */
+        class SeekDirective(val targetMs: Long) : Event()
         object EndOfTrack : Event()
     }
 
@@ -124,7 +154,10 @@ class TubeSabrSession(
             initializedItags = initializedItags,
             buffered = audioBuffered + videoBuffered,
             ustreamerConfig = ustreamerConfig,
-            identity = TubeSabr.ClientIdentity(),
+            identity = TubeSabr.ClientIdentity(
+                nameId = clientNameId,
+                version = clientVersion,
+            ),
             streamingPoToken = if (streamingPoToken.isEmpty()) {
                 ByteArray(0)
             } else {
@@ -193,6 +226,36 @@ class TubeSabrSession(
                     if (policy.backoffMs > 0) {
                         backoffDeadlineMs =
                             System.currentTimeMillis() + policy.backoffMs
+                    }
+                    if (policy.targetAudioReadaheadMs > 0) {
+                        targetAudioReadaheadMs = policy.targetAudioReadaheadMs
+                    }
+                    if (policy.targetVideoReadaheadMs > 0) {
+                        targetVideoReadaheadMs = policy.targetVideoReadaheadMs
+                    }
+                    if (policy.maxTimeSinceLastRequestMs > 0) {
+                        maxTimeSinceLastRequestMs =
+                            policy.maxTimeSinceLastRequestMs
+                    }
+                }
+                TubeSabr.PART_SEEK -> {
+                    val target = TubeSabr.parseSeekTargetMs(part.payload)
+                    playheadMs = target
+                    events += Event.SeekDirective(target)
+                }
+                TubeSabr.PART_RELOAD -> {
+                    events += Event.ReloadRequired(
+                        TubeSabr.parseReloadToken(part.payload),
+                    )
+                }
+                TubeSabr.PART_CONTEXT_SENDING_POLICY -> {
+                    val policy =
+                        TubeSabr.parseContextSendingPolicy(part.payload)
+                    contextsToSend += policy.startTypes
+                    contextsToSend -= policy.stopTypes.toSet()
+                    for (type in policy.discardTypes) {
+                        contexts.remove(type)
+                        contextsToSend -= type
                     }
                 }
                 TubeSabr.PART_REDIRECT -> {
@@ -304,6 +367,41 @@ class TubeSabrSession(
         held += range
     }
 
+    /** Where the held media ends, per track; null while a
+     *  track holds nothing yet. */
+    fun bufferedEndMs(isAudio: Boolean): Long? =
+        (if (isAudio) audioBuffered else videoBuffered)
+            .maxOfOrNull { it.startTimeMs + it.durationMs }
+
+    /** The shorter track's lead over the playhead: what the
+     *  pacing asks against, since playback starves on the
+     *  track that runs out first. Audio-only sessions pace
+     *  on sound alone. */
+    fun bufferedAheadMs(audioOnly: Boolean = false): Long {
+        val audioEnd = bufferedEndMs(isAudio = true) ?: return 0
+        if (audioOnly || videoFormat == null) return audioEnd - playheadMs
+        val videoEnd = bufferedEndMs(isAudio = false) ?: return 0
+        return minOf(audioEnd, videoEnd) - playheadMs
+    }
+
+    /** The lead the server wants held before the next ask,
+     *  floored so a stingy policy cannot starve playback. */
+    fun targetReadaheadMs(): Long =
+        minOf(targetAudioReadaheadMs, targetVideoReadaheadMs)
+            .coerceAtLeast(5_000)
+
+    /** Held to the video's end: medialess answers then are
+     *  the server finished, not a wedged session. */
+    fun bufferedToEnd(audioOnly: Boolean = false): Boolean {
+        if (durationMs <= 0) return false
+        val audioEnd = bufferedEndMs(isAudio = true) ?: 0
+        if (audioOnly || videoFormat == null) {
+            return audioEnd >= durationMs - 2_000
+        }
+        val videoEnd = bufferedEndMs(isAudio = false) ?: 0
+        return minOf(audioEnd, videoEnd) >= durationMs - 2_000
+    }
+
     /** A seek starts the held ranges over; what was consumed
      *  may legitimately be sent again from the new place. */
     fun seekTo(positionMs: Long) {
@@ -331,6 +429,8 @@ class TubeSabrSession(
         audioFormat: TubeSabr.FormatId?,
         videoHeight: Int,
         audioTrackId: String,
+        clientNameId: Int = this.clientNameId,
+        clientVersion: String = this.clientVersion,
     ) {
         this.endpoint = endpoint
         this.ustreamerConfig = ustreamerConfig
@@ -339,6 +439,8 @@ class TubeSabrSession(
         this.audioFormat = audioFormat
         this.videoHeight = videoHeight
         this.audioTrackId = audioTrackId
+        this.clientNameId = clientNameId
+        this.clientVersion = clientVersion
         redirectEndpoint = null
         playbackCookie = ByteArray(0)
         contexts.clear()
