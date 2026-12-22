@@ -55,6 +55,23 @@ PY
 tap_xy() { echo "tap_xy $1 $2"; adb shell input tap "$1" "$2"; }
 
 adb shell cmd uimode night yes; adb install -r flow.apk || { echo "FLOW INSTALL FAILED"; shot 00-install-failed; exit 0; }
+# Local queue pair (round 305): same three seed songs as our walk.
+python3 - <<'PYEOF'
+import math, struct, wave
+for name, freq in [("mh-seed-one", 440), ("mh-seed-two", 554), ("mh-seed-three", 659)]:
+    w = wave.open("/tmp/" + name + ".wav", "wb")
+    w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
+    frames = b"".join(struct.pack("<h", int(6000 * math.sin(2 * math.pi * freq * i / 8000))) for i in range(8000 * 30))
+    w.writeframes(frames); w.close()
+PYEOF
+adb shell mkdir -p /sdcard/Music
+for f in mh-seed-one mh-seed-two mh-seed-three; do
+  adb push "/tmp/$f.wav" "/sdcard/Music/$f.wav" >/dev/null 2>&1 || echo "seed push failed: $f"
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Music/$f.wav" >/dev/null 2>&1 || true
+done
+adb shell pm grant "$PKG" android.permission.READ_MEDIA_AUDIO 2>/dev/null || true
+adb shell pm grant "$PKG" android.permission.READ_MEDIA_VIDEO 2>/dev/null || true
+sleep 3
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
 sleep 8
 shot 01-flow-start; dump 01-flow-start
@@ -205,4 +222,32 @@ open_flow_settings_page "Backup &amp; restore" 18-flow-settings-backup "Backup &
 open_flow_settings_page "Network" 19-flow-settings-network "Network" || true
 open_flow_settings_page "Wellbeing" 20-flow-settings-wellbeing "Wellbeing" || true
 open_flow_settings_page "Security" 21-flow-settings-security "Security" || true
+# Local media + queue (round 305): Library tab, Local media row,
+# Play all, expand the mini player, Up next tab; photograph only
+# when the dump proves the screen.
+tap_text "Library" exact || true
+sleep 4
+for i in 1 2 3 4 5 6; do
+  if tap_text "Local media" exact; then break; fi
+  adb shell input swipe 540 1600 540 900 400; sleep 1
+done
+sleep 4
+shot 22-flow-local-media; dump 22-flow-local-media
+if grep -q 'text="Play all"' shots/22-flow-local-media.xml 2>/dev/null || grep -q 'content-desc="Play all"' shots/22-flow-local-media.xml 2>/dev/null; then
+  tap_text "Play all" || true
+  sleep 3
+  tap_text "mh-seed-three" || tap_text "mh-seed-one" || true
+  sleep 3
+  tap_text "Up next" exact || tap_text "UP NEXT" exact || true
+  sleep 2
+  dump 23-flow-local-queue
+  if grep -qi 'up next' shots/23-flow-local-queue.xml 2>/dev/null && grep -q 'mh-seed-' shots/23-flow-local-queue.xml 2>/dev/null; then
+    shot 23-flow-local-queue; dump 23-flow-local-queue
+    echo "flow tour: local queue photographed"
+  else
+    echo "flow tour: local queue NOT reached"
+  fi
+else
+  echo "flow tour: local media Play all NOT found (seeds or permission)"
+fi
 echo "flow tour done"
