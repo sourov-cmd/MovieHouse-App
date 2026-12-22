@@ -1758,10 +1758,11 @@ fun TubeSettingsScreen(
                         "Set a screen lock on your phone first"
                     },
                     icon = Icons.Outlined.Lock,
+                    // Flow's group shape: outer 16, inner 4.
                     shape = RoundedCornerShape(
-                        topStart = 24.dp, topEnd = 24.dp,
-                        bottomStart = if (lockEnabled) 4.dp else 24.dp,
-                        bottomEnd = if (lockEnabled) 4.dp else 24.dp,
+                        topStart = 16.dp, topEnd = 16.dp,
+                        bottomStart = if (lockEnabled) 4.dp else 16.dp,
+                        bottomEnd = if (lockEnabled) 4.dp else 16.dp,
                     ),
                     checked = lockEnabled,
                     enabled = deviceSecure || lockEnabled,
@@ -1813,7 +1814,8 @@ fun TubeSettingsScreen(
                     "Music, the media controls and picture-in-picture " +
                         "keep working while MH Tube is locked.",
                     color = MhTextSecondary,
-                    fontSize = 14.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     modifier = Modifier.padding(
                         start = 32.dp, end = 16.dp, top = 6.dp,
                     ),
