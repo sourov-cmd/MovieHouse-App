@@ -4250,7 +4250,18 @@ object TubeClient {
             val videoId = listRow.obj("playlistItemData")
                 ?.str("videoId")?.takeIf { it.isNotBlank() }
                 ?: watch?.str("videoId") ?: return null
-            val (artist, album, duration) = splitMusicSecondLine(secondRuns)
+            val (artist, album, lineDuration) = splitMusicSecondLine(secondRuns)
+            // Chart rows keep the length in the fixed column, not
+            // the second line (Flow reads fixedColumns the same way
+            // on its album/playlist pages); without it Trending
+            // rows showed no duration where Flow shows one.
+            val duration = lineDuration ?: listRow.arr("fixedColumns")
+                ?.mapNotNull {
+                    (it as? JsonObject)
+                        ?.obj("musicResponsiveListItemFixedColumnRenderer")
+                }
+                ?.firstNotNullOfOrNull { it.obj("text")?.text()?.trim() }
+                ?.takeIf { DURATION_RE.matches(it) }
             val (artistBrowseId, albumBrowseId) = musicSecondLineIds(secondRuns)
             return TubeSong(
                 videoId = videoId,
@@ -5121,7 +5132,7 @@ object TubeClient {
     }
 
     /** The kind words a browse row's subtitle can lead with (English request locale). */
-    private val MUSIC_BROWSE_KINDS = setOf("Album", "Artist", "Single", "EP", "Playlist")
+    private val MUSIC_BROWSE_KINDS = setOf("Album", "Artist", "Single", "EP", "Playlist", "Chart")
 
     /**
      * Walks a contents array (home grid, search section, watch-next column):

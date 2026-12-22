@@ -1435,6 +1435,8 @@ fun TubeBackupPage() {
                     body = "App data, the video engine and the " +
                         "music engine in one file",
                     enabled = !busy,
+                    topCorner = 16,
+                    bottomCorner = 16,
                 ) {
                     masterExportPicker.launch(
                         "mh_tube_master_backup_" +
@@ -1448,6 +1450,8 @@ fun TubeBackupPage() {
                     body = "Export your subscriptions, watch " +
                         "history, playlists, and settings",
                     enabled = !busy,
+                    topCorner = 16,
+                    bottomCorner = 4,
                 ) {
                     exportPicker.launch(
                         "mh_tube_backup_${System.currentTimeMillis()}.json",
@@ -1459,6 +1463,8 @@ fun TubeBackupPage() {
                     body = "Back up your AI personality & " +
                         "learning data",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 4,
                 ) {
                     engineExportPicker.launch(
                         "mh_tube_engine_" +
@@ -1471,6 +1477,8 @@ fun TubeBackupPage() {
                     body = "Save your music taste profile as a " +
                         "JSON file",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 4,
                 ) {
                     musicExportPicker.launch(
                         "mh_tube_music_engine_" +
@@ -1483,6 +1491,8 @@ fun TubeBackupPage() {
                     body = "A NewPipe JSON file. In NewPipe, use " +
                         "Import from previous export.",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 4,
                 ) {
                     newPipeExportPicker.launch(
                         "newpipe_subscriptions.json",
@@ -1494,6 +1504,8 @@ fun TubeBackupPage() {
                     body = "Export as YouTube-history JSON " +
                         "(imports into LibreTube and Flow)",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 4,
                 ) {
                     historyExportPicker.launch(
                         "mh-tube-watch-history.json",
@@ -1506,6 +1518,8 @@ fun TubeBackupPage() {
                         "and Saved Shorts in one file Flow " +
                         "can import",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 16,
                 ) {
                     playlistsExportPicker.launch(
                         "mh_tube_playlists_" +
@@ -1524,6 +1538,8 @@ fun TubeBackupPage() {
                         "and the music engine from a single " +
                         "master backup file",
                     enabled = !busy,
+                    topCorner = 16,
+                    bottomCorner = 4,
                 ) {
                     masterImportPicker.launch(
                         arrayOf(
@@ -1539,6 +1555,8 @@ fun TubeBackupPage() {
                     body = "Restore your taste and learning " +
                         "profile from a backup file",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 4,
                 ) {
                     engineImportPicker.launch(
                         arrayOf("application/json", "text/plain", "*/*"),
@@ -1550,6 +1568,8 @@ fun TubeBackupPage() {
                     body = "Restore a music taste profile from " +
                         "a JSON file",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 4,
                 ) {
                     musicImportPicker.launch(
                         arrayOf("application/json", "text/plain", "*/*"),
@@ -1562,6 +1582,8 @@ fun TubeBackupPage() {
                         "and settings from a backup file. This " +
                         "phone's passwords and keys are kept.",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 16,
                 ) {
                     importPicker.launch(
                         arrayOf("application/json", "text/plain", "*/*"),
@@ -1577,6 +1599,8 @@ fun TubeBackupPage() {
                         "Saved Shorts go back into their " +
                         "own lists.",
                     enabled = !busy,
+                    topCorner = 16,
+                    bottomCorner = 16,
                 ) {
                     playlistsImportPicker.launch(
                         arrayOf(
@@ -1594,6 +1618,8 @@ fun TubeBackupPage() {
                     body = "Import subscriptions from a NewPipe " +
                         "export file (JSON).",
                     enabled = !busy,
+                    topCorner = 16,
+                    bottomCorner = 4,
                 ) {
                     newPipeImportPicker.launch(
                         arrayOf("application/json", "text/plain", "*/*"),
@@ -1606,6 +1632,8 @@ fun TubeBackupPage() {
                         "NewPipe backup ZIP or newpipe.db " +
                         "file.",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 4,
                 ) {
                     newPipeHistoryPicker.launch(
                         arrayOf(
@@ -1622,6 +1650,8 @@ fun TubeBackupPage() {
                     body = "Import your NewPipe local " +
                         "playlists from a backup ZIP file.",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 16,
                 ) {
                     newPipePlaylistsPicker.launch(
                         arrayOf(
@@ -1639,6 +1669,8 @@ fun TubeBackupPage() {
                         "playlists and likes from Google " +
                         "Takeout. Pick every ZIP of the export.",
                     enabled = !busy,
+                    topCorner = 16,
+                    bottomCorner = 4,
                 ) {
                     takeoutArchivePicker.launch(
                         arrayOf(
@@ -1654,6 +1686,8 @@ fun TubeBackupPage() {
                     body = "Import subscriptions from YouTube " +
                         "Takeout (CSV).",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 4,
                 ) {
                     youTubeSubsPicker.launch(
                         arrayOf(
@@ -1669,6 +1703,8 @@ fun TubeBackupPage() {
                     body = "Import a playlist from YouTube " +
                         "Takeout CSV (Playlist-<name>.csv).",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 4,
                 ) {
                     playlistCsvPicker.launch(
                         arrayOf(
@@ -1685,6 +1721,8 @@ fun TubeBackupPage() {
                         "into your Watch Later list, whatever " +
                         "the file is named.",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 4,
                 ) {
                     watchLaterCsvPicker.launch(
                         arrayOf(
@@ -1701,6 +1739,8 @@ fun TubeBackupPage() {
                         "YouTube Music Takeout CSV. Appears " +
                         "under Music Playlists.",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 4,
                 ) {
                     musicPlaylistCsvPicker.launch(
                         arrayOf(
@@ -1716,6 +1756,8 @@ fun TubeBackupPage() {
                     body = "Import liked videos from a Google " +
                         "Takeout My Activity export (JSON).",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 4,
                 ) {
                     likesPicker.launch(
                         arrayOf(
@@ -1733,6 +1775,8 @@ fun TubeBackupPage() {
                         "YouTube Takeout " +
                         "(watch-history.html).",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 16,
                 ) {
                     takeoutHtmlPicker.launch(
                         arrayOf(
@@ -1749,6 +1793,8 @@ fun TubeBackupPage() {
                     body = "Import subscriptions from a LibreTube " +
                         "backup file (JSON).",
                     enabled = !busy,
+                    topCorner = 16,
+                    bottomCorner = 4,
                 ) {
                     libreTubeSubsPicker.launch(
                         arrayOf("application/json"),
@@ -1760,6 +1806,8 @@ fun TubeBackupPage() {
                     body = "Import your LibreTube local " +
                         "playlists from a backup JSON file.",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 16,
                 ) {
                     libreTubePlaylistsPicker.launch(
                         arrayOf("application/json"),
@@ -1774,6 +1822,8 @@ fun TubeBackupPage() {
                         "Playlists appear in your Music " +
                         "Library.",
                     enabled = !busy,
+                    topCorner = 16,
+                    bottomCorner = 16,
                 ) {
                     metrolistPicker.launch(
                         arrayOf("application/zip", "*/*"),
@@ -1786,6 +1836,8 @@ fun TubeBackupPage() {
                     body = "Import your watch history from a " +
                         "YouTube-history JSON file.",
                     enabled = !busy,
+                    topCorner = 16,
+                    bottomCorner = 4,
                 ) {
                     historyImportPicker.launch(
                         arrayOf("application/json", "text/plain", "*/*"),
@@ -1797,6 +1849,8 @@ fun TubeBackupPage() {
                     body = "Import your watch history from a " +
                         "FreeTube export JSON file.",
                     enabled = !busy,
+                    topCorner = 4,
+                    bottomCorner = 16,
                 ) {
                     historyImportPicker.launch(
                         arrayOf("application/json", "text/plain", "*/*"),
@@ -1858,6 +1912,8 @@ fun TubeBackupPage() {
                     title = "Backup Folder",
                     body = folder.ifBlank { "No folder selected" },
                     enabled = !busy,
+                    topCorner = 16,
+                    bottomCorner = 4,
                 ) {
                     folderPicker.launch(null)
                 }
@@ -1873,6 +1929,8 @@ fun TubeBackupPage() {
                         ).format(Date(last))
                     },
                     enabled = false,
+                    topCorner = 4,
+                    bottomCorner = 16,
                 ) {}
                 Spacer(Modifier.height(12.dp))
                 Button(
@@ -1995,6 +2053,8 @@ private fun BackupRow(
     title: String,
     body: String,
     enabled: Boolean,
+    topCorner: Int = 16,
+    bottomCorner: Int = 16,
     onTap: () -> Unit,
 ) {
     Row(
@@ -2002,7 +2062,14 @@ private fun BackupRow(
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .padding(bottom = 2.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(
+                RoundedCornerShape(
+                    topStart = topCorner.dp,
+                    topEnd = topCorner.dp,
+                    bottomStart = bottomCorner.dp,
+                    bottomEnd = bottomCorner.dp,
+                ),
+            )
             .background(MhCard)
             .clickable(enabled = enabled) { onTap() }
             .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -2018,8 +2085,18 @@ private fun BackupRow(
             Spacer(Modifier.width(16.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, color = MhTextPrimary, fontSize = 15.sp)
-            Text(body, color = MhTextSecondary, fontSize = 13.sp)
+            Text(
+                title,
+                color = MhTextPrimary,
+                fontSize = 16.sp,
+                lineHeight = 24.sp,
+            )
+            Text(
+                body,
+                color = MhTextSecondary,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+            )
         }
     }
 }

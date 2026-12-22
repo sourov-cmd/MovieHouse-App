@@ -3708,7 +3708,7 @@ private class TubeSettingsIndexRow(
 
 /** Flow's segmented group shape: outer rows carry the big corners. */
 private fun tubeSettingsGroupShape(index: Int, count: Int): Shape {
-    val outer = 24.dp
+    val outer = 16.dp
     val inner = 4.dp
     return RoundedCornerShape(
         topStart = if (index == 0) outer else inner,
@@ -3758,8 +3758,9 @@ private fun TubeSettingsIndexGroup(
         Text(
             text = footer,
             color = MhTextSecondary,
-            fontSize = 14.sp,
-            modifier = Modifier.padding(start = 32.dp, end = 16.dp, top = 8.dp),
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            modifier = Modifier.padding(start = 32.dp, end = 16.dp, top = 6.dp),
         )
     }
 }
@@ -3785,12 +3786,17 @@ private fun TubeSettingsCardNavRow(
         Icon(icon, contentDescription = null, tint = MhTextSecondary, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(text = title, color = MhTextPrimary, fontSize = 16.sp)
+            Text(
+                text = title,
+                color = MhTextPrimary,
+                fontSize = 16.sp,
+                lineHeight = 24.sp,
+            )
             Text(
                 text = body,
                 color = MhTextSecondary,
                 fontSize = 14.sp,
-                modifier = Modifier.padding(top = 2.dp),
+                lineHeight = 20.sp,
             )
         }
         Spacer(Modifier.width(8.dp))
@@ -3841,12 +3847,13 @@ private fun TubeSettingsCardSwitchRow(
                 text = title,
                 color = MhTextPrimary,
                 fontSize = 16.sp,
+                lineHeight = 24.sp,
             )
             Text(
                 text = body,
                 color = MhTextSecondary,
                 fontSize = 14.sp,
-                modifier = Modifier.padding(top = 2.dp),
+                lineHeight = 20.sp,
             )
         }
         Spacer(Modifier.width(8.dp))
@@ -3880,7 +3887,7 @@ private fun TubeSettingsSearchPill(
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .padding(bottom = 8.dp)
-            .height(56.dp)
+            .height(40.dp)
             .clip(RoundedCornerShape(28.dp))
             .background(MhCard)
             .padding(start = 12.dp, end = 4.dp),
@@ -3966,6 +3973,7 @@ private fun TubeSettingsTasteCard(onTap: () -> Unit) {
                 text = "Your taste",
                 color = MhTubeAccent,
                 fontSize = 14.sp,
+                lineHeight = 20.sp,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
@@ -3976,6 +3984,7 @@ private fun TubeSettingsTasteCard(onTap: () -> Unit) {
                 },
                 color = MhTextPrimary,
                 fontSize = 22.sp,
+                lineHeight = 28.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -3987,6 +3996,7 @@ private fun TubeSettingsTasteCard(onTap: () -> Unit) {
                 },
                 color = MhTextSecondary,
                 fontSize = 14.sp,
+                lineHeight = 20.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
