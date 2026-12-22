@@ -1,0 +1,400 @@
+12-22 21:11:25.172  7257  7257 V GraphicsEnvironment:   angle_gl_driver_selection_pkgs=[]
+12-22 21:11:25.172  7257  7257 V GraphicsEnvironment:   angle_gl_driver_selection_values=[]
+12-22 21:11:25.172  7257  7257 V GraphicsEnvironment: ANGLE GameManagerService for com.android.packageinstaller: false
+12-22 21:11:25.172  7257  7257 V GraphicsEnvironment: com.android.packageinstaller is not listed in per-application setting
+12-22 21:11:25.172  7257  7257 V GraphicsEnvironment: Neither updatable production driver nor prerelease driver is supported.
+12-22 21:11:25.175   509  1607 I ActivityManager: Flag disabled. Ignoring finishAttachApplication from uid: 10066. pid: 7257
+12-22 21:11:25.184  6961  6982 D EGL_emulation: app_time_stats: avg=626.79ms min=276.91ms max=976.68ms count=2
+12-22 21:11:25.189  6961  6961 I MHPERF  : -1 leaveHint pipOn=true live=false started=false playing=false active=false up=false handingOff=false handingOffNow=false supported=true
+12-22 21:11:25.193   509  6958 D CompatibilityChangeReporter: Compat change id reported: 197654537; UID 10141; state: ENABLED
+12-22 21:11:25.207  6961  6982 D EGL_emulation: app_time_stats: avg=70.96ms min=25.13ms max=263.77ms count=17
+12-22 21:11:25.254   509   777 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=content://dev.sourovstore.moviehouse.test.updates/... typ=application/vnd.android.package-archive flg=0x2000001 cmp=com.android.packageinstaller/.InstallStaging (has extras)} with LAUNCH_MULTIPLE from uid 10066 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-22 21:11:25.273  7257  7257 D CompatibilityChangeReporter: Compat change id reported: 210923482; UID 10066; state: ENABLED
+12-22 21:11:25.273  7257  7257 D CompatibilityChangeReporter: Compat change id reported: 171228096; UID 10066; state: ENABLED
+12-22 21:11:25.276  7257  7275 D libEGL  : loaded /vendor/lib64/egl/libEGL_emulation.so
+12-22 21:11:25.277  7257  7275 D libEGL  : loaded /vendor/lib64/egl/libGLESv1_CM_emulation.so
+12-22 21:11:25.279  7257  7275 D libEGL  : loaded /vendor/lib64/egl/libGLESv2_emulation.so
+12-22 21:11:25.281   509   528 I DropBoxManagerService: add tag=system_app_strictmode isTagEnabled=true flags=0x2
+12-22 21:11:25.307  7257  7257 D CompatibilityChangeReporter: Compat change id reported: 237531167; UID 10066; state: DISABLED
+12-22 21:11:25.307  7257  7257 W OpenGLRenderer: Unknown dataspace 0
+12-22 21:11:25.317   509  6958 D CoreBackPreview: Window{99055ce u0 com.android.packageinstaller/com.android.packageinstaller.InstallStaging}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@c0933fc, mPriority=0, mIsAnimationCallback=false}
+12-22 21:11:25.325   387   400 W ServiceManagerCppClient: Permission failure: android.permission.ROTATE_SURFACE_FLINGER from uid=10066 pid=0
+12-22 21:11:25.325   387   400 D PermissionCache: checking android.permission.ROTATE_SURFACE_FLINGER for uid=10066 => denied (238 us)
+12-22 21:11:25.326   387   609 W ServiceManagerCppClient: Permission failure: android.permission.INTERNAL_SYSTEM_WINDOW from uid=10066 pid=7257
+12-22 21:11:25.326   387   609 D PermissionCache: checking android.permission.INTERNAL_SYSTEM_WINDOW for uid=10066 => denied (250 us)
+12-22 21:11:25.326   387   609 W ServiceManagerCppClient: Permission failure: android.permission.ACCESS_SURFACE_FLINGER from uid=10066 pid=7257
+12-22 21:11:25.326   387   609 D PermissionCache: checking android.permission.ACCESS_SURFACE_FLINGER for uid=10066 => denied (34 us)
+12-22 21:11:25.328   387   400 W ServiceManagerCppClient: Permission failure: android.permission.INTERNAL_SYSTEM_WINDOW from uid=10066 pid=0
+12-22 21:11:25.328   387   400 D PermissionCache: checking android.permission.INTERNAL_SYSTEM_WINDOW for uid=10066 => denied (2545 us)
+12-22 21:11:25.362  7257  7272 W OpenGLRenderer: Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-22 21:11:25.406   133   133 I hwservicemanager: getTransport: Cannot find entry android.hardware.graphics.mapper@4.0::IMapper/default in either framework or device VINTF manifest.
+12-22 21:11:25.406  7257  7272 I Gralloc4: mapper 4.x is not supported
+12-22 21:11:25.581     0     0 I servicemanager: Could not find android.hardware.graphics.allocator.IAllocator/default in the VINTF manifest.
+12-22 21:11:25.476   322   370 I netd    : tetherGetStats() -> {[]} <0.45ms>
+12-22 21:11:25.499   322   370 I netd    : bandwidthSetGlobalAlert(2097152) <0.14ms>
+12-22 21:11:25.693   509  1607 W ServiceManagerCppClient: Permission failure: android.permission.ROTATE_SURFACE_FLINGER from uid=10066 pid=0
+12-22 21:11:25.693   509  1607 D PermissionCache: checking android.permission.ROTATE_SURFACE_FLINGER for uid=10066 => denied (123 us)
+12-22 21:11:25.693   509  1607 W ServiceManagerCppClient: Permission failure: android.permission.INTERNAL_SYSTEM_WINDOW from uid=10066 pid=0
+12-22 21:11:25.693   509  1607 D PermissionCache: checking android.permission.INTERNAL_SYSTEM_WINDOW for uid=10066 => denied (36 us)
+12-22 21:11:25.693   509  1607 W ServiceManagerCppClient: Permission failure: android.permission.ACCESS_SURFACE_FLINGER from uid=10066 pid=0
+12-22 21:11:25.693   509  1607 D PermissionCache: checking android.permission.ACCESS_SURFACE_FLINGER for uid=10066 => denied (7 us)
+12-22 21:11:25.698   797   828 V WindowManagerShell: onTransitionReady android.os.BinderProxy@85169aa: {id=25 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{android.window.IWindowContainerToken$Stub$Proxy@b29477} m=OPEN f=TRANSLUCENT leash=Surface(name=Task=12)/@0xa2eb511 sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+12-22 21:11:25.698   797   828 V WindowManagerShell: Playing animation for (#25)android.os.BinderProxy@85169aa@0
+12-22 21:11:25.698   797   828 V WindowManagerShell:  try handler com.android.wm.shell.transition.DefaultMixedHandler@11f7947
+12-22 21:11:25.698   797   828 V WindowManagerShell:  try handler com.android.wm.shell.keyguard.KeyguardTransitionHandler@5447574
+12-22 21:11:25.698   797   828 V WindowManagerShell:  try handler com.android.wm.shell.activityembedding.ActivityEmbeddingController@5a78a9d
+12-22 21:11:25.698   797   828 V WindowManagerShell:  try handler com.android.wm.shell.recents.RecentsTransitionHandler@7000b12
+12-22 21:11:25.698   797   828 V ShellRecents: RecentsTransitionHandler.startAnimation: no controller found
+12-22 21:11:25.698   797   828 V WindowManagerShell:  try handler com.android.wm.shell.pip.PipTransition@5062e3
+12-22 21:11:25.698   797   828 V WindowManagerShell:  try handler com.android.wm.shell.splitscreen.StageCoordinator@eed74e0
+12-22 21:11:25.698   797   828 V WindowManagerShell:  try handler com.android.wm.shell.transition.RemoteTransitionHandler@9f73399
+12-22 21:11:25.698   797   828 V WindowManagerShell: Transition doesn't have explicit remote, search filters for match for {id=25 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{android.window.IWindowContainerToken$Stub$Proxy@b29477} m=OPEN f=TRANSLUCENT leash=Surface(name=Task=12)/@0xa2eb511 sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+12-22 21:11:25.698   797   828 V WindowManagerShell:  Checking filter Pair{{types=[] flags=0x0] notFlags=0x100 checks=[{atype=home independent=true modes=[OPEN,TO_FRONT] flags=NONE mustBeTask=false order=TOP topActivity=ComponentInfo{com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher}},{atype=standard independent=true modes=[CLOSE,TO_BACK] flags=NONE mustBeTask=false order=ANY topActivity=null}]} RemoteTransition { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@a41948c, appThread = android.app.IApplicationThread$Stub$Proxy@97717d5, debugName = QuickstepLaunchHome }}
+12-22 21:11:25.698   797   828 V WindowManagerShell:  Delegate animation for #25 to null
+12-22 21:11:25.698   797   828 V WindowManagerShell:  try handler com.android.wm.shell.transition.DefaultTransitionHandler@e64ff0c
+12-22 21:11:25.698   797   828 V WindowManagerShell: start default transition animation, info = {id=25 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{android.window.IWindowContainerToken$Stub$Proxy@b29477} m=OPEN f=TRANSLUCENT leash=Surface(name=Task=12)/@0xa2eb511 sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+12-22 21:11:25.699   797   828 V WindowManagerShell: loadAnimation: anim=android.view.animation.AnimationSet@bb8914d animAttr=0x4 type=OPEN isEntrance=true
+12-22 21:11:25.701   797   828 V WindowManagerShell:  animated by com.android.wm.shell.transition.DefaultTransitionHandler@e64ff0c
+12-22 21:11:25.708   509   526 I ActivityTaskManager: Displayed com.android.packageinstaller/.InstallStaging for user 0: +749ms
+12-22 21:11:25.708   509   526 V WindowManager: Sent Transition #25 createdAt=12-22 21:11:24.948 via request=TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=12 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.VIEW dat=content://dev.sourovstore.moviehouse.test.updates/... typ=application/vnd.android.package-archive flg=0x10800001 cmp=com.android.packageinstaller/.InstallStart } baseActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.InstallStart} topActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.InstallStart} origActivity=null realActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.InstallStart} numActivities=1 lastActiveTime=845771 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{RemoteToken{3e7c718 Task{7f9f3e9 #12 type=standard A=10066:com.android.packageinstaller}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{ce94571 com.android.packageinstaller.InstallStart} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isVisible=false isVisibleRequested=false isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-22 21:11:25.708   509   526 V WindowManager:     startWCT=WindowContainerTransaction { changes = {} hops = [] errorCallbackToken=null taskFragmentOrganizer=null }
+12-22 21:11:25.708   509   526 V WindowManager:     info={id=25 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{RemoteToken{3e7c718 Task{7f9f3e9 #12 type=standard A=10066:com.android.packageinstaller}}} m=OPEN f=TRANSLUCENT leash=Surface(name=Task=12)/@0xc62f800 sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+12-22 21:11:25.708   509  1607 E Transition: Trying to add a ready-group twice: Display{#0 state=ON size=1080x2400 ROTATION_0}
+12-22 21:11:25.708   509  1607 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=file:///... flg=0x2010001 cmp=com.android.packageinstaller/.DeleteStagedFileOnResult (has extras)} with LAUNCH_MULTIPLE from uid 10066 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-22 21:11:25.709   797   828 V WindowManagerShell: Transition requested: android.os.BinderProxy@dd06f50 TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=12 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.VIEW dat=content://dev.sourovstore.moviehouse.test.updates/... typ=application/vnd.android.package-archive flg=0x10800001 cmp=com.android.packageinstaller/.InstallStart } baseActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.InstallStaging} topActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.DeleteStagedFileOnResult} origActivity=null realActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.InstallStart} numActivities=2 lastActiveTime=846512 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{android.window.IWindowContainerToken$Stub$Proxy@b89f549} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{1efde4e com.android.packageinstaller.DeleteStagedFileOnResult} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=true isVisible=true isVisibleRequested=true isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-22 21:11:25.785   797   828 V WindowManagerShell: Transition animation finished (aborted=false), notifying core (#25)android.os.BinderProxy@85169aa@0
+12-22 21:11:25.789   509   526 V WindowManager: Finish Transition #25: created at 12-22 21:11:24.948 collect-started=0.033ms request-sent=17.778ms started=24.18ms ready=316.773ms sent=747.753ms finished=839.589ms
+12-22 21:11:25.789   797   828 V WindowManagerShell: Track 0 became idle
+12-22 21:11:25.789   797   828 W Looper  : Slow delivery took 63ms wmshell.main h=android.os.Handler c=com.android.wm.shell.transition.DefaultTransitionHandler$$ExternalSyntheticLambda7@455307c m=0
+12-22 21:11:25.864   797   828 W Looper  : Drained
+12-22 21:11:25.981   509  6958 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=file:///... flg=0x10000 cmp=com.android.packageinstaller/.PackageInstallerActivity (has extras)} with LAUNCH_MULTIPLE from uid 10066 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-22 21:11:26.000   509   777 D CoreBackPreview: Window{3c8f43a u0 com.android.packageinstaller/com.android.packageinstaller.DeleteStagedFileOnResult}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@4e72648, mPriority=0, mIsAnimationCallback=false}
+12-22 21:11:26.302  6961  6982 D EGL_emulation: app_time_stats: avg=1117.89ms min=1117.89ms max=1117.89ms count=1
+12-22 21:11:26.310   509  2169 D CoreBackPreview: Window{f1859bf u0 com.android.packageinstaller/com.android.packageinstaller.PackageInstallerActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@3b3cbd5, mPriority=0, mIsAnimationCallback=false}
+12-22 21:11:26.838  7257  7257 I Choreographer: Skipped 31 frames!  The application may be doing too much work on its main thread.
+12-22 21:11:26.841   797   828 V WindowManagerShell: onTransitionReady android.os.BinderProxy@dd06f50: {id=26 t=OPEN f=0x0 trk=1 r=[0@Point(0, 0)] c=[{null m=OPEN f=TRANSLUCENT|FILLS_TASK|NO_ANIMATION leash=Surface(name=ActivityRecord{88c1ecf u0 com.android.packageinstaller/.PackageInstallerActivity)/@0x8f39d05 sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 1080, 2400) d=-1->0 r=-1->0:-1},{null m=OPEN f=TRANSLUCENT|FILLS_TASK|NO_ANIMATION leash=Surface(name=ActivityRecord{effaef5 u0 com.android.packageinstaller/.DeleteStagedFileOnResult)/@0x6f915a sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 1080, 2400) d=-1->0 r=-1->0:-1},{null m=CLOSE f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{6103fcc u0 com.android.packageinstaller/.InstallStaging)/@0x3667f8b sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+12-22 21:11:26.841   797   828 V WindowManagerShell: Playing animation for (#26)android.os.BinderProxy@dd06f50@1
+12-22 21:11:26.841   797   828 V WindowManagerShell:  try handler com.android.wm.shell.transition.DefaultMixedHandler@11f7947
+12-22 21:11:26.841   797   828 V WindowManagerShell:  try handler com.android.wm.shell.keyguard.KeyguardTransitionHandler@5447574
+12-22 21:11:26.841   797   828 V WindowManagerShell:  try handler com.android.wm.shell.activityembedding.ActivityEmbeddingController@5a78a9d
+12-22 21:11:26.841   797   828 V WindowManagerShell:  try handler com.android.wm.shell.recents.RecentsTransitionHandler@7000b12
+12-22 21:11:26.841   797   828 V ShellRecents: RecentsTransitionHandler.startAnimation: no controller found
+12-22 21:11:26.841   797   828 V WindowManagerShell:  try handler com.android.wm.shell.pip.PipTransition@5062e3
+12-22 21:11:26.841   797   828 V WindowManagerShell:  try handler com.android.wm.shell.splitscreen.StageCoordinator@eed74e0
+12-22 21:11:26.841   797   828 V WindowManagerShell:  try handler com.android.wm.shell.transition.RemoteTransitionHandler@9f73399
+12-22 21:11:26.841   797   828 V WindowManagerShell: Transition doesn't have explicit remote, search filters for match for {id=26 t=OPEN f=0x0 trk=1 r=[0@Point(0, 0)] c=[{null m=OPEN f=TRANSLUCENT|FILLS_TASK|NO_ANIMATION leash=Surface(name=ActivityRecord{88c1ecf u0 com.android.packageinstaller/.PackageInstallerActivity)/@0x8f39d05 sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 1080, 2400) d=-1->0 r=-1->0:-1},{null m=OPEN f=TRANSLUCENT|FILLS_TASK|NO_ANIMATION leash=Surface(name=ActivityRecord{effaef5 u0 com.android.packageinstaller/.DeleteStagedFileOnResult)/@0x6f915a sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 1080, 2400) d=-1->0 r=-1->0:-1},{null m=CLOSE f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{6103fcc u0 com.android.packageinstaller/.InstallStaging)/@0x3667f8b sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+12-22 21:11:26.841   797   828 V WindowManagerShell:  Checking filter Pair{{types=[] flags=0x0] notFlags=0x100 checks=[{atype=home independent=true modes=[OPEN,TO_FRONT] flags=NONE mustBeTask=false order=TOP topActivity=ComponentInfo{com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher}},{atype=standard independent=true modes=[CLOSE,TO_BACK] flags=NONE mustBeTask=false order=ANY topActivity=null}]} RemoteTransition { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@a41948c, appThread = android.app.IApplicationThread$Stub$Proxy@97717d5, debugName = QuickstepLaunchHome }}
+12-22 21:11:26.841   797   828 V WindowManagerShell:  Delegate animation for #26 to null
+12-22 21:11:26.841   797   828 V WindowManagerShell:  try handler com.android.wm.shell.transition.DefaultTransitionHandler@e64ff0c
+12-22 21:11:26.841   797   828 V WindowManagerShell: start default transition animation, info = {id=26 t=OPEN f=0x0 trk=1 r=[0@Point(0, 0)] c=[{null m=OPEN f=TRANSLUCENT|FILLS_TASK|NO_ANIMATION leash=Surface(name=ActivityRecord{88c1ecf u0 com.android.packageinstaller/.PackageInstallerActivity)/@0x8f39d05 sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 1080, 2400) d=-1->0 r=-1->0:-1},{null m=OPEN f=TRANSLUCENT|FILLS_TASK|NO_ANIMATION leash=Surface(name=ActivityRecord{effaef5 u0 com.android.packageinstaller/.DeleteStagedFileOnResult)/@0x6f915a sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 1080, 2400) d=-1->0 r=-1->0:-1},{null m=CLOSE f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{6103fcc u0 com.android.packageinstaller/.InstallStaging)/@0x3667f8b sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+12-22 21:11:26.843   797   828 V WindowManagerShell: Transition animation finished (aborted=false), notifying core (#26)android.os.BinderProxy@dd06f50@1
+12-22 21:11:26.844   509   526 I ActivityTaskManager: Displayed com.android.packageinstaller/.PackageInstallerActivity for user 0: +1s140ms
+12-22 21:11:26.844   509   526 V WindowManager: Sent Transition #26 createdAt=12-22 21:11:25.707 via request=TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=12 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.VIEW dat=content://dev.sourovstore.moviehouse.test.updates/... typ=application/vnd.android.package-archive flg=0x10800001 cmp=com.android.packageinstaller/.InstallStart } baseActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.InstallStaging} topActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.DeleteStagedFileOnResult} origActivity=null realActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.InstallStart} numActivities=2 lastActiveTime=846512 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{RemoteToken{3e7c718 Task{7f9f3e9 #12 type=standard A=10066:com.android.packageinstaller}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{16f8242 com.android.packageinstaller.DeleteStagedFileOnResult} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=true isVisible=true isVisibleRequested=true isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-22 21:11:26.844   509   526 V WindowManager:     startWCT=WindowContainerTransaction { changes = {} hops = [] errorCallbackToken=null taskFragmentOrganizer=null }
+12-22 21:11:26.844   509   526 V WindowManager:     info={id=26 t=OPEN f=0x0 trk=1 r=[0@Point(0, 0)] c=[{null m=OPEN f=TRANSLUCENT|FILLS_TASK|NO_ANIMATION leash=Surface(name=ActivityRecord{88c1ecf u0 com.android.packageinstaller/.PackageInstallerActivity)/@0x65f6d24 sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 1080, 2400) d=-1->0 r=-1->0:-1},{null m=OPEN f=TRANSLUCENT|FILLS_TASK|NO_ANIMATION leash=Surface(name=ActivityRecord{effaef5 u0 com.android.packageinstaller/.DeleteStagedFileOnResult)/@0x51c1b7 sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 1080, 2400) d=-1->0 r=-1->0:-1},{null m=CLOSE f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{6103fcc u0 com.android.packageinstaller/.InstallStaging)/@0x8cb10b6 sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+12-22 21:11:26.847   509   526 V WindowManager: Finish Transition #26: created at 12-22 21:11:25.707 collect-started=0.026ms request-sent=1.691ms started=2.78ms ready=451.624ms sent=1133.673ms finished=1139.803ms
+12-22 21:11:26.848   797   828 V WindowManagerShell: Track 1 became idle
+12-22 21:11:26.848   797   828 V WindowManagerShell: All active transition animations finished
+12-22 21:11:26.848   797   828 V WindowManagerShell:  animated by com.android.wm.shell.transition.DefaultTransitionHandler@e64ff0c
+12-22 21:11:26.848   797   828 V WindowManagerShell: Track 1 became idle
+12-22 21:11:26.848   797   828 V WindowManagerShell: All active transition animations finished
+12-22 21:11:26.852   509   529 I ActivityManager: PendingStartActivityUids startActivity to updateOomAdj delay:1587ms, uid:10066
+12-22 21:11:26.864  7257  7257 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=android.view.ViewRootImpl$$ExternalSyntheticLambda17@4e820db
+12-22 21:11:26.865   509  6958 D CoreBackPreview: Window{99055ce u0 com.android.packageinstaller/com.android.packageinstaller.InstallStaging}: Setting back callback null
+12-22 21:11:26.865   509   959 W InputManager-JNI: Input channel object '99055ce com.android.packageinstaller/com.android.packageinstaller.InstallStaging (client)' was disposed without first being removed with the input manager!
+12-22 21:11:27.005  7292  7292 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-22 21:11:27.025  7292  7292 I AndroidRuntime: Using default boot image
+12-22 21:11:27.026  7292  7292 I AndroidRuntime: Leaving lock profiling enabled
+12-22 21:11:27.031  7292  7292 I app_process: Core platform API reporting enabled, enforcing=false
+12-22 21:11:27.031  7292  7292 I app_process: Using CollectorTypeCC GC.
+12-22 21:11:27.220  7292  7292 D nativeloader: InitDefaultPublicLibraries for_preload=1: libandroid.so:libaaudio.so:libamidi.so:libbinder_ndk.so:libc.so:libcamera2ndk.so:libdl.so:libEGL.so:libGLESv1_CM.so:libGLESv2.so:libGLESv3.so:libicu.so:libicui18n.so:libicuuc.so:libjnigraphics.so:liblog.so:libmediandk.so:libm.so:libnativehelper.so:libnativewindow.so:libOpenMAXAL.so:libOpenSLES.so:libRS.so:libstdc++.so:libsync.so:libvulkan.so:libwebviewchromium_plat_support.so:libz.so
+12-22 21:11:27.246  7292  7292 D app_process: Time zone APEX ICU file found: /apex/com.android.tzdata/etc/icu/icu_tzdata.dat
+12-22 21:11:27.246  7292  7292 D app_process: I18n APEX ICU file found: /apex/com.android.i18n/etc/icu/icudt72l.dat
+12-22 21:11:27.252  7292  7292 W app_process: Unexpected CPU variant for x86: x86_64.
+12-22 21:11:27.252  7292  7292 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, tremont, kabylake, default
+12-22 21:11:27.253  7292  7292 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*836642756]#PCL[/system/framework/android.test.mock.jar*3186112116]} | PCL[])
+12-22 21:11:27.257  7292  7292 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*4168958247]{PCL[/system/framework/android.test.base.jar*836642756]#PCL[/system/framework/android.test.mock.jar*3186112116]}#PCL[/system/framework/android.test.base.jar*836642756]} | PCL[/system/framework/android.test.runner.jar*4168958247])
+12-22 21:11:27.299  7292  7292 W main    : type=1400 audit(0.0:561): avc:  denied  { read } for  name="u:object_r:build_attestation_prop:s0" dev="tmpfs" ino=86 scontext=u:r:shell:s0 tcontext=u:object_r:build_attestation_prop:s0 tclass=file permissive=0
+12-22 21:11:27.323  7292  7292 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-22 21:11:27.330  7292  7292 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-22 21:11:27.330  7292  7292 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-22 21:11:27.331  7292  7292 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-22 21:11:27.319  7292  7292 W main    : type=1400 audit(0.0:562): avc:  denied  { read } for  name="u:object_r:build_attestation_prop:s0" dev="tmpfs" ino=86 scontext=u:r:shell:s0 tcontext=u:object_r:build_attestation_prop:s0 tclass=file permissive=0
+12-22 21:11:27.360  6961  6982 D EGL_emulation: app_time_stats: avg=264.01ms min=57.76ms max=607.59ms count=4
+12-22 21:11:27.327  7292  7292 W main    : type=1400 audit(0.0:563): avc:  denied  { read } for  name="u:object_r:build_attestation_prop:s0" dev="tmpfs" ino=86 scontext=u:r:shell:s0 tcontext=u:object_r:build_attestation_prop:s0 tclass=file permissive=0
+12-22 21:11:27.384  7292  7292 D UiAutomationConnection: Created on user UserHandle{0}
+12-22 21:11:27.384  7292  7292 I UiAutomation: Initialized for user 0 on display 0
+12-22 21:11:27.384  7292  7292 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+12-22 21:11:27.393   509  2169 D AccessibilityManagerService: changeCurrentUserForTestAutomationIfNeededLocked(0): ignoring because device doesn't support visible background users
+12-22 21:11:27.393   509  2169 I UiAutomationManager: Registering UiTestAutomationService (id=com.android.server.accessibility/UiAutomation) when called by user 0
+12-22 21:11:27.402   509  2169 W WindowMagnificationMgr: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-22 21:11:27.402  7292  7306 V UiAutomation: Init UiAutomation@64ada2e[id=182, displayId=0, flags=0]
+12-22 21:11:27.412   509   509 D BatterySaverPolicy: accessibility changed to true, updating policy.
+12-22 21:11:27.472   509  2169 W WindowMagnificationMgr: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-22 21:11:27.698   797   797 D StatusBarIconController: ignoring old pipeline callbacks, because the new mobile icons are enabled
+12-22 21:11:27.919  7257  7272 D EGL_emulation: app_time_stats: avg=270.34ms min=14.15ms max=739.58ms count=4
+12-22 21:11:28.124     0     0 W healthd : battery l=100 v=5000 t=25.0 h=2 st=2 c=900000 fc=3000000 cc=10 chg=a
+12-22 21:11:28.308   797   797 D StatusBarIconController: ignoring old pipeline callback because the new wifi icon is enabled
+12-22 21:11:28.414  7292  7292 W AccessibilityNodeInfoDumper: Fetch time: 3ms
+12-22 21:11:28.415   509   777 W WindowMagnificationMgr: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-22 21:11:28.415   509   777 D AccessibilityManagerService: restoreCurrentUserForTestAutomationIfNeededLocked(): ignoring because device doesn't support visible background users
+12-22 21:11:28.416   509   509 D BatterySaverPolicy: accessibility changed to false, updating policy.
+12-22 21:11:28.418  7292  7292 D AndroidRuntime: Shutting down VM
+12-22 21:11:28.914  6961  6982 D EGL_emulation: app_time_stats: avg=310.78ms min=117.45ms max=729.45ms count=5
+12-22 21:11:29.337  7310  7310 W BpBinder: Linking to death on android.gui.ISurfaceComposer but there are no threads (yet?) listening to incoming transactions. See ProcessState::startThreadPool and ProcessState::setThreadPoolMaxThreadCount. Generally you should setup the binder threadpool before other initialization steps.
+12-22 21:11:29.338  7310  7310 W ProcessState: Extra binder thread started, but 0 threads requested. Do not use *startThreadPool when zero threads are requested.
+12-22 21:11:29.522     0     0 I servicemanager: Could not find android.hardware.graphics.allocator.IAllocator/default in the VINTF manifest.
+12-22 21:11:29.351   133   133 I hwservicemanager: getTransport: Cannot find entry android.hardware.graphics.mapper@4.0::IMapper/default in either framework or device VINTF manifest.
+12-22 21:11:29.351  7310  7311 I Gralloc4: mapper 4.x is not supported
+12-22 21:11:29.517  7312  7312 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-22 21:11:29.519  7312  7312 I AndroidRuntime: Using default boot image
+12-22 21:11:29.519  7312  7312 I AndroidRuntime: Leaving lock profiling enabled
+12-22 21:11:29.520  7312  7312 I app_process: Core platform API reporting enabled, enforcing=false
+12-22 21:11:29.521  7312  7312 I app_process: Using CollectorTypeCC GC.
+12-22 21:11:29.557  7312  7312 D nativeloader: InitDefaultPublicLibraries for_preload=1: libandroid.so:libaaudio.so:libamidi.so:libbinder_ndk.so:libc.so:libcamera2ndk.so:libdl.so:libEGL.so:libGLESv1_CM.so:libGLESv2.so:libGLESv3.so:libicu.so:libicui18n.so:libicuuc.so:libjnigraphics.so:liblog.so:libmediandk.so:libm.so:libnativehelper.so:libnativewindow.so:libOpenMAXAL.so:libOpenSLES.so:libRS.so:libstdc++.so:libsync.so:libvulkan.so:libwebviewchromium_plat_support.so:libz.so
+12-22 21:11:29.562  7312  7312 D app_process: Time zone APEX ICU file found: /apex/com.android.tzdata/etc/icu/icu_tzdata.dat
+12-22 21:11:29.562  7312  7312 D app_process: I18n APEX ICU file found: /apex/com.android.i18n/etc/icu/icudt72l.dat
+12-22 21:11:29.565  7312  7312 W app_process: Unexpected CPU variant for x86: x86_64.
+12-22 21:11:29.565  7312  7312 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, tremont, kabylake, default
+12-22 21:11:29.566  7312  7312 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*836642756]#PCL[/system/framework/android.test.mock.jar*3186112116]} | PCL[])
+12-22 21:11:29.567  7312  7312 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*4168958247]{PCL[/system/framework/android.test.base.jar*836642756]#PCL[/system/framework/android.test.mock.jar*3186112116]}#PCL[/system/framework/android.test.base.jar*836642756]} | PCL[/system/framework/android.test.runner.jar*4168958247])
+12-22 21:11:29.575  7312  7312 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-22 21:11:29.575  7312  7312 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-22 21:11:29.575  7312  7312 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-22 21:11:29.576  7312  7312 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-22 21:11:29.571  7312  7312 W main    : type=1400 audit(0.0:564): avc:  denied  { read } for  name="u:object_r:build_attestation_prop:s0" dev="tmpfs" ino=86 scontext=u:r:shell:s0 tcontext=u:object_r:build_attestation_prop:s0 tclass=file permissive=0
+12-22 21:11:29.571  7312  7312 W main    : type=1400 audit(0.0:565): avc:  denied  { read } for  name="u:object_r:build_attestation_prop:s0" dev="tmpfs" ino=86 scontext=u:r:shell:s0 tcontext=u:object_r:build_attestation_prop:s0 tclass=file permissive=0
+12-22 21:11:29.583  7312  7312 D UiAutomationConnection: Created on user UserHandle{0}
+12-22 21:11:29.583  7312  7312 I UiAutomation: Initialized for user 0 on display 0
+12-22 21:11:29.583  7312  7312 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+12-22 21:11:29.571  7312  7312 W main    : type=1400 audit(0.0:566): avc:  denied  { read } for  name="u:object_r:build_attestation_prop:s0" dev="tmpfs" ino=86 scontext=u:r:shell:s0 tcontext=u:object_r:build_attestation_prop:s0 tclass=file permissive=0
+12-22 21:11:29.588   509  2169 D AccessibilityManagerService: changeCurrentUserForTestAutomationIfNeededLocked(0): ignoring because device doesn't support visible background users
+12-22 21:11:29.588   509  2169 I UiAutomationManager: Registering UiTestAutomationService (id=com.android.server.accessibility/UiAutomation) when called by user 0
+12-22 21:11:29.590   509  2169 W WindowMagnificationMgr: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-22 21:11:29.594   509  2169 W WindowMagnificationMgr: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-22 21:11:29.595  7312  7326 V UiAutomation: Init UiAutomation@ae89339[id=183, displayId=0, flags=0]
+12-22 21:11:29.596   509   509 D BatterySaverPolicy: accessibility changed to true, updating policy.
+12-22 21:11:30.111  6961  6982 D EGL_emulation: app_time_stats: avg=296.49ms min=17.89ms max=906.97ms count=4
+12-22 21:11:30.602  7312  7312 W AccessibilityNodeInfoDumper: Fetch time: 2ms
+12-22 21:11:30.602   509  1607 W WindowMagnificationMgr: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-22 21:11:30.602   509  1607 D AccessibilityManagerService: restoreCurrentUserForTestAutomationIfNeededLocked(): ignoring because device doesn't support visible background users
+12-22 21:11:30.603  7312  7312 D AndroidRuntime: Shutting down VM
+12-22 21:11:30.604   509   509 D BatterySaverPolicy: accessibility changed to false, updating policy.
+12-22 21:11:31.181  6961  6982 D EGL_emulation: app_time_stats: avg=266.11ms min=107.71ms max=569.48ms count=4
+12-22 21:11:31.527  7328  7328 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-22 21:11:31.529  7328  7328 I AndroidRuntime: Using default boot image
+12-22 21:11:31.529  7328  7328 I AndroidRuntime: Leaving lock profiling enabled
+12-22 21:11:31.530  7328  7328 I app_process: Core platform API reporting enabled, enforcing=false
+12-22 21:11:31.530  7328  7328 I app_process: Using CollectorTypeCC GC.
+12-22 21:11:31.560  7328  7328 D nativeloader: InitDefaultPublicLibraries for_preload=1: libandroid.so:libaaudio.so:libamidi.so:libbinder_ndk.so:libc.so:libcamera2ndk.so:libdl.so:libEGL.so:libGLESv1_CM.so:libGLESv2.so:libGLESv3.so:libicu.so:libicui18n.so:libicuuc.so:libjnigraphics.so:liblog.so:libmediandk.so:libm.so:libnativehelper.so:libnativewindow.so:libOpenMAXAL.so:libOpenSLES.so:libRS.so:libstdc++.so:libsync.so:libvulkan.so:libwebviewchromium_plat_support.so:libz.so
+12-22 21:11:31.565  7328  7328 D app_process: Time zone APEX ICU file found: /apex/com.android.tzdata/etc/icu/icu_tzdata.dat
+12-22 21:11:31.565  7328  7328 D app_process: I18n APEX ICU file found: /apex/com.android.i18n/etc/icu/icudt72l.dat
+12-22 21:11:31.568  7328  7328 W app_process: Unexpected CPU variant for x86: x86_64.
+12-22 21:11:31.568  7328  7328 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, tremont, kabylake, default
+12-22 21:11:31.569  7328  7328 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*836642756]#PCL[/system/framework/android.test.mock.jar*3186112116]} | PCL[])
+12-22 21:11:31.570  7328  7328 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*4168958247]{PCL[/system/framework/android.test.base.jar*836642756]#PCL[/system/framework/android.test.mock.jar*3186112116]}#PCL[/system/framework/android.test.base.jar*836642756]} | PCL[/system/framework/android.test.runner.jar*4168958247])
+12-22 21:11:31.577  7328  7328 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-22 21:11:31.577  7328  7328 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-22 21:11:31.577  7328  7328 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-22 21:11:31.578  7328  7328 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-22 21:11:31.579  7328  7328 D UiAutomationConnection: Created on user UserHandle{0}
+12-22 21:11:31.579  7328  7328 I UiAutomation: Initialized for user 0 on display 0
+12-22 21:11:31.579  7328  7328 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+12-22 21:11:31.580   509  1607 D AccessibilityManagerService: changeCurrentUserForTestAutomationIfNeededLocked(0): ignoring because device doesn't support visible background users
+12-22 21:11:31.580   509  1607 I UiAutomationManager: Registering UiTestAutomationService (id=com.android.server.accessibility/UiAutomation) when called by user 0
+12-22 21:11:31.575  7328  7328 W main    : type=1400 audit(0.0:567): avc:  denied  { read } for  name="u:object_r:build_attestation_prop:s0" dev="tmpfs" ino=86 scontext=u:r:shell:s0 tcontext=u:object_r:build_attestation_prop:s0 tclass=file permissive=0
+12-22 21:11:31.581   509  1607 W WindowMagnificationMgr: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-22 21:11:31.581   509   509 D BatterySaverPolicy: accessibility changed to true, updating policy.
+12-22 21:11:31.575  7328  7328 W main    : type=1400 audit(0.0:568): avc:  denied  { read } for  name="u:object_r:build_attestation_prop:s0" dev="tmpfs" ino=86 scontext=u:r:shell:s0 tcontext=u:object_r:build_attestation_prop:s0 tclass=file permissive=0
+12-22 21:11:31.575  7328  7328 W main    : type=1400 audit(0.0:569): avc:  denied  { read } for  name="u:object_r:build_attestation_prop:s0" dev="tmpfs" ino=86 scontext=u:r:shell:s0 tcontext=u:object_r:build_attestation_prop:s0 tclass=file permissive=0
+12-22 21:11:31.600   509  6958 W WindowMagnificationMgr: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-22 21:11:31.600  7328  7342 V UiAutomation: Init UiAutomation@be40ca3[id=184, displayId=0, flags=0]
+12-22 21:11:32.182  6961  6982 D EGL_emulation: app_time_stats: avg=249.77ms min=22.56ms max=727.21ms count=4
+12-22 21:11:32.604  7328  7328 W AccessibilityNodeInfoDumper: Fetch time: 1ms
+12-22 21:11:32.605   509  1607 W WindowMagnificationMgr: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-22 21:11:32.605   509  1607 D AccessibilityManagerService: restoreCurrentUserForTestAutomationIfNeededLocked(): ignoring because device doesn't support visible background users
+12-22 21:11:32.606  7328  7328 D AndroidRuntime: Shutting down VM
+12-22 21:11:32.608   509   509 D BatterySaverPolicy: accessibility changed to false, updating policy.
+12-22 21:11:33.472   383   383 D audioserver: FGS Logger Transaction failed
+12-22 21:11:33.472   383   383 D audioserver: -129
+12-22 21:11:33.519   383   486 D AudioFlinger: mixer(0x7814960be930) throttle end: throttle time(33)
+12-22 21:11:33.550  7257  7272 D EGL_emulation: app_time_stats: avg=677.11ms min=5.33ms max=5241.68ms count=8
+12-22 21:11:33.555   509  6958 E Transition: Trying to add a ready-group twice: Display{#0 state=ON size=1080x2400 ROTATION_0}
+12-22 21:11:33.556   509  6958 I ActivityTaskManager: START u0 {dat=file:///... flg=0x2000000 cmp=com.android.packageinstaller/.InstallInstalling (has extras)} with LAUNCH_MULTIPLE from uid 10066 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-22 21:11:33.557   797   828 V WindowManagerShell: Transition requested: android.os.BinderProxy@b056926 TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=12 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.VIEW dat=content://dev.sourovstore.moviehouse.test.updates/... typ=application/vnd.android.package-archive flg=0x10800001 cmp=com.android.packageinstaller/.InstallStart } baseActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.DeleteStagedFileOnResult} topActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.InstallInstalling} origActivity=null realActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.InstallStart} numActivities=3 lastActiveTime=854360 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{android.window.IWindowContainerToken$Stub$Proxy@bb8967} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{611314 com.android.packageinstaller.InstallInstalling} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=true isVisible=true isVisibleRequested=true isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-22 21:11:33.566   387   387 I BpBinder: onLastStrongRef automatically unlinking death recipients: 
+12-22 21:11:33.662  6961  6982 D EGL_emulation: app_time_stats: avg=493.35ms min=292.76ms max=704.43ms count=3
+12-22 21:11:33.699  7257  7257 D InstallInstalling: Staged session is valid, proceeding with the install
+12-22 21:11:33.709   383   486 D audioserver: FGS Logger Transaction failed
+12-22 21:11:33.709   383   486 D audioserver: -129
+12-22 21:11:33.864   509  6958 D CoreBackPreview: Window{c166487 u0 com.android.packageinstaller/com.android.packageinstaller.InstallInstalling}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@914c4d9, mPriority=0, mIsAnimationCallback=false}
+12-22 21:11:33.996  7257  7257 D CompatibilityChangeReporter: Compat change id reported: 160794467; UID 10066; state: ENABLED
+12-22 21:11:34.003   509   526 I ActivityTaskManager: Displayed com.android.packageinstaller/.InstallInstalling for user 0: +446ms
+12-22 21:11:34.003   509   526 V WindowManager: Sent Transition #27 createdAt=12-22 21:11:33.553 via request=TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=12 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.VIEW dat=content://dev.sourovstore.moviehouse.test.updates/... typ=application/vnd.android.package-archive flg=0x10800001 cmp=com.android.packageinstaller/.InstallStart } baseActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.DeleteStagedFileOnResult} topActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.InstallInstalling} origActivity=null realActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.InstallStart} numActivities=3 lastActiveTime=854360 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{RemoteToken{3e7c718 Task{7f9f3e9 #12 type=standard A=10066:com.android.packageinstaller}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{983d595 com.android.packageinstaller.InstallInstalling} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=true isVisible=true isVisibleRequested=true isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-22 21:11:34.003   509   526 V WindowManager:     startWCT=WindowContainerTransaction { changes = {} hops = [] errorCallbackToken=null taskFragmentOrganizer=null }
+12-22 21:11:34.003   509   526 V WindowManager:     info={id=27 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=OPEN f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{6e1c91c u0 com.android.packageinstaller/.InstallInstalling)/@0xf1d5d7f sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 1080, 2400) d=-1->0 r=-1->0:-1},{null m=CLOSE f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{88c1ecf u0 com.android.packageinstaller/.PackageInstallerActivity)/@0x65f6d24 sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+12-22 21:11:34.004   797   828 V WindowManagerShell: onTransitionReady android.os.BinderProxy@b056926: {id=27 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=OPEN f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{6e1c91c u0 com.android.packageinstaller/.InstallInstalling)/@0x29d67bd sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 1080, 2400) d=-1->0 r=-1->0:-1},{null m=CLOSE f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{88c1ecf u0 com.android.packageinstaller/.PackageInstallerActivity)/@0xbcef1b2 sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+12-22 21:11:34.004   797   828 V WindowManagerShell: Playing animation for (#27)android.os.BinderProxy@b056926@0
+12-22 21:11:34.004   797   828 V WindowManagerShell:  try handler com.android.wm.shell.transition.DefaultMixedHandler@11f7947
+12-22 21:11:34.004   797   828 V WindowManagerShell:  try handler com.android.wm.shell.keyguard.KeyguardTransitionHandler@5447574
+12-22 21:11:34.004   797   828 V WindowManagerShell:  try handler com.android.wm.shell.activityembedding.ActivityEmbeddingController@5a78a9d
+12-22 21:11:34.004   797   828 V WindowManagerShell:  try handler com.android.wm.shell.recents.RecentsTransitionHandler@7000b12
+12-22 21:11:34.004   797   828 V ShellRecents: RecentsTransitionHandler.startAnimation: no controller found
+12-22 21:11:34.004   797   828 V WindowManagerShell:  try handler com.android.wm.shell.pip.PipTransition@5062e3
+12-22 21:11:34.004   797   828 V WindowManagerShell:  try handler com.android.wm.shell.splitscreen.StageCoordinator@eed74e0
+12-22 21:11:34.004   797   828 V WindowManagerShell:  try handler com.android.wm.shell.transition.RemoteTransitionHandler@9f73399
+12-22 21:11:34.004   797   828 V WindowManagerShell: Transition doesn't have explicit remote, search filters for match for {id=27 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=OPEN f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{6e1c91c u0 com.android.packageinstaller/.InstallInstalling)/@0x29d67bd sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 1080, 2400) d=-1->0 r=-1->0:-1},{null m=CLOSE f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{88c1ecf u0 com.android.packageinstaller/.PackageInstallerActivity)/@0xbcef1b2 sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+12-22 21:11:34.004   797   828 V WindowManagerShell:  Checking filter Pair{{types=[] flags=0x0] notFlags=0x100 checks=[{atype=home independent=true modes=[OPEN,TO_FRONT] flags=NONE mustBeTask=false order=TOP topActivity=ComponentInfo{com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher}},{atype=standard independent=true modes=[CLOSE,TO_BACK] flags=NONE mustBeTask=false order=ANY topActivity=null}]} RemoteTransition { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@a41948c, appThread = android.app.IApplicationThread$Stub$Proxy@97717d5, debugName = QuickstepLaunchHome }}
+12-22 21:11:34.004   797   828 V WindowManagerShell:  Delegate animation for #27 to null
+12-22 21:11:34.004   797   828 V WindowManagerShell:  try handler com.android.wm.shell.transition.DefaultTransitionHandler@e64ff0c
+12-22 21:11:34.004   797   828 V WindowManagerShell: start default transition animation, info = {id=27 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=OPEN f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{6e1c91c u0 com.android.packageinstaller/.InstallInstalling)/@0x29d67bd sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 1080, 2400) d=-1->0 r=-1->0:-1},{null m=CLOSE f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{88c1ecf u0 com.android.packageinstaller/.PackageInstallerActivity)/@0xbcef1b2 sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+12-22 21:11:34.004   797   828 V WindowManagerShell: loadAnimation: anim=null animAttr=0x5 type=OPEN isEntrance=false
+12-22 21:11:34.004   797   828 V WindowManagerShell: loadAnimation: anim=null animAttr=0x4 type=OPEN isEntrance=true
+12-22 21:11:34.013   797   828 V WindowManagerShell: Transition animation finished (aborted=false), notifying core (#27)android.os.BinderProxy@b056926@0
+12-22 21:11:34.031   509   526 V WindowManager: Finish Transition #27: created at 12-22 21:11:33.553 collect-started=0.039ms request-sent=2.715ms started=3.923ms ready=5.336ms sent=448.719ms finished=477.514ms
+12-22 21:11:34.131   797   828 V WindowManagerShell: Track 0 became idle
+12-22 21:11:34.131   797   828 V WindowManagerShell: All active transition animations finished
+12-22 21:11:34.131   797   828 V WindowManagerShell:  animated by com.android.wm.shell.transition.DefaultTransitionHandler@e64ff0c
+12-22 21:11:34.131   797   828 V WindowManagerShell: Track 0 became idle
+12-22 21:11:34.131   797   828 V WindowManagerShell: All active transition animations finished
+12-22 21:11:34.131   797   828 W Looper  : Slow dispatch took 128ms wmshell.main h=android.os.Handler c=com.android.wm.shell.transition.Transitions$TransitionPlayerImpl$$ExternalSyntheticLambda0@dbdc2b9 m=0
+12-22 21:11:34.149   509   567 W NativeHelper: Failure copying native libraries [errorCode=-113]
+12-22 21:11:34.149   509   567 D PackageInstallerSession: Marking session 1930453673 as failed: INSTALL_FAILED_NO_MATCHING_ABIS: Failed to extract native libraries, res=-113
+12-22 21:11:34.150   509   567 E PackageInstallerSession: Failed to verify session 1930453673
+12-22 21:11:34.150   509   567 W BroadcastLoopers: Found previously unknown looper Thread[PackageInstaller,5,main]
+12-22 21:11:34.472  7257  7257 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=android.view.ViewRootImpl$$ExternalSyntheticLambda17@cccc702
+12-22 21:11:34.472   509  1426 W InputManager-JNI: Input channel object 'f1859bf com.android.packageinstaller/com.android.packageinstaller.PackageInstallerActivity (client)' was disposed without first being removed with the input manager!
+12-22 21:11:34.478   509  2169 E Transition: Trying to add a ready-group twice: Display{#0 state=ON size=1080x2400 ROTATION_0}
+12-22 21:11:34.481   509  2169 I ActivityTaskManager: START u0 {dat=file:///... flg=0x2000000 cmp=com.android.packageinstaller/.InstallFailed (has extras)} with LAUNCH_MULTIPLE from uid 10066 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-22 21:11:34.528   797   828 V WindowManagerShell: Transition requested: android.os.BinderProxy@f3676fe TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=12 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.VIEW dat=content://dev.sourovstore.moviehouse.test.updates/... typ=application/vnd.android.package-archive flg=0x10800001 cmp=com.android.packageinstaller/.InstallStart } baseActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.DeleteStagedFileOnResult} topActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.InstallFailed} origActivity=null realActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.InstallStart} numActivities=3 lastActiveTime=855282 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{android.window.IWindowContainerToken$Stub$Proxy@8e63e5f} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{d83b0ac com.android.packageinstaller.InstallFailed} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=true isVisible=true isVisibleRequested=true isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-22 21:11:34.531   509   861 W WindowManager: Failed looking up window session=Session{eeaca93 7257:u0a10066} callers=com.android.server.wm.WindowManagerService.windowForClientLocked:6034 com.android.server.wm.Session.setOnBackInvokedCallbackInfo:944 android.view.IWindowSession$Stub.onTransact:1145 
+12-22 21:11:34.531   509   861 I WindowManager: setOnBackInvokedCallback(): No window state for package:com.android.packageinstaller
+12-22 21:11:34.606   387   387 I BpBinder: onLastStrongRef automatically unlinking death recipients: 
+12-22 21:11:34.680  6961  6982 D EGL_emulation: app_time_stats: avg=253.66ms min=35.32ms max=575.37ms count=4
+12-22 21:11:34.692  7257  7257 D InstallFailed: Installation status code: 7
+12-22 21:11:34.754   509   861 D CoreBackPreview: Window{fc19626 u0 com.android.packageinstaller/com.android.packageinstaller.InstallFailed}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@ea18814, mPriority=0, mIsAnimationCallback=false}
+12-22 21:11:34.971   509   526 I ActivityTaskManager: Displayed com.android.packageinstaller/.InstallFailed for user 0: +491ms
+12-22 21:11:34.971   509   526 V WindowManager: Sent Transition #28 createdAt=12-22 21:11:34.477 via request=TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=12 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.VIEW dat=content://dev.sourovstore.moviehouse.test.updates/... typ=application/vnd.android.package-archive flg=0x10800001 cmp=com.android.packageinstaller/.InstallStart } baseActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.DeleteStagedFileOnResult} topActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.InstallFailed} origActivity=null realActivity=ComponentInfo{com.android.packageinstaller/com.android.packageinstaller.InstallStart} numActivities=3 lastActiveTime=855282 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{RemoteToken{3e7c718 Task{7f9f3e9 #12 type=standard A=10066:com.android.packageinstaller}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{f17875f com.android.packageinstaller.InstallFailed} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=true isVisible=true isVisibleRequested=true isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-22 21:11:34.971   509   526 V WindowManager:     startWCT=WindowContainerTransaction { changes = {} hops = [] errorCallbackToken=null taskFragmentOrganizer=null }
+12-22 21:11:34.971   509   526 V WindowManager:     info={id=28 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=OPEN f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{38ea46f u0 com.android.packageinstaller/.InstallFailed)/@0x901a3b9 sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 1080, 2400) d=-1->0 r=-1->0:-1},{null m=CLOSE f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{6e1c91c u0 com.android.packageinstaller/.InstallInstalling)/@0xf1d5d7f sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+12-22 21:11:34.975   797   828 V WindowManagerShell: onTransitionReady android.os.BinderProxy@f3676fe: {id=28 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=OPEN f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{38ea46f u0 com.android.packageinstaller/.InstallFailed)/@0x1eed175 sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 1080, 2400) d=-1->0 r=-1->0:-1},{null m=CLOSE f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{6e1c91c u0 com.android.packageinstaller/.InstallInstalling)/@0xbff050a sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+12-22 21:11:34.975   797   828 V WindowManagerShell: Playing animation for (#28)android.os.BinderProxy@f3676fe@0
+12-22 21:11:34.975   797   828 V WindowManagerShell:  try handler com.android.wm.shell.transition.DefaultMixedHandler@11f7947
+12-22 21:11:34.975   797   828 V WindowManagerShell:  try handler com.android.wm.shell.keyguard.KeyguardTransitionHandler@5447574
+12-22 21:11:34.975   797   828 V WindowManagerShell:  try handler com.android.wm.shell.activityembedding.ActivityEmbeddingController@5a78a9d
+12-22 21:11:34.975   797   828 V WindowManagerShell:  try handler com.android.wm.shell.recents.RecentsTransitionHandler@7000b12
+12-22 21:11:34.975   797   828 V ShellRecents: RecentsTransitionHandler.startAnimation: no controller found
+12-22 21:11:34.975   797   828 V WindowManagerShell:  try handler com.android.wm.shell.pip.PipTransition@5062e3
+12-22 21:11:34.975   797   828 V WindowManagerShell:  try handler com.android.wm.shell.splitscreen.StageCoordinator@eed74e0
+12-22 21:11:34.975   797   828 V WindowManagerShell:  try handler com.android.wm.shell.transition.RemoteTransitionHandler@9f73399
+12-22 21:11:34.975   797   828 V WindowManagerShell: Transition doesn't have explicit remote, search filters for match for {id=28 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=OPEN f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{38ea46f u0 com.android.packageinstaller/.InstallFailed)/@0x1eed175 sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 1080, 2400) d=-1->0 r=-1->0:-1},{null m=CLOSE f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{6e1c91c u0 com.android.packageinstaller/.InstallInstalling)/@0xbff050a sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+12-22 21:11:34.975   797   828 V WindowManagerShell:  Checking filter Pair{{types=[] flags=0x0] notFlags=0x100 checks=[{atype=home independent=true modes=[OPEN,TO_FRONT] flags=NONE mustBeTask=false order=TOP topActivity=ComponentInfo{com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher}},{atype=standard independent=true modes=[CLOSE,TO_BACK] flags=NONE mustBeTask=false order=ANY topActivity=null}]} RemoteTransition { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@a41948c, appThread = android.app.IApplicationThread$Stub$Proxy@97717d5, debugName = QuickstepLaunchHome }}
+12-22 21:11:34.975   797   828 V WindowManagerShell:  Delegate animation for #28 to null
+12-22 21:11:34.975   797   828 V WindowManagerShell:  try handler com.android.wm.shell.transition.DefaultTransitionHandler@e64ff0c
+12-22 21:11:34.975   797   828 V WindowManagerShell: start default transition animation, info = {id=28 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=OPEN f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{38ea46f u0 com.android.packageinstaller/.InstallFailed)/@0x1eed175 sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 1080, 2400) d=-1->0 r=-1->0:-1},{null m=CLOSE f=TRANSLUCENT|FILLS_TASK leash=Surface(name=ActivityRecord{6e1c91c u0 com.android.packageinstaller/.InstallInstalling)/@0xbff050a sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+12-22 21:11:34.975   797   828 V WindowManagerShell: loadAnimation: anim=null animAttr=0x5 type=OPEN isEntrance=false
+12-22 21:11:34.975   797   828 V WindowManagerShell: loadAnimation: anim=null animAttr=0x4 type=OPEN isEntrance=true
+12-22 21:11:34.989   797   828 V WindowManagerShell: Transition animation finished (aborted=false), notifying core (#28)android.os.BinderProxy@f3676fe@0
+12-22 21:11:34.989   797   828 V WindowManagerShell: Track 0 became idle
+12-22 21:11:34.989   797   828 V WindowManagerShell: All active transition animations finished
+12-22 21:11:34.989   797   828 V WindowManagerShell:  animated by com.android.wm.shell.transition.DefaultTransitionHandler@e64ff0c
+12-22 21:11:34.990   797   828 V WindowManagerShell: Track 0 became idle
+12-22 21:11:34.990   797   828 V WindowManagerShell: All active transition animations finished
+12-22 21:11:34.990   509   526 V WindowManager: Finish Transition #28: created at 12-22 21:11:34.477 collect-started=0.022ms request-sent=3.897ms started=51.406ms ready=51.375ms sent=493.369ms finished=512.458ms
+12-22 21:11:35.137  7257  7272 D EGL_emulation: app_time_stats: avg=182.25ms min=35.30ms max=363.05ms count=6
+12-22 21:11:35.138  7257  7257 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=android.view.ViewRootImpl$$ExternalSyntheticLambda17@583caed
+12-22 21:11:35.139   509  1426 D CoreBackPreview: Window{c166487 u0 com.android.packageinstaller/com.android.packageinstaller.InstallInstalling}: Setting back callback null
+12-22 21:11:35.139   509  1426 W InputManager-JNI: Input channel object 'c166487 com.android.packageinstaller/com.android.packageinstaller.InstallInstalling (client)' was disposed without first being removed with the input manager!
+12-22 21:11:36.009  6961  6982 D EGL_emulation: app_time_stats: avg=442.78ms min=267.35ms max=530.95ms count=3
+12-22 21:11:36.370  7257  7272 D EGL_emulation: app_time_stats: avg=333.79ms min=7.82ms max=1037.43ms count=4
+12-22 21:11:36.511   328  3459 D android.hardware.audio@7.1-impl.ranchu: threadLoop: entering standby, frames: 950912
+12-22 21:11:37.209  6961  6982 D EGL_emulation: app_time_stats: avg=297.84ms min=21.48ms max=909.71ms count=4
+12-22 21:11:37.676   797   797 D StatusBarIconController: ignoring old pipeline callbacks, because the new mobile icons are enabled
+12-22 21:11:37.832   797   858 D EGL_emulation: app_time_stats: avg=37785.40ms min=37785.40ms max=37785.40ms count=1
+12-22 21:11:38.284  6961  6982 D EGL_emulation: app_time_stats: avg=268.63ms min=101.19ms max=455.19ms count=4
+12-22 21:11:39.285  6961  6982 D EGL_emulation: app_time_stats: avg=248.07ms min=18.47ms max=717.39ms count=4
+12-22 21:11:40.711  6961  6982 D EGL_emulation: app_time_stats: avg=475.19ms min=305.03ms max=686.27ms count=3
+12-22 21:11:41.909  6961  6982 D EGL_emulation: app_time_stats: avg=198.25ms min=24.94ms max=482.85ms count=6
+12-22 21:11:43.025  6961  6982 D EGL_emulation: app_time_stats: avg=557.89ms min=387.92ms max=727.86ms count=2
+12-22 21:11:44.225  6961  6982 D EGL_emulation: app_time_stats: avg=297.87ms min=22.73ms max=873.09ms count=4
+12-22 21:11:45.301  6961  6982 D EGL_emulation: app_time_stats: avg=268.87ms min=105.22ms max=484.48ms count=4
+12-22 21:11:45.659  7357  7357 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-22 21:11:45.671  7357  7357 I AndroidRuntime: Using default boot image
+12-22 21:11:45.671  7357  7357 I AndroidRuntime: Leaving lock profiling enabled
+12-22 21:11:45.672  7357  7357 I app_process: Core platform API reporting enabled, enforcing=false
+12-22 21:11:45.675  7357  7357 I app_process: Using CollectorTypeCC GC.
+12-22 21:11:45.721  7357  7357 D nativeloader: InitDefaultPublicLibraries for_preload=1: libandroid.so:libaaudio.so:libamidi.so:libbinder_ndk.so:libc.so:libcamera2ndk.so:libdl.so:libEGL.so:libGLESv1_CM.so:libGLESv2.so:libGLESv3.so:libicu.so:libicui18n.so:libicuuc.so:libjnigraphics.so:liblog.so:libmediandk.so:libm.so:libnativehelper.so:libnativewindow.so:libOpenMAXAL.so:libOpenSLES.so:libRS.so:libstdc++.so:libsync.so:libvulkan.so:libwebviewchromium_plat_support.so:libz.so
+12-22 21:11:45.727  7357  7357 D app_process: Time zone APEX ICU file found: /apex/com.android.tzdata/etc/icu/icu_tzdata.dat
+12-22 21:11:45.727  7357  7357 D app_process: I18n APEX ICU file found: /apex/com.android.i18n/etc/icu/icudt72l.dat
+12-22 21:11:45.731  7357  7357 W app_process: Unexpected CPU variant for x86: x86_64.
+12-22 21:11:45.731  7357  7357 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, tremont, kabylake, default
+12-22 21:11:45.741  7357  7357 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-22 21:11:45.741  7357  7357 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-22 21:11:45.741  7357  7357 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-22 21:11:45.742  7357  7357 D AndroidRuntime: Calling main entry com.android.commands.monkey.Monkey
+12-22 21:11:45.743  7357  7357 W Monkey  : args: [-p, dev.sourovstore.moviehouse, -c, android.intent.category.LAUNCHER, 1]
+12-22 21:11:45.743  7357  7357 W Monkey  :  arg: "-p"
+12-22 21:11:45.743  7357  7357 W Monkey  :  arg: "dev.sourovstore.moviehouse"
+12-22 21:11:45.743  7357  7357 W Monkey  :  arg: "-c"
+12-22 21:11:45.744  7357  7357 W Monkey  :  arg: "android.intent.category.LAUNCHER"
+12-22 21:11:45.744  7357  7357 W Monkey  :  arg: "1"
+12-22 21:11:45.744  7357  7357 W Monkey  : data="dev.sourovstore.moviehouse"
+12-22 21:11:45.744  7357  7357 W Monkey  : data="android.intent.category.LAUNCHER"
+12-22 21:11:45.739  7357  7357 W main    : type=1400 audit(0.0:570): avc:  denied  { read } for  name="u:object_r:build_attestation_prop:s0" dev="tmpfs" ino=86 scontext=u:r:shell:s0 tcontext=u:object_r:build_attestation_prop:s0 tclass=file permissive=0
+12-22 21:11:45.739  7357  7357 W main    : type=1400 audit(0.0:571): avc:  denied  { read } for  name="u:object_r:build_attestation_prop:s0" dev="tmpfs" ino=86 scontext=u:r:shell:s0 tcontext=u:object_r:build_attestation_prop:s0 tclass=file permissive=0
+12-22 21:11:45.739  7357  7357 W main    : type=1400 audit(0.0:572): avc:  denied  { read } for  name="u:object_r:build_attestation_prop:s0" dev="tmpfs" ino=86 scontext=u:r:shell:s0 tcontext=u:object_r:build_attestation_prop:s0 tclass=file permissive=0
+12-22 21:11:45.757   509   523 W ActivityManager: registerReceiverWithFeature: no app for null
+12-22 21:11:45.758  7357  7357 W System  : No Compatibility callbacks set! Querying change 263076149
+12-22 21:11:45.758  7357  7357 W System  : No Compatibility callbacks set! Querying change 263076149
+12-22 21:11:45.758  7357  7357 W System  : No Compatibility callbacks set! Querying change 263076149
+12-22 21:11:45.758  7357  7357 I Monkey  : ** No activities found to run, monkey aborted.
+12-22 21:11:45.758  7357  7357 I app_process: System.exit called, status: -4
+12-22 21:11:45.758  7357  7357 I AndroidRuntime: VM exiting with result code -4.
+12-22 21:11:46.625  6961  6982 D EGL_emulation: app_time_stats: avg=264.42ms min=40.83ms max=651.59ms count=5
+12-22 21:11:47.659   797   797 D StatusBarIconController: ignoring old pipeline callbacks, because the new mobile icons are enabled
+12-22 21:11:47.742  6961  6982 D EGL_emulation: app_time_stats: avg=558.60ms min=446.12ms max=671.09ms count=2
+12-22 21:11:48.942  6961  6982 D EGL_emulation: app_time_stats: avg=198.23ms min=18.90ms max=506.91ms count=6
+12-22 21:11:50.061  6961  6982 D EGL_emulation: app_time_stats: avg=559.39ms min=354.99ms max=763.79ms count=2
+12-22 21:11:51.258  6961  6982 D EGL_emulation: app_time_stats: avg=297.28ms min=20.74ms max=871.39ms count=4
+12-22 21:11:52.347  6961  6982 D EGL_emulation: app_time_stats: avg=271.96ms min=100.55ms max=533.46ms count=4
+12-22 21:11:53.644  6961  6982 D EGL_emulation: app_time_stats: avg=257.47ms min=25.63ms max=716.37ms count=5
+12-22 21:11:53.806  7373  7373 W BpBinder: Linking to death on android.gui.ISurfaceComposer but there are no threads (yet?) listening to incoming transactions. See ProcessState::startThreadPool and ProcessState::setThreadPoolMaxThreadCount. Generally you should setup the binder threadpool before other initialization steps.
+12-22 21:11:53.806  7373  7373 W ProcessState: Extra binder thread started, but 0 threads requested. Do not use *startThreadPool when zero threads are requested.
+12-22 21:11:53.994     0     0 I servicemanager: Could not find android.hardware.graphics.allocator.IAllocator/default in the VINTF manifest.
+12-22 21:11:53.820   133   133 I hwservicemanager: getTransport: Cannot find entry android.hardware.graphics.mapper@4.0::IMapper/default in either framework or device VINTF manifest.
+12-22 21:11:53.821  7373  7374 I Gralloc4: mapper 4.x is not supported
+12-22 21:11:53.985  7375  7375 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-22 21:11:53.987  7375  7375 I AndroidRuntime: Using default boot image
+12-22 21:11:53.987  7375  7375 I AndroidRuntime: Leaving lock profiling enabled
+12-22 21:11:53.988  7375  7375 I app_process: Core platform API reporting enabled, enforcing=false
+12-22 21:11:53.988  7375  7375 I app_process: Using CollectorTypeCC GC.
+12-22 21:11:54.023  7375  7375 D nativeloader: InitDefaultPublicLibraries for_preload=1: libandroid.so:libaaudio.so:libamidi.so:libbinder_ndk.so:libc.so:libcamera2ndk.so:libdl.so:libEGL.so:libGLESv1_CM.so:libGLESv2.so:libGLESv3.so:libicu.so:libicui18n.so:libicuuc.so:libjnigraphics.so:liblog.so:libmediandk.so:libm.so:libnativehelper.so:libnativewindow.so:libOpenMAXAL.so:libOpenSLES.so:libRS.so:libstdc++.so:libsync.so:libvulkan.so:libwebviewchromium_plat_support.so:libz.so
+12-22 21:11:54.028  7375  7375 D app_process: Time zone APEX ICU file found: /apex/com.android.tzdata/etc/icu/icu_tzdata.dat
+12-22 21:11:54.028  7375  7375 D app_process: I18n APEX ICU file found: /apex/com.android.i18n/etc/icu/icudt72l.dat
+12-22 21:11:54.031  7375  7375 W app_process: Unexpected CPU variant for x86: x86_64.
+12-22 21:11:54.031  7375  7375 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, tremont, kabylake, default
+12-22 21:11:54.032  7375  7375 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*836642756]#PCL[/system/framework/android.test.mock.jar*3186112116]} | PCL[])
+12-22 21:11:54.033  7375  7375 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*4168958247]{PCL[/system/framework/android.test.base.jar*836642756]#PCL[/system/framework/android.test.mock.jar*3186112116]}#PCL[/system/framework/android.test.base.jar*836642756]} | PCL[/system/framework/android.test.runner.jar*4168958247])
+12-22 21:11:54.040  7375  7375 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-22 21:11:54.040  7375  7375 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-22 21:11:54.040  7375  7375 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-22 21:11:54.041  7375  7375 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-22 21:11:54.043  7375  7375 D UiAutomationConnection: Created on user UserHandle{0}
+12-22 21:11:54.043  7375  7375 I UiAutomation: Initialized for user 0 on display 0
+12-22 21:11:54.043  7375  7375 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+12-22 21:11:54.039  7375  7375 W main    : type=1400 audit(0.0:573): avc:  denied  { read } for  name="u:object_r:build_attestation_prop:s0" dev="tmpfs" ino=86 scontext=u:r:shell:s0 tcontext=u:object_r:build_attestation_prop:s0 tclass=file permissive=0
+12-22 21:11:54.044   509   523 D AccessibilityManagerService: changeCurrentUserForTestAutomationIfNeededLocked(0): ignoring because device doesn't support visible background users
+12-22 21:11:54.044   509   523 I UiAutomationManager: Registering UiTestAutomationService (id=com.android.server.accessibility/UiAutomation) when called by user 0
+12-22 21:11:54.047   509   523 W WindowMagnificationMgr: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-22 21:11:54.039  7375  7375 W main    : type=1400 audit(0.0:574): avc:  denied  { read } for  name="u:object_r:build_attestation_prop:s0" dev="tmpfs" ino=86 scontext=u:r:shell:s0 tcontext=u:object_r:build_attestation_prop:s0 tclass=file permissive=0
+12-22 21:11:54.050   509   509 D BatterySaverPolicy: accessibility changed to true, updating policy.
+12-22 21:11:54.039  7375  7375 W main    : type=1400 audit(0.0:575): avc:  denied  { read } for  name="u:object_r:build_attestation_prop:s0" dev="tmpfs" ino=86 scontext=u:r:shell:s0 tcontext=u:object_r:build_attestation_prop:s0 tclass=file permissive=0
+12-22 21:11:54.051  7375  7389 V UiAutomation: Init UiAutomation@ace88d8[id=185, displayId=0, flags=0]
+12-22 21:11:54.058   509  2169 W WindowMagnificationMgr: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-22 21:11:54.761  6961  6982 D EGL_emulation: app_time_stats: avg=558.16ms min=389.06ms max=727.26ms count=2
+12-22 21:11:55.064  7375  7375 W AccessibilityNodeInfoDumper: Fetch time: 2ms
+12-22 21:11:55.065   509   523 W WindowMagnificationMgr: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-22 21:11:55.065   509   523 D AccessibilityManagerService: restoreCurrentUserForTestAutomationIfNeededLocked(): ignoring because device doesn't support visible background users
+12-22 21:11:55.065  7375  7375 D AndroidRuntime: Shutting down VM
+12-22 21:11:55.068   509   509 D BatterySaverPolicy: accessibility changed to false, updating policy.
+12-22 21:11:56.083     0     0 I logd    : logdr: UID=2000 GID=2000 PID=7394 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns
